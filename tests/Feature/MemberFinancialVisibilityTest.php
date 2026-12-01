@@ -25,6 +25,8 @@ it('shows only personal records when the family selects personal visibility', fu
     $this->actingAs($this->member)->get(route('dashboard'))->assertOk()->assertInertia(fn (Assert $page) => $page
         ->has('personal')->missing('family_aggregate')->missing('fund_balance')
         ->where('auth.can.view_financial_transactions', false));
+    $this->get(route('contributions.my'))->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->has('personal_stats')->missing('family_aggregate'));
     $this->get(route('expenses.index'))->assertForbidden();
     $this->get(route('fund-adjustments.index'))->assertForbidden();
     $this->get(route('family.activity'))->assertForbidden();
@@ -35,6 +37,7 @@ it('shows only personal records when the family selects personal visibility', fu
 it('shows totals without exposing transactions by default', function () {
     $this->actingAs($this->member)->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page
         ->has('family_aggregate')->where('fund_balance', -500)->missing('financial_overview'));
+    $this->get(route('contributions.my'))->assertInertia(fn (Assert $page) => $page->has('family_aggregate'));
     $this->get(route('expenses.index'))->assertForbidden();
     $this->get(route('fund-adjustments.index'))->assertForbidden();
     $this->get(route('family.activity'))->assertForbidden();
@@ -56,6 +59,7 @@ it('lets members see transaction history only after the family opts in and honor
 it('preserves officer access to totals and activity under every member visibility setting', function (string $visibility) {
     $this->family->update(['member_financial_visibility' => $visibility]);
     $this->actingAs($this->admin)->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page->has('financial_overview'));
+    $this->get(route('contributions.my'))->assertInertia(fn (Assert $page) => $page->has('family_aggregate'));
     $this->get(route('expenses.index'))->assertOk();
     $this->get(route('family.activity'))->assertOk();
 })->with(['personal', 'summary', 'transactions']);

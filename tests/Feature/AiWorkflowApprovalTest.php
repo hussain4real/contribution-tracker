@@ -268,10 +268,10 @@ it('keeps financial proposals bound to the intended user and destination', funct
     expect(app(AiFamilyWorkflows::class)->review($this->admin, $this->family, $noProposal))->toBeNull();
 
     $tool = new FamilyWorkflowQuery($this->admin, $this->family, 'review');
-    $result = json_decode($tool->handle(new Request([
+    $result = decodeToolResult($tool->handle(new Request([
         'operation' => 'create_expense_request',
         'input' => '{"amount":1500,"description":"Shared groceries"}',
-    ])), true, flags: JSON_THROW_ON_ERROR);
+    ])));
     expect($result['status'])->toBe('confirmation_required');
     $url = $result['review_url'];
     throw_unless(is_string($url), LogicException::class, 'The proposal link is missing.');
@@ -296,7 +296,9 @@ it('prepares expense decisions for review using the existing decision endpoint',
         'input' => json_encode(['expense_request' => $expense->id, 'decision' => 'approved'], JSON_THROW_ON_ERROR),
     ])));
 
-    $this->get((string) $result['review_url'])->assertOk()->assertInertia(fn (Assert $page) => $page
+    $url = $result['review_url'];
+    throw_unless(is_string($url), LogicException::class, 'The proposal link is missing.');
+    $this->get($url)->assertOk()->assertInertia(fn (Assert $page) => $page
         ->where('aiWorkflowReview.url', route('expense-requests.decide', $expense))
         ->where('aiWorkflowReview.input.decision', 'approved'));
     $this->assertDatabaseCount('expense_approvals', 0);
@@ -311,13 +313,14 @@ it('bounds family query responses and retains pagination and source information'
     $members = $workflows->read($this->admin, $this->family, 'members', '{}');
     $goals = $workflows->read($this->admin, $this->family, 'goals', '{"page":2}');
     $subscription = $workflows->read($this->admin, $this->family, 'subscription', '{}');
-    expect($members['data']['members'])->toHaveCount(20)
+    $goalPage = resultArray(resultArray($goals, 'data'), 'goals');
+    expect(resultArray(resultArray($members, 'data'), 'members'))->toHaveCount(20)
         ->and($members['source_url'])->toBe(route('members.index'))
-        ->and($goals['data']['goals']['data'])->toHaveCount(1)
-        ->and($goals['data']['goals']['total'])->toBe(13)
-        ->and($goals['data']['goals']['current_page'])->toBe(2)
+        ->and(resultArray($goalPage, 'data'))->toHaveCount(1)
+        ->and($goalPage['total'])->toBe(13)
+        ->and($goalPage['current_page'])->toBe(2)
         ->and($goals['source_url'])->toBe(route('family.goals.index', ['page' => 2]))
-        ->and($subscription['data']['subscription_status'])->toBe('free');
+        ->and(resultArray($subscription, 'data')['subscription_status'])->toBe('free');
 });
 
 it('applies family changes through the existing workflow and exposes controller feedback', function () {
