@@ -32,24 +32,24 @@ class AiFamilyWorkflows
         'onboarding' => ['family.onboarding', [], ['guide'], 'admin'],
         'members' => ['members.index', [], ['members', 'archivedMembers'], 'member'],
         'member' => ['members.show', ['member'], ['member', 'contributions', 'payments'], 'member'],
-        'contributions' => ['contributions.index', ['month', 'status', 'member_id', 'category', 'page'], ['contributions', 'filters'], 'officer'],
-        'my_contributions' => ['contributions.my', ['page', 'receipts_page'], ['contributions', 'next_contribution', 'latest_payment', 'receipts', 'personal_stats'], 'member'],
+        'contributions' => ['contributions.index', ['date_from', 'date_to', 'status', 'member_id', 'category', 'min_outstanding', 'search', 'page'], ['contributions', 'filters'], 'officer'],
+        'my_contributions' => ['contributions.my', ['receipts_page'], ['contributions', 'next_contribution', 'latest_payment', 'receipts', 'personal_stats'], 'member'],
         'contribution' => ['contributions.show', ['contribution'], ['contribution', 'reminder_deliveries'], 'member'],
         'expenses' => ['expenses.index', ['page', 'entry'], ['expenses'], 'member'],
         'fund_adjustments' => ['fund-adjustments.index', ['page'], ['adjustments'], 'member'],
         'invitations' => ['family.invitations', [], ['invitations', 'categories', 'roles'], 'officer'],
         'categories' => ['family.settings', [], ['categories', 'reminderSettings'], 'admin'],
         'goals' => ['family.goals.index', ['archived', 'page'], ['goals'], 'member'],
-        'payments' => ['payments.index', ['page'], ['members', 'receipts'], 'officer'],
+        'payments' => ['payments.index', ['receipt'], ['members', 'receipts'], 'officer'],
         'budgets' => ['expense-budgets.index', ['month'], ['month', 'rows'], 'officer'],
         'expense_requests' => ['expense-requests.index', ['page'], ['requests', 'categories'], 'officer'],
         'expense_templates' => ['expense-templates.index', ['page'], ['templates', 'categories'], 'admin'],
-        'monthly_report' => ['reports.monthly', ['year', 'month'], ['year', 'month', 'summary', 'by_category', 'members'], 'officer'],
+        'monthly_report' => ['reports.monthly', ['year', 'month', 'page'], ['year', 'month', 'summary', 'by_category', 'members'], 'officer'],
         'annual_report' => ['reports.annual', ['year'], ['year', 'monthly_breakdown', 'total'], 'officer'],
         'report_schedules' => ['reports.index', [], ['schedules', 'report_types', 'formats', 'frequencies'], 'officer'],
-        'reconciliation' => ['reconciliation.index', ['status', 'direction', 'search', 'page'], ['transactions', 'periods', 'totals', 'summary', 'imports', 'settlements'], 'officer'],
-        'whatsapp_inbox' => ['inbox.whatsapp.index', ['page'], ['threads'], 'officer'],
-        'whatsapp_thread' => ['inbox.whatsapp.show', ['phone', 'page'], ['phone', 'messages', 'canReply'], 'officer'],
+        'reconciliation' => ['reconciliation.index', ['status', 'direction', 'search', 'page'], ['transactions', 'periods', 'summary', 'imports', 'settlements'], 'officer'],
+        'whatsapp_inbox' => ['inbox.whatsapp.index', [], ['threads'], 'officer'],
+        'whatsapp_thread' => ['inbox.whatsapp.show', ['phone'], ['phone', 'messages', 'canReply'], 'officer'],
         'subscription' => ['subscription.index', [], ['trial', 'current_plan', 'subscription_status'], 'member'],
     ];
 
@@ -174,9 +174,10 @@ class AiFamilyWorkflows
                 continue;
             }
             if (isset($value['data']) && is_array($value['data'])) {
-                $selected[$key] = ['data' => array_slice($value['data'], 0, 20), ...Arr::only($value, ['total', 'current_page', 'last_page'])];
+                $selected[$key] = Arr::only($value, ['data', 'total', 'current_page', 'last_page']);
             } elseif (array_is_list($value)) {
-                $selected[$key] = array_slice($value, 0, 20);
+                $offset = $operation === 'whatsapp_thread' && $key === 'messages' ? -20 : 0;
+                $selected[$key] = array_slice($value, $offset, 20);
             }
         }
         $sourceUrl = $input === [] ? $url : $url.'?'.http_build_query($input);
