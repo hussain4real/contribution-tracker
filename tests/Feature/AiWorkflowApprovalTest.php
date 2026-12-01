@@ -8,6 +8,7 @@ use App\Enums\Role;
 use App\Features\AiAssistant;
 use App\Mail\FamilyInvitationMail;
 use App\Models\Contribution;
+use App\Models\ContributionReminderDelivery;
 use App\Models\ExpenseRequest;
 use App\Models\Family;
 use App\Models\FamilyCategory;
@@ -15,6 +16,7 @@ use App\Models\FamilyGoal;
 use App\Models\FamilyInvitation;
 use App\Models\FundAdjustment;
 use App\Models\User;
+use App\Models\WhatsAppMessage;
 use App\Services\AiFamilyWorkflows;
 use Database\Seeders\PlatformPlanSeeder;
 use Illuminate\JsonSchema\JsonSchemaTypeFactory;
@@ -358,4 +360,70 @@ it('preserves contribution policy checks on assistant reads', function () {
         'operation' => 'contribution',
         'input' => json_encode(['contribution' => $contribution->id], JSON_THROW_ON_ERROR),
     ])))->toContain('unavailable for your family or permissions');
+});
+
+it('returns reminder IDs and status to officers while withholding delivery history from members', function () {
+    $member = User::factory()->member()->employed()->create(['family_id' => $this->family->id]);
+    $contribution = Contribution::factory()->forUser($member)->currentMonth()->create();
+    $delivery = ContributionReminderDelivery::factory()->create([
+        'contribution_id' => $contribution->id,
+        'channel' => 'mail',
+        'status' => 'failed',
+    ]);
+    $input = json_encode(['contribution' => $contribution->id], JSON_THROW_ON_ERROR);
+    $source = route('contributions.show', $contribution);
+    $workflows = app(AiFamilyWorkflows::class);
+
+    $this->get($source)->assertOk();
+    $officerResult = $workflows->read($this->admin, $this->family, 'contribution', $input);
+    $deliveries = resultArray(resultArray($officerResult, 'data'), 'reminder_deliveries');
+    $first = resultArray($deliveries, 0);
+    expect($first['id'])->toBe($delivery->id)
+        ->and($first['status'])->toBe('unconfirmed')
+        ->and($first['can_retry'])->toBeTrue()
+        ->and($officerResult['source_url'])->toBe($source);
+
+    $this->actingAs($member)->get($source)->assertOk();
+    $memberResult = $workflows->read($member, $this->family, 'contribution', $input);
+    expect(resultArray(resultArray($memberResult, 'data'), 'reminder_deliveries'))->toBe([]);
+});
+
+it('keeps the latest messages in chronological order when an assistant thread read is bounded', function () {
+    $phone = '2348012345678';
+    for ($number = 1; $number <= 25; $number++) {
+        WhatsAppMessage::factory()->inbound()->create([
+            'family_id' => $this->family->id,
+            'from' => $phone,
+            'created_at' => now()->subMinutes(25 - $number),
+            'body' => "Message {$number}",
+        ]);
+    }
+    $source = route('inbox.whatsapp.show', ['phone' => $phone]);
+    $this->get($source)->assertOk();
+    $workflows = app(AiFamilyWorkflows::class);
+    $result = $workflows->read($this->admin, $this->family, 'whatsapp_thread', json_encode(['phone' => $phone], JSON_THROW_ON_ERROR));
+    $messages = resultArray(resultArray($result, 'data'), 'messages');
+
+    expect(array_column($messages, 'body'))->toBe(array_map(fn (int $number): string => "Message {$number}", range(6, 25)))
+        ->and($result['source_url'])->toBe($source)
+        ->and($workflows->available($this->admin, $this->family, 'read')['whatsapp_thread'])->toBe(['phone']);
+});
+
+it('preserves full contribution register pages and accepts the register date filters', function () {
+    $members = User::factory()->member()->employed()->count(26)->create(['family_id' => $this->family->id]);
+    foreach ($members as $member) {
+        Contribution::factory()->forUser($member)->currentMonth()->create(['due_date' => now()->startOfMonth()]);
+    }
+    $this->get(route('contributions.index'))->assertOk();
+    $workflows = app(AiFamilyWorkflows::class);
+    $filters = ['date_from' => now()->startOfMonth()->toDateString(), 'date_to' => now()->endOfMonth()->toDateString()];
+    $first = $workflows->read($this->admin, $this->family, 'contributions', json_encode($filters, JSON_THROW_ON_ERROR));
+    $second = $workflows->read($this->admin, $this->family, 'contributions', json_encode([...$filters, 'page' => 2], JSON_THROW_ON_ERROR));
+    $firstPage = resultArray(resultArray($first, 'data'), 'contributions');
+    $secondPage = resultArray(resultArray($second, 'data'), 'contributions');
+
+    expect(resultArray($firstPage, 'data'))->toHaveCount(25)
+        ->and(resultArray($secondPage, 'data'))->toHaveCount(1)
+        ->and($secondPage['total'])->toBe(26)
+        ->and($secondPage['current_page'])->toBe(2);
 });
