@@ -85,7 +85,7 @@ it('preserves the Growth trial when the paid subscription is cancelled', functio
     $entitlements = app(FamilyEntitlements::class);
 
     expect($entitlements->allows($family, PlatformPlanCatalog::AiAssistant))->toBeTrue()
-        ->and($entitlements->forFamily($family)['trial']['fallback_plan'])->toBe('Free');
+        ->and($entitlements->forFamily($family)['trial']['fallback_plan'] ?? null)->toBe('Free');
 
     $this->travelTo($family->trial_ends_at);
     expect($entitlements->allows($family, PlatformPlanCatalog::AiAssistant))->toBeFalse()
