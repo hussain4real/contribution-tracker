@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace FamilyFunds\D1Staging;
 
+use App\Models\FamilyMembership;
 use App\Models\User;
 use Closure;
 use Illuminate\Support\Facades\DB;
@@ -483,9 +484,12 @@ final class D1StagingRuntime
             return ' where family_id='.$familyId;
         }
         if (in_array($table, ['agent_conversations', 'agent_conversation_messages'], true) && str_contains($ddl, '"participant_id"')) {
-            $participantType = str_replace("'", "''", (new User)->getMorphClass());
+            $userType = str_replace("'", "''", (new User)->getMorphClass());
+            $membershipType = str_replace("'", "''", (new FamilyMembership)->getMorphClass());
+            $memberships = 'select id from family_members where family_id='.$familyId;
 
-            return " where participant_type='".$participantType."' and participant_id in (".$users.')';
+            return " where (participant_type='".$userType."' and participant_id in (".$users.'))'
+                ." or (participant_type='".$membershipType."' and participant_id in (".$memberships.'))';
         }
 
         return match ($table) {
