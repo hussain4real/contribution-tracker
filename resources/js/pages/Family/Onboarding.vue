@@ -1,5 +1,10 @@
 <script setup lang="ts">
-import { index as onboarding } from '@/actions/App/Http/Controllers/FamilyOnboardingController';
+import { index as aiIndex } from '@/actions/App/Http/Controllers/AiChatController';
+import {
+    index as onboarding,
+    review,
+} from '@/actions/App/Http/Controllers/FamilyOnboardingController';
+import { create as createMember } from '@/actions/App/Http/Controllers/MemberController';
 import { Button } from '@/components/ui/button';
 import {
     Dialog,
@@ -11,8 +16,9 @@ import {
 } from '@/components/ui/dialog';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { useCurrencyFormatter } from '@/lib/currency';
-import { Head, Link } from '@inertiajs/vue3';
+import { Head, Link, useForm, usePage } from '@inertiajs/vue3';
 import { ArrowRight, CheckCircle2, Circle } from '@lucide/vue';
+import { nextTick } from 'vue';
 
 type SetupStep = {
     key: string;
@@ -23,9 +29,37 @@ type SetupStep = {
     url: string;
 };
 defineProps<{
-    guide: { completed: number; total: number; steps: SetupStep[] };
+    guide: {
+        completed: number;
+        total: number;
+        next: { title: string; url: string } | null;
+        steps: SetupStep[];
+        rules: { name: string; monthly_amount: number }[];
+        invitations: { pending: number; expired: number; accepted: number };
+    };
 }>();
+const page = usePage();
+const form = useForm({ step: '' });
+const reviewLabels: Record<string, string> = {
+    workspace: 'Mark family details as reviewed',
+    rules: 'Mark contribution rules as reviewed',
+};
 const { formatCurrency } = useCurrencyFormatter();
+
+function markReviewed(step: string): void {
+    if (form.processing) {
+        return;
+    }
+
+    form.step = step;
+    form.patch(review().url, {
+        preserveScroll: true,
+        onSuccess: async () => {
+            await nextTick();
+            document.getElementById(`setup-status-${step}`)?.focus();
+        },
+    });
+}
 </script>
 
 <template>
@@ -49,7 +83,11 @@ const { formatCurrency } = useCurrencyFormatter();
                     and resume at any time.
                 </p>
                 <p class="text-sm font-medium">
-                    {{ guide.completed }} of {{ guide.total }} essentials ready
+                    {{
+                        guide.next
+                            ? `${guide.completed} of ${guide.total} essentials ready`
+                            : 'Setup complete'
+                    }}
                 </p>
                 <progress
                     :value="guide.completed"
@@ -87,23 +125,117 @@ const { formatCurrency } = useCurrencyFormatter();
                             {{ step.description }}
                         </p>
                         <p
-                            class="text-xs font-medium"
+                            :id="`setup-status-${step.key}`"
+                            tabindex="-1"
+                            class="w-fit rounded-sm text-xs font-medium focus-visible:ring-2 focus-visible:ring-ring"
                             :class="
                                 step.completed
                                     ? 'text-emerald-700 dark:text-emerald-400'
                                     : 'text-muted-foreground'
                             "
                         >
+                            <span class="sr-only">{{ step.title }}. </span>
                             {{
                                 step.completed
                                     ? 'Ready'
-                                    : step.optional
-                                      ? 'Optional'
-                                      : 'Next step'
-                            }}<span v-if="step.completed && step.optional">
+                                    : step.key === 'payment'
+                                      ? 'Follow-up'
+                                      : step.optional
+                                        ? 'Optional'
+                                        : 'Pending'
+                            }}<span
+                                v-if="
+                                    step.completed &&
+                                    step.optional &&
+                                    step.key !== 'payment'
+                                "
+                            >
                                 · Optional</span
                             >
                         </p>
+                        <ul
+                            v-if="
+                                step.key === 'rules' &&
+                                !step.completed &&
+                                guide.rules.length
+                            "
+                            class="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground"
+                        >
+                            <li v-for="rule in guide.rules" :key="rule.name">
+                                {{ rule.name }} ·
+                                {{ formatCurrency(rule.monthly_amount) }}
+                            </li>
+                        </ul>
+                        <Button
+                            v-if="!step.completed && reviewLabels[step.key]"
+                            variant="outline"
+                            size="sm"
+                            :aria-disabled="form.processing"
+                            class="aria-disabled:opacity-50"
+                            @click="markReviewed(step.key)"
+                            >{{ reviewLabels[step.key] }}</Button
+                        >
+                        <p
+                            v-if="form.step === step.key && form.errors.step"
+                            class="text-sm text-destructive"
+                            role="alert"
+                        >
+                            {{ form.errors.step }}
+                        </p>
+                        <div
+                            v-if="step.key === 'members'"
+                            class="mt-3 flex flex-wrap items-center gap-2"
+                        >
+                            <Button as-child size="sm">
+                                <Link :href="step.url">Invite a member</Link>
+                            </Button>
+                            <Button
+                                v-if="
+                                    page.props.featureFlags?.ai_assistant &&
+                                    page.props.subscription?.features.includes(
+                                        'ai_assistant',
+                                    )
+                                "
+                                as-child
+                                variant="outline"
+                                size="sm"
+                            >
+                                <Link
+                                    :href="
+                                        aiIndex.url(undefined, {
+                                            query: { prompt: 'invite' },
+                                        })
+                                    "
+                                    >Invite with AI</Link
+                                >
+                            </Button>
+                            <Button
+                                v-if="page.props.subscription?.can_add_members"
+                                as-child
+                                variant="ghost"
+                                size="sm"
+                            >
+                                <Link :href="createMember()"
+                                    >Add a managed member</Link
+                                >
+                            </Button>
+                        </div>
+                        <ul
+                            v-if="step.key === 'members'"
+                            class="mt-2 space-y-1 text-sm text-muted-foreground"
+                        >
+                            <li v-if="guide.invitations.pending">
+                                {{ guide.invitations.pending }} awaiting
+                                acceptance
+                            </li>
+                            <li v-if="guide.invitations.accepted">
+                                {{ guide.invitations.accepted }} accepted
+                            </li>
+                            <li v-if="guide.invitations.expired">
+                                {{ guide.invitations.expired }} expired · send a
+                                new invitation if needed
+                            </li>
+                        </ul>
                     </div>
                 </li>
             </ol>

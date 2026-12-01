@@ -52,6 +52,10 @@ const props = withDefaults(defineProps<Props>(), {
                 :value="props.invitation.token"
             />
 
+            <p class="text-sm text-muted-foreground">
+                Create your own password to join the family.
+            </p>
+            <InputError :message="errors.invitation" />
             <div class="grid gap-6">
                 <div class="grid gap-2">
                     <Label for="name">Name</Label>
@@ -77,7 +81,8 @@ const props = withDefaults(defineProps<Props>(), {
                         :tabindex="2"
                         autocomplete="email"
                         name="email"
-                        :value="props.invitation.email ?? ''"
+                        :default-value="props.invitation.email ?? ''"
+                        :readonly="!!props.invitation.email"
                         placeholder="email@example.com"
                     />
                     <InputError :message="errors.email" />
@@ -128,7 +133,7 @@ const props = withDefaults(defineProps<Props>(), {
                     :href="login()"
                     class="underline underline-offset-4"
                     :tabindex="6"
-                    >Log in</TextLink
+                    >Sign in to join</TextLink
                 >
             </div>
         </Form>

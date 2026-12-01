@@ -10,6 +10,7 @@ use App\Mail\NgoOnboardingCredentialsMail;
 use App\Models\Family;
 use App\Models\FamilyCategory;
 use App\Models\User;
+use App\Services\FamilyEntitlements;
 use App\Services\WhatsAppService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
@@ -196,6 +197,7 @@ class OnboardNgoFamily
     private function createTenant(array $input, array $passwords): array
     {
         $family = Family::create([
+            ...FamilyEntitlements::newTrial(),
             'name' => $input['name'],
             'slug' => Str::slug($input['name']).'-'.Str::lower(Str::random(5)),
             'currency' => 'QAR',

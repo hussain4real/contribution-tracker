@@ -110,7 +110,12 @@ it('defaults the ngo contribution due day to the twenty eighth', function () {
         '--skip-whatsapp' => true,
     ])->assertSuccessful();
 
-    expect(Family::query()->where('name', 'Qatar Monthly Circle')->firstOrFail()->due_day)->toBe(28);
+    $family = Family::query()->where('name', 'Qatar Monthly Circle')->firstOrFail();
+    $trialStarted = $family->trial_started_at;
+    throw_if($trialStarted === null, LogicException::class, 'The family trial did not start.');
+
+    expect($family->due_day)->toBe(28)
+        ->and($family->trial_ends_at?->equalTo($trialStarted->copy()->addMonthsNoOverflow(6)))->toBeTrue();
 });
 
 it('does not fail after records are created when whatsapp onboarding delivery fails', function () {

@@ -36,6 +36,12 @@ it('takes a new family from registration through an accepted invitation without 
     ]);
     $this->get($verifyOwner)->assertRedirect();
     $setupUrl = route('family.onboarding', ['current_family' => $family->slug]);
+    $this->get($setupUrl)->assertInertia(fn (Assert $page) => $page
+        ->where('guide.completed', 0)->where('guide.next.title', 'Review family details'));
+    foreach (['workspace', 'rules'] as $step) {
+        $this->patch(route('family.onboarding.review', ['current_family' => $family->slug]), ['step' => $step])
+            ->assertRedirect($setupUrl)->assertSessionHasNoErrors();
+    }
     $this->get($setupUrl)->assertInertia(fn (Assert $page) => $page->where('guide.completed', 2));
 
     $this->post(route('family.invitations.store', ['current_family' => $family->slug]), [
@@ -80,15 +86,15 @@ it('shows resumable family setup without inserting example members or money', fu
     $admin = User::factory()->admin()->create(['family_id' => $family->id]);
     $before = [User::count(), Contribution::count(), Payment::count(), PaymentBatch::count()];
     $this->actingAs($admin)->get(route('family.onboarding'))->assertOk()->assertInertia(fn (Assert $page) => $page
-        ->component('Family/Onboarding')->where('guide.total', 4)->has('guide.steps', 6)
+        ->component('Family/Onboarding')->where('guide.total', 3)->has('guide.steps', 6)
         ->where('guide.steps.0.completed', true)->where('guide.steps.2.completed', false)
         ->where('guide.steps.3.completed', false)->where('guide.steps.4.optional', true));
     expect([User::count(), Contribution::count(), Payment::count(), PaymentBatch::count()])->toBe($before);
-    $this->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page->has('onboarding')->where('onboarding.total', 4));
+    $this->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page->has('onboarding')->where('onboarding.total', 3));
 });
 
 it('derives current progress from this family including invitations and optional settings', function () {
-    $family = Family::factory()->create(['bank_name' => 'Example Bank', 'account_name' => 'Family', 'account_number' => '1234567890', 'reminder_settings' => Family::DEFAULT_REMINDER_SETTINGS]);
+    $family = Family::factory()->create(['bank_name' => 'Example Bank', 'bank_code' => '011', 'account_name' => 'Family', 'account_number' => '1234567890', 'reminder_settings' => Family::DEFAULT_REMINDER_SETTINGS]);
     $admin = User::factory()->admin()->create(['family_id' => $family->id]);
     FamilyCategory::factory()->create(['family_id' => $family->id]);
     FamilyInvitation::factory()->create(['family_id' => $family->id, 'invited_by' => $admin->id, 'expires_at' => now()->addDay()]);
@@ -122,4 +128,27 @@ it('restricts setup to an active admin in the selected family', function () {
     $this->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page->missing('onboarding'));
     $admin = User::factory()->admin()->create();
     $this->actingAs($admin)->get(route('family.onboarding', ['current_family' => $family->slug]))->assertForbidden();
+});
+
+it('returns an existing account to its invitation after sign-in', function () {
+    $family = Family::factory()->create();
+    $owner = User::factory()->admin()->create(['family_id' => $family->id]);
+    $category = FamilyCategory::factory()->create(['family_id' => $family->id]);
+    $invitee = User::factory()->withoutTwoFactor()->create();
+    $invitation = FamilyInvitation::factory()->create([
+        'family_id' => $family->id,
+        'family_category_id' => $category->id,
+        'email' => $invitee->email,
+        'invited_by' => $owner->id,
+        'role' => Role::Member,
+    ]);
+    $url = route('invitations.accept', $invitation->token);
+
+    $this->get($url)->assertOk();
+    $this->post(route('login.store'), ['email' => $invitee->email, 'password' => 'password'])
+        ->assertRedirect($url);
+    $this->get($url)->assertRedirect(route('dashboard', ['current_family' => $family->slug]));
+
+    expect($invitee->membershipForFamily($family)?->role)->toBe(Role::Member)
+        ->and($invitation->refresh()->accepted_at)->not->toBeNull();
 });
