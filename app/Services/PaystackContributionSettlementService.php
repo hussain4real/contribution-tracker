@@ -22,6 +22,28 @@ class PaystackContributionSettlementService
         private readonly PaymentAllocationService $paymentAllocationService,
     ) {}
 
+    public function recordProviderFailure(string $reference): PaystackTransaction
+    {
+        return DB::transaction(function () use ($reference): PaystackTransaction {
+            $transaction = PaystackTransaction::query()
+                ->where('reference', $reference)
+                ->where('type', TransactionType::Contribution)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if (in_array($transaction->status, [TransactionStatus::Initiated, TransactionStatus::Pending, TransactionStatus::Abandoned], true)
+                && $transaction->payment_batch_id === null && $transaction->allocated_at === null) {
+                $transaction->forceFill([
+                    'status' => TransactionStatus::Failed,
+                    'failed_at' => now(),
+                    'failure_reason' => 'Paystack reported the transaction as failed.',
+                ])->save();
+            }
+
+            return $transaction;
+        }, 5);
+    }
+
     /** @param array<string, mixed> $providerData */
     public function settle(string $reference, array $providerData): PaystackTransaction
     {
@@ -90,7 +112,7 @@ class PaystackContributionSettlementService
                     idempotencyKey: "paystack:{$transaction->reference}",
                 );
 
-                $feeExpense = $this->recordFeeShortfall($transaction, $member, $providerData);
+                $feeExpense = $this->recordFeeShortfall($transaction, $providerData);
 
                 $transaction->forceFill([
                     'status' => TransactionStatus::Allocated,
@@ -102,16 +124,19 @@ class PaystackContributionSettlementService
                 return $transaction->fresh(['paymentBatch', 'feeExpense']) ?? $transaction;
             }, 5);
         } catch (Throwable $exception) {
-            $failedTransaction = PaystackTransaction::query()
-                ->where('reference', $reference)
-                ->whereNull('allocated_at')
-                ->first();
+            DB::transaction(function () use ($reference, $exception): void {
+                $failedTransaction = PaystackTransaction::query()
+                    ->where('reference', $reference)
+                    ->whereNull('allocated_at')
+                    ->lockForUpdate()
+                    ->first();
 
-            $failedTransaction?->forceFill([
-                'status' => TransactionStatus::Failed,
-                'failed_at' => now(),
-                'failure_reason' => mb_substr($exception->getMessage(), 0, 255),
-            ])->save();
+                $failedTransaction?->forceFill([
+                    'status' => TransactionStatus::Failed,
+                    'failed_at' => now(),
+                    'failure_reason' => mb_substr($exception->getMessage(), 0, 255),
+                ])->save();
+            }, 5);
 
             throw $exception;
         }
@@ -120,7 +145,6 @@ class PaystackContributionSettlementService
     /** @param array<string, mixed> $providerData */
     private function recordFeeShortfall(
         PaystackTransaction $transaction,
-        User $member,
         array $providerData,
     ): ?Expense {
         if ($transaction->fee_expense_id !== null) {
@@ -136,13 +160,7 @@ class PaystackContributionSettlementService
 
         $paidAt = $providerData['paid_at'] ?? now()->toDateString();
 
-        return Expense::query()->create([
-            'family_id' => $transaction->family_id,
-            'amount' => intdiv($shortfallKobo + 99, 100),
-            'description' => "Paystack processing fee shortfall for transaction {$transaction->reference}",
-            'spent_at' => is_scalar($paidAt) ? (string) $paidAt : now()->toDateString(),
-            'recorded_by' => $member->id,
-        ]);
+        return Expense::postPaystackFee($transaction, intdiv($shortfallKobo + 99, 100), is_scalar($paidAt) ? (string) $paidAt : now()->toDateString());
     }
 
     private function integer(mixed $value): int

@@ -1,0 +1,177 @@
+{
+  "date": "2026-11-13",
+  "migration": "2026_11_13_034236_create_expense_budgets_and_categories",
+  "source_schema_only": true,
+  "source_production_database": "8f0d0867-281a-48c3-8b2e-0d867529622c",
+  "staging_database": "f96058f1-0aa3-42f3-9ee2-f796554d6ef4",
+  "rehearsal_database": "1eddb3e5-d953-48f8-8a19-0e96c8d53857",
+  "synthetic_records_only": true,
+  "source_schema": {
+    "tables": 61,
+    "indexes": 124,
+    "triggers": 276
+  },
+  "migration_fingerprint": "66d79c040058b62ee710beed13bc58883c962d84a52afc8c0b6919303b86ef6b",
+  "checks": {
+    "forced_failure_atomic_rollback": true,
+    "up": true,
+    "down_preserved_rows_and_dependents": true,
+    "reapply": true,
+    "unique_monthly_category": true,
+    "foreign_keys": true,
+    "category_delete_restricted": true,
+    "existing_triggers_preserved": 276,
+    "production_new_guards": 12,
+    "cache_revision_advanced": 2,
+    "cutover_first_write_recorded": true,
+    "quick_check": "ok",
+    "foreign_key_violations": 0,
+    "bookmark_restore_verified": true,
+    "actual_committed_before": [
+      125,
+      250
+    ],
+    "actual_committed_after_posting": [
+      375,
+      0
+    ],
+    "actual_committed_after_reversal": [
+      125,
+      0
+    ]
+  },
+  "up": [
+    "create table \"expense_categories\" (\"id\" integer primary key autoincrement not null, \"family_id\" integer not null, \"name\" varchar not null, \"created_at\" datetime, \"updated_at\" datetime, foreign key(\"family_id\") references \"families\"(\"id\") on delete restrict)",
+    "create unique index \"expense_categories_family_id_name_unique\" on \"expense_categories\" (\"family_id\", \"name\")",
+    "create table \"expense_budgets\" (\"id\" integer primary key autoincrement not null, \"family_id\" integer not null, \"expense_category_id\" integer not null, \"month\" date not null, \"amount\" integer not null, \"created_at\" datetime, \"updated_at\" datetime, foreign key(\"family_id\") references \"families\"(\"id\") on delete restrict, foreign key(\"expense_category_id\") references \"expense_categories\"(\"id\") on delete restrict)",
+    "create unique index \"expense_budgets_family_id_expense_category_id_month_unique\" on \"expense_budgets\" (\"family_id\", \"expense_category_id\", \"month\")",
+    "ALTER TABLE \"expenses\" ADD COLUMN \"expense_category_id\" INTEGER REFERENCES \"expense_categories\"(\"id\") ON DELETE RESTRICT",
+    "create index \"expenses_family_id_spent_at_expense_category_id_index\" on \"expenses\" (\"family_id\", \"spent_at\", \"expense_category_id\")",
+    "ALTER TABLE \"expense_requests\" ADD COLUMN \"expense_category_id\" INTEGER REFERENCES \"expense_categories\"(\"id\") ON DELETE RESTRICT",
+    "create index \"expense_requests_family_id_spent_at_expense_category_id_index\" on \"expense_requests\" (\"family_id\", \"spent_at\", \"expense_category_id\")"
+  ],
+  "down": [
+    "drop index \"expenses_family_id_spent_at_expense_category_id_index\"",
+    "alter table \"expenses\" drop column \"expense_category_id\"",
+    "drop index \"expense_requests_family_id_spent_at_expense_category_id_index\"",
+    "alter table \"expense_requests\" drop column \"expense_category_id\"",
+    "drop table if exists \"expense_budgets\"",
+    "drop table if exists \"expense_categories\""
+  ],
+  "production_guards": [
+    "CREATE TRIGGER \"d1_cutover_expense_categories_delete\" after delete on \"expense_categories\" begin update d1_runtime_health set checked_at=unixepoch(),details=json_set(details,'$.phase','written','$.first_table','expense_categories','$.first_operation','delete','$.first_write_utc',strftime('%Y-%m-%dT%H:%M:%fZ','now')) where name='cutover-write-boundary' and status='healthy' and json_extract(details,'$.phase')='armed'; end;",
+    "CREATE TRIGGER \"d1_cutover_expense_budgets_delete\" after delete on \"expense_budgets\" begin update d1_runtime_health set checked_at=unixepoch(),details=json_set(details,'$.phase','written','$.first_table','expense_budgets','$.first_operation','delete','$.first_write_utc',strftime('%Y-%m-%dT%H:%M:%fZ','now')) where name='cutover-write-boundary' and status='healthy' and json_extract(details,'$.phase')='armed'; end;",
+    "CREATE TRIGGER \"d1_cutover_expense_categories_insert\" after insert on \"expense_categories\" begin update d1_runtime_health set checked_at=unixepoch(),details=json_set(details,'$.phase','written','$.first_table','expense_categories','$.first_operation','insert','$.first_write_utc',strftime('%Y-%m-%dT%H:%M:%fZ','now')) where name='cutover-write-boundary' and status='healthy' and json_extract(details,'$.phase')='armed'; end;",
+    "CREATE TRIGGER \"d1_cutover_expense_budgets_insert\" after insert on \"expense_budgets\" begin update d1_runtime_health set checked_at=unixepoch(),details=json_set(details,'$.phase','written','$.first_table','expense_budgets','$.first_operation','insert','$.first_write_utc',strftime('%Y-%m-%dT%H:%M:%fZ','now')) where name='cutover-write-boundary' and status='healthy' and json_extract(details,'$.phase')='armed'; end;",
+    "CREATE TRIGGER \"d1_cutover_expense_categories_update\" after update on \"expense_categories\" begin update d1_runtime_health set checked_at=unixepoch(),details=json_set(details,'$.phase','written','$.first_table','expense_categories','$.first_operation','update','$.first_write_utc',strftime('%Y-%m-%dT%H:%M:%fZ','now')) where name='cutover-write-boundary' and status='healthy' and json_extract(details,'$.phase')='armed'; end;",
+    "CREATE TRIGGER \"d1_cutover_expense_budgets_update\" after update on \"expense_budgets\" begin update d1_runtime_health set checked_at=unixepoch(),details=json_set(details,'$.phase','written','$.first_table','expense_budgets','$.first_operation','update','$.first_write_utc',strftime('%Y-%m-%dT%H:%M:%fZ','now')) where name='cutover-write-boundary' and status='healthy' and json_extract(details,'$.phase')='armed'; end;",
+    "CREATE TRIGGER \"d1_read_revision_expense_categories_delete\" after delete on \"expense_categories\" begin update d1_staging_read_revision set revision=revision+1 where id=1; end;",
+    "CREATE TRIGGER \"d1_read_revision_expense_budgets_delete\" after delete on \"expense_budgets\" begin update d1_staging_read_revision set revision=revision+1 where id=1; end;",
+    "CREATE TRIGGER \"d1_read_revision_expense_categories_insert\" after insert on \"expense_categories\" begin update d1_staging_read_revision set revision=revision+1 where id=1; end;",
+    "CREATE TRIGGER \"d1_read_revision_expense_budgets_insert\" after insert on \"expense_budgets\" begin update d1_staging_read_revision set revision=revision+1 where id=1; end;",
+    "CREATE TRIGGER \"d1_read_revision_expense_categories_update\" after update on \"expense_categories\" begin update d1_staging_read_revision set revision=revision+1 where id=1; end;",
+    "CREATE TRIGGER \"d1_read_revision_expense_budgets_update\" after update on \"expense_budgets\" begin update d1_staging_read_revision set revision=revision+1 where id=1; end;"
+  ],
+  "staging_guards": [
+    "CREATE TRIGGER \"d1_read_revision_expense_categories_delete\" after delete on \"expense_categories\" begin update d1_staging_read_revision set revision=revision+1 where id=1; end",
+    "CREATE TRIGGER \"d1_read_revision_expense_budgets_delete\" after delete on \"expense_budgets\" begin update d1_staging_read_revision set revision=revision+1 where id=1; end",
+    "CREATE TRIGGER \"d1_read_revision_expense_categories_insert\" after insert on \"expense_categories\" begin update d1_staging_read_revision set revision=revision+1 where id=1; end",
+    "CREATE TRIGGER \"d1_read_revision_expense_budgets_insert\" after insert on \"expense_budgets\" begin update d1_staging_read_revision set revision=revision+1 where id=1; end",
+    "CREATE TRIGGER \"d1_read_revision_expense_categories_update\" after update on \"expense_categories\" begin update d1_staging_read_revision set revision=revision+1 where id=1; end",
+    "CREATE TRIGGER \"d1_read_revision_expense_budgets_update\" after update on \"expense_budgets\" begin update d1_staging_read_revision set revision=revision+1 where id=1; end"
+  ],
+  "rehearsal_cleanup": {
+    "deleted": true,
+    "database": "1eddb3e5-d953-48f8-8a19-0e96c8d53857",
+    "at": "2026-11-13 06:29:49 UTC"
+  },
+  "live_releases": {
+    "staging": {
+      "pr": 332,
+      "head": "ad11bc699e304a696beab619932e4f3745d9a888",
+      "merge": "c384819b8676a5b246d501e23d4e0b07f0527922",
+      "run": 43375728653,
+      "bookmark": "00000152-00000000-00005122-e0cd6cebf8d68b12252b7dd8d929b98e",
+      "migration": {
+        "success": true,
+        "allStatementsPassed": true,
+        "ledgerAndDependentsPreserved": true,
+        "foreignKeyViolations": 0,
+        "quickCheck": [
+          {
+            "quick_check": "ok"
+          }
+        ],
+        "triggerCount": 141,
+        "migration": [
+          {
+            "migration": "2026_11_13_034236_create_expense_budgets_and_categories",
+            "batch": 17
+          }
+        ]
+      },
+      "existingGuardDefinitionsPreserved": true,
+      "ci": {
+        "passed": 1999,
+        "skipped": 40,
+        "assertions": 14705,
+        "coverage": 100
+      },
+      "deployment": {
+        "runtime_revision": "github-c384819b8676",
+        "image": "registry.cloudflare.com/40344948b73fa9da3008958fdc3faf12/familyfunds-d1-staging@sha256:8c2dff9b4e1747394d4568d1dfd5a7410548c1e586dfb9b2c1f9d442f5916937",
+        "native_image_verified": true,
+        "laravel_login_verified": true
+      }
+    },
+    "production": {
+      "pr": 331,
+      "head": "b27d003fcf9d996086d0ffe9703837d7d706b7ae",
+      "ci": {
+        "passed": 1977,
+        "skipped": 40,
+        "assertions": 14623,
+        "coverage": 100
+      },
+      "merge": "418f3103e3c79ddd706f4a6d4f802062ebd67ef3",
+      "bookmark": "0000010a-00000585-00005122-fda83968a140bf4e9c589edd5ab445d5",
+      "migration": {
+        "success": true,
+        "allStatementsPassed": true,
+        "ledgerAndDependentsPreserved": true,
+        "foreignKeyViolations": 0,
+        "quickCheck": [
+          {
+            "quick_check": "ok"
+          }
+        ],
+        "triggerCount": 288,
+        "migration": [
+          {
+            "migration": "2026_11_13_034236_create_expense_budgets_and_categories",
+            "batch": 18
+          }
+        ]
+      },
+      "existingGuardDefinitionsPreserved": true,
+      "run": 43377276134,
+      "deployment": {
+        "runtime_revision": "github-418f3103e3c7",
+        "image": "registry.cloudflare.com/40344948b73fa9da3008958fdc3faf12/familyfunds-production@sha256:a5cb8f6f0fd0cf8bdde2e3ec0ead06ef5e9e6b4dc9604c6ec4861c8c56c2e957",
+        "native_image_verified": true,
+        "laravel_login_verified": true
+      },
+      "hosted_read_checks": {
+        "family": "FF322 Hosted Acceptance Test",
+        "month": "2026-11",
+        "budget_page": true,
+        "actual_drilldown": true,
+        "committed_drilldown": true,
+        "actual": 0,
+        "committed": 0,
+        "browser_errors": 0,
+        "write_journeys_tested": false
+      }
+    }
+  }
+}

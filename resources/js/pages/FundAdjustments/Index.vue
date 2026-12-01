@@ -17,6 +17,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { useFinancialRequestKey } from '@/composables/useFinancialRequestKey';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { useCurrencyFormatter } from '@/lib/currency';
 import { type BreadcrumbItem } from '@/types';
@@ -46,9 +47,33 @@ interface PaginatedAdjustments {
 interface Props {
     adjustments?: PaginatedAdjustments;
     can_create?: boolean;
+    idempotencyKey: string;
+    idempotencyScope: string;
+    aiDraft: {
+        amount: number;
+        description: string;
+        recorded_at: string;
+    } | null;
 }
 
-defineProps<Props>();
+const props = defineProps<Props>();
+const isAiDraft = props.aiDraft !== null;
+const {
+    requestKey,
+    unconfirmed,
+    storageReady,
+    storageError,
+    options: adjustmentOptions,
+    begin,
+    rejected,
+    confirmed,
+    renew,
+    startNew,
+} = useFinancialRequestKey(
+    props.idempotencyKey,
+    props.idempotencyScope,
+    'adjustment',
+);
 
 const breadcrumbs: BreadcrumbItem[] = [
     {
@@ -57,10 +82,12 @@ const breadcrumbs: BreadcrumbItem[] = [
     },
 ];
 
-const showForm = ref(false);
-const amount = ref<string>('');
-const description = ref<string>('');
-const recordedAt = ref<string>(new Date().toISOString().split('T')[0]);
+const showForm = ref(props.aiDraft !== null);
+const amount = ref<string>(props.aiDraft?.amount.toString() ?? '');
+const description = ref<string>(props.aiDraft?.description ?? '');
+const recordedAt = ref<string>(
+    props.aiDraft?.recorded_at ?? new Date().toISOString().split('T')[0],
+);
 const { currency, formatCurrency } = useCurrencyFormatter();
 
 function formatDate(date: string): string {
@@ -113,6 +140,11 @@ function reverseAdjustment(): void {
 }
 
 function resetForm(): void {
+    if (isAiDraft) {
+        confirmed();
+        return;
+    }
+    renew();
     amount.value = '';
     description.value = '';
     recordedAt.value = new Date().toISOString().split('T')[0];
@@ -163,6 +195,15 @@ function resetForm(): void {
                 v-if="showForm && can_create"
                 class="rounded-xl border border-sidebar-border/70 bg-white p-6 dark:border-sidebar-border dark:bg-neutral-900"
             >
+                <p
+                    v-if="aiDraft"
+                    role="status"
+                    class="rounded-lg border bg-muted p-3 text-sm"
+                >
+                    AI draft — review these details before recording. Nothing
+                    has been recorded yet. To record another entry afterward,
+                    start from the list.
+                </p>
                 <HeadingSmall
                     title="Record Fund Adjustment"
                     description="Add a lump sum to the family fund balance."
@@ -170,10 +211,42 @@ function resetForm(): void {
 
                 <Form
                     :action="store()"
+                    :options="{
+                        ...adjustmentOptions,
+                        preserveState: isAiDraft ? 'errors' : true,
+                    }"
+                    :on-before="begin"
+                    @error="rejected"
                     class="mt-4 space-y-4"
-                    #default="{ errors, validate, processing }"
+                    #default="{ errors, validate, processing, clearErrors }"
                     @success="resetForm"
                 >
+                    <input
+                        type="hidden"
+                        name="idempotency_key"
+                        :value="requestKey"
+                    />
+                    <p v-if="storageError" role="alert">{{ storageError }}</p>
+                    <p v-if="unconfirmed" role="alert">
+                        We could not confirm whether the adjustment was
+                        recorded. Retry with the same details, or check the
+                        adjustment list before starting a new adjustment.
+                    </p>
+                    <div
+                        v-if="unconfirmed || errors.idempotency_key"
+                        role="alert"
+                    >
+                        <InputError :message="errors.idempotency_key" />
+                        <Button
+                            type="button"
+                            variant="outline"
+                            :disabled="processing"
+                            @click="
+                                if (startNew()) clearErrors('idempotency_key');
+                            "
+                            >Start a new adjustment</Button
+                        >
+                    </div>
                     <div class="grid gap-4 sm:grid-cols-2">
                         <div class="grid gap-2">
                             <Label for="amount">Amount ({{ currency }})</Label>
@@ -218,7 +291,10 @@ function resetForm(): void {
                     </div>
 
                     <div class="flex items-center gap-4">
-                        <Button type="submit" :disabled="processing">
+                        <Button
+                            type="submit"
+                            :disabled="processing || !storageReady"
+                        >
                             {{
                                 processing
                                     ? 'Recording...'

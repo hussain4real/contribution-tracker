@@ -52,6 +52,19 @@ test('environment-specific AI secrets replace the provider without changing othe
         AI_ENV: JSON.stringify({OPENAI_API_KEY: 'new-key'})}).OPENAI_API_KEY, 'new-key');
 });
 
+test('the hosted transcription model takes precedence over earlier settings', () => {
+    for (const environment of ['d1-staging', 'production']) {
+        const config = containerEnvironment({
+            CONTAINER_ENV: JSON.stringify({APP_ENV: environment, OPENAI_TRANSCRIPTION_MODEL: 'gpt-4o-mini-transcribe'}),
+            AI_ENV: JSON.stringify({OPENAI_API_KEY: 'fixture-key', AI_TRANSCRIPTION_PROVIDER: 'gemini'}),
+            OPENAI_TRANSCRIPTION_MODEL: 'gpt-transcribe',
+        });
+        assert.equal(config.AI_TRANSCRIPTION_PROVIDER, 'openai');
+        assert.equal(config.OPENAI_TRANSCRIPTION_MODEL, 'gpt-transcribe');
+        assert.equal(config.OPENAI_API_KEY, 'fixture-key');
+    }
+});
+
 test('AI secrets reject malformed values and changes to unrelated application configuration', () => {
     for (const value of [false, 'x'.repeat(4097), '[]', 'null', '{',
         ...[{APP_KEY: 'forbidden'}, {SQL_GATEWAY_TOKEN: 'forbidden'}, {GITHUB_RELEASES_TOKEN: 'forbidden'},
@@ -90,5 +103,27 @@ test('cutover stages preserve credentials and separate inspection from live deli
     for (const extra of [{PRODUCTION_CUTOVER_STAGE: 'unknown'}, {MIGRATION_AUTH_ORIGIN: 'https://familyfunds.app'},
         {CONTAINER_ENV: JSON.stringify({...base, D1_DATABASE: 'other'})}]) {
         assert.throws(() => containerEnvironment({...bindings, ...extra}));
+    }
+});
+
+test('live Paystack configuration separates restricted API access from webhook verification', () => {
+    const base = {APP_ENV: 'production', D1_PRODUCTION_ENABLED: 'true', D1_STAGING_ENABLED: 'false',
+        D1_DATABASE: 'familyfunds-production', PAYSTACK_SECRET_KEY: 'sk_live_previous',
+        PAYSTACK_PUBLIC_KEY: 'pk_live_previous', PAYSTACK_WEBHOOK_SECRET: 'sk_live_previous'};
+    const keys = {api_key: 'rk_live_current', public_key: 'pk_live_current', webhook_signing_secret: 'whsec_current'};
+    const bindings = {CONTAINER_ENV: JSON.stringify(base), PRODUCTION_CUTOVER_STAGE: 'live',
+        PAYSTACK_LIVE_CREDENTIALS: JSON.stringify(keys)};
+    const env = containerEnvironment(bindings);
+    assert.equal(env.PAYSTACK_SECRET_KEY, keys.api_key);
+    assert.equal(env.PAYSTACK_PUBLIC_KEY, keys.public_key);
+    assert.equal(env.PAYSTACK_WEBHOOK_SIGNING_SECRET, keys.webhook_signing_secret);
+    assert.equal(env.PAYSTACK_WEBHOOK_SECRET, base.PAYSTACK_WEBHOOK_SECRET);
+    assert.equal(Object.hasOwn(env, 'PAYSTACK_LIVE_CREDENTIALS'), false);
+
+    assert.throws(() => containerEnvironment({...bindings, PRODUCTION_CUTOVER_STAGE: 'read-only'}));
+    for (const invalid of [{...keys, api_key: 'sk_live_forbidden'}, {...keys, api_key: 'rk_test_forbidden'},
+        {...keys, public_key: 'pk_test_fixture'}, {...keys, webhook_signing_secret: keys.api_key},
+        {...keys, APP_KEY: 'forbidden'}, {api_key: keys.api_key, public_key: keys.public_key}]) {
+        assert.throws(() => containerEnvironment({...bindings, PAYSTACK_LIVE_CREDENTIALS: JSON.stringify(invalid)}));
     }
 });
