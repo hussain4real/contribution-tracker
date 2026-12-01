@@ -8,6 +8,7 @@ use App\Enums\Role;
 use App\Features\AiAssistant;
 use App\Mail\FamilyInvitationMail;
 use App\Models\Contribution;
+use App\Models\ContributionReminderDelivery;
 use App\Models\ExpenseRequest;
 use App\Models\Family;
 use App\Models\FamilyCategory;
@@ -358,4 +359,30 @@ it('preserves contribution policy checks on assistant reads', function () {
         'operation' => 'contribution',
         'input' => json_encode(['contribution' => $contribution->id], JSON_THROW_ON_ERROR),
     ])))->toContain('unavailable for your family or permissions');
+});
+
+it('returns reminder IDs and status to officers while withholding delivery history from members', function () {
+    $member = User::factory()->member()->employed()->create(['family_id' => $this->family->id]);
+    $contribution = Contribution::factory()->forUser($member)->currentMonth()->create();
+    $delivery = ContributionReminderDelivery::factory()->create([
+        'contribution_id' => $contribution->id,
+        'channel' => 'mail',
+        'status' => 'failed',
+    ]);
+    $input = json_encode(['contribution' => $contribution->id], JSON_THROW_ON_ERROR);
+    $source = route('contributions.show', $contribution);
+    $workflows = app(AiFamilyWorkflows::class);
+
+    $this->get($source)->assertOk();
+    $officerResult = $workflows->read($this->admin, $this->family, 'contribution', $input);
+    $deliveries = resultArray(resultArray($officerResult, 'data'), 'reminder_deliveries');
+    $first = resultArray($deliveries, 0);
+    expect($first['id'])->toBe($delivery->id)
+        ->and($first['status'])->toBe('unconfirmed')
+        ->and($first['can_retry'])->toBeTrue()
+        ->and($officerResult['source_url'])->toBe($source);
+
+    $this->actingAs($member)->get($source)->assertOk();
+    $memberResult = $workflows->read($member, $this->family, 'contribution', $input);
+    expect(resultArray(resultArray($memberResult, 'data'), 'reminder_deliveries'))->toBe([]);
 });

@@ -34,7 +34,7 @@ class AiFamilyWorkflows
         'member' => ['members.show', ['member'], ['member', 'contributions', 'payments'], 'member'],
         'contributions' => ['contributions.index', ['month', 'status', 'member_id', 'category', 'page'], ['contributions', 'filters'], 'officer'],
         'my_contributions' => ['contributions.my', ['page', 'receipts_page'], ['contributions', 'next_contribution', 'latest_payment', 'receipts', 'personal_stats'], 'member'],
-        'contribution' => ['contributions.show', ['contribution'], ['contribution', 'payments', 'reminderDeliveries'], 'member'],
+        'contribution' => ['contributions.show', ['contribution'], ['contribution', 'reminder_deliveries'], 'member'],
         'expenses' => ['expenses.index', ['page', 'entry'], ['expenses'], 'member'],
         'fund_adjustments' => ['fund-adjustments.index', ['page'], ['adjustments'], 'member'],
         'invitations' => ['family.invitations', [], ['invitations', 'categories', 'roles'], 'officer'],
