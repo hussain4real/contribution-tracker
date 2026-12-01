@@ -9,8 +9,8 @@ use App\Channels\WhatsAppMessage;
 use App\Models\Contribution;
 use App\Models\ContributionReminderDelivery;
 use App\Models\Family;
-use App\Models\PlatformPlan;
 use App\Models\User;
+use App\Services\FamilyEntitlements;
 use App\Support\CurrencyFormatter;
 use App\Support\PlatformPlanCatalog;
 use Illuminate\Bus\Queueable;
@@ -111,14 +111,13 @@ class ContributionReminderNotification extends Notification implements ShouldQue
         $preferences = $membership->reminder_channels ?? ['mail', 'whatsapp', 'webpush'];
         $familyChannels = $family->reminderSettingsForMonth(now('UTC')->format('Y-m'))['channels'];
         $preferences = array_values(array_intersect($preferences, $familyChannels));
-        $family->loadMissing('platformPlan');
-        $plan = $family->platformPlan ?? PlatformPlan::query()->where('slug', PlatformPlanCatalog::Free)->where('is_active', true)->first();
-        if ($plan instanceof PlatformPlan) {
+        $access = app(FamilyEntitlements::class)->forFamily($family);
+        if ($access['configured']) {
             $features = ['mail' => PlatformPlanCatalog::EmailReminders, 'whatsapp' => PlatformPlanCatalog::WhatsappReminders, 'webpush' => PlatformPlanCatalog::WebPushReminders];
-            $preferences = array_values(array_filter($preferences, fn (string $channel): bool => isset($features[$channel]) && in_array($features[$channel], $plan->features, true)));
-            if ($plan->isPaid() && in_array($family->subscription_status, ['cancelled', 'past_due'], true)) {
-                $preferences = [];
-            }
+            $preferences = $access['inactive'] ? [] : array_values(array_filter(
+                $preferences,
+                fn (string $channel): bool => isset($features[$channel]) && in_array($features[$channel], $access['features'], true),
+            ));
         }
         $allowed = ['database'];
         foreach ($preferences as $preference) {

@@ -338,21 +338,24 @@ it('streams with fresh staging data after the request snapshot closes', function
     expect($body)->toBe('Current family name');
 });
 
-it('includes SDK conversation history for users in the family snapshot', function (): void {
+it('includes legacy user and family membership conversations in the family snapshot', function (): void {
     $pdo = stagingSqlFixture();
     $pdo->exec('create table "family_members" ("id" integer primary key, "family_id" integer, "user_id" integer)');
-    $pdo->exec('insert into family_members values (1,1,10),(2,2,20)');
+    $pdo->exec('insert into family_members values (1,1,10),(2,2,20),(3,2,10)');
     foreach (['agent_conversations', 'agent_conversation_messages'] as $table) {
         $pdo->exec('create table "'.$table.'" ("id" text primary key, "user_id" integer, "participant_type" text, "participant_id" integer)');
         $insert = $pdo->prepare('insert into "'.$table.'" values (?, ?, ?, ?)');
         $insert->execute(['current-user', null, (new User)->getMorphClass(), 10]);
         $insert->execute(['other-family', null, (new User)->getMorphClass(), 20]);
+        $insert->execute(['current-membership', null, (new FamilyMembership)->getMorphClass(), 1]);
+        $insert->execute(['same-user-other-membership', null, (new FamilyMembership)->getMorphClass(), 3]);
         $insert->execute(['non-user', null, 'other-type', 10]);
     }
 
     (new D1StagingRuntime)->run(function (): void {
-        expect(DB::table('agent_conversations')->pluck('id')->all())->toBe(['current-user'])
-            ->and(DB::table('agent_conversation_messages')->pluck('id')->all())->toBe(['current-user']);
+        $expected = ['current-membership', 'current-user'];
+        expect(DB::table('agent_conversations')->orderBy('id')->pluck('id')->all())->toBe($expected)
+            ->and(DB::table('agent_conversation_messages')->orderBy('id')->pluck('id')->all())->toBe($expected);
     }, 1, 10);
 });
 

@@ -81,12 +81,36 @@ export interface FeatureFlags {
     ai_assistant: boolean;
 }
 
+export interface AiWorkflowReview {
+    title: string;
+    url: string;
+    method: 'post' | 'put' | 'patch' | 'delete';
+    targets: Record<string, string | number>;
+    input: Record<
+        string,
+        | string
+        | number
+        | boolean
+        | null
+        | string[]
+        | number[]
+        | Record<string, string | number | boolean | null>
+    >;
+}
+
+export interface FamilyTrial {
+    active: boolean;
+    ends_at: string;
+    fallback_plan: string;
+}
+
 export interface Subscription {
     plan_name: string | null;
     member_count: number;
     max_members: number | null;
     can_add_members: boolean;
     features: string[];
+    trial?: FamilyTrial | null;
 }
 
 export interface WebPush {
@@ -123,6 +147,7 @@ export type AppPageProps<
     flash?: Flash;
     featureFlags?: FeatureFlags | null;
     subscription?: Subscription | null;
+    aiWorkflowReview?: AiWorkflowReview | { problem: string } | null;
     webPush?: WebPush | null;
     changelogUpdate?: ChangelogUpdate | null;
 };
