@@ -14,11 +14,11 @@ use App\Models\Family;
 use App\Models\FamilyMembership;
 use App\Models\Payment;
 use App\Models\PaymentBatch;
-use App\Models\PlatformPlan;
 use App\Models\User;
 use App\Notifications\ContributionReminderNotification;
 use App\Services\AiActionDrafts;
 use App\Services\FamilyContributionReviewService;
+use App\Services\FamilyEntitlements;
 use App\Services\PaystackService;
 use App\Support\PlatformPlanCatalog;
 use Carbon\Carbon;
@@ -146,11 +146,7 @@ class ContributionController extends Controller
                 'periods' => $batch->allocations->map(fn (Payment $payment): ?string => $payment->contribution?->period_label)
                     ->filter()->unique()->values()->all(),
             ]);
-        $family->loadMissing('platformPlan');
-        $plan = $family->platformPlan ?? PlatformPlan::query()
-            ->where('slug', PlatformPlanCatalog::Free)->where('is_active', true)->first();
-        $onlinePaymentsAvailable = (! $plan || in_array(PlatformPlanCatalog::OnlinePayments, $plan->features, true))
-            && (! $plan?->isPaid() || ! in_array($family->subscription_status, ['cancelled', 'past_due'], true))
+        $onlinePaymentsAvailable = app(FamilyEntitlements::class)->allows($family, PlatformPlanCatalog::OnlinePayments)
             && $family->hasBankDetails() && $paystack->isConfigured();
 
         $nextContributionDetails = null;

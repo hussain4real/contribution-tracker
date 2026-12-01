@@ -83,17 +83,11 @@ test('share hides add member permission from ordinary members', function () {
 });
 
 test('subscription data falls back when a user has no family', function () {
-    $middleware = new HandleInertiaRequests;
-    $method = (new ReflectionClass($middleware))->getMethod('subscriptionData');
     $user = User::factory()->make(['family_id' => null]);
+    $request = Request::create('/test', 'GET');
+    $request->setUserResolver(fn (): User => $user);
 
-    expect($method->invoke($middleware, $user))->toBe([
-        'plan_name' => null,
-        'member_count' => 0,
-        'max_members' => null,
-        'can_add_members' => false,
-        'features' => [],
-    ]);
+    expect((new HandleInertiaRequests)->share($request)['subscription'])->toBeNull();
 });
 
 test('share preserves family subscription columns for downstream plan gates', function () {

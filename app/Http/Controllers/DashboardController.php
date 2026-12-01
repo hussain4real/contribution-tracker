@@ -98,7 +98,7 @@ class DashboardController extends Controller
 
         if ($user->isAdmin()) {
             $guide = app(FamilyOnboarding::class)->forFamily($family);
-            $props['onboarding'] = ['completed' => $guide['completed'], 'total' => $guide['total']];
+            $props['onboarding'] = ['completed' => $guide['completed'], 'total' => $guide['total'], 'next' => $guide['next'], 'invitations' => $guide['invitations']];
         }
 
         return Inertia::render('Dashboard/Index', $props);

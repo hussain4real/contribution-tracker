@@ -25,6 +25,9 @@ use LogicException;
  * @property int $due_day
  * @property array<string, mixed>|null $reminder_settings
  * @property Carbon|null $trial_ends_at
+ * @property Carbon|null $trial_started_at
+ * @property Carbon|null $details_reviewed_at
+ * @property Carbon|null $contribution_rules_reviewed_at
  * @property int|null $max_members
  * @property Carbon|null $created_at
  * @property string|null $bank_name
@@ -79,6 +82,7 @@ class Family extends Model
         'bank_code',
         'created_by',
         'trial_ends_at',
+        'trial_started_at',
         'max_members',
         'suspended_at',
         'archived_at',
@@ -112,6 +116,9 @@ class Family extends Model
             'reminder_settings' => 'array',
             'expense_approval_settings' => 'array',
             'trial_ends_at' => 'datetime',
+            'trial_started_at' => 'datetime',
+            'details_reviewed_at' => 'datetime',
+            'contribution_rules_reviewed_at' => 'datetime',
             'max_members' => 'integer',
             'suspended_at' => 'datetime',
             'archived_at' => 'datetime',

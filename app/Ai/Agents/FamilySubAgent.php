@@ -103,15 +103,4 @@ abstract class FamilySubAgent implements Agent, CanActAsTool, HasMiddleware, Has
     {
         return 'Financial tools only prepare drafts. Return the exact review_url as a Markdown link, summarize the details and expiry, and tell the user to review and submit in FamilyFund. Chat confirmation cannot post financial records. Never claim a draft was recorded.';
     }
-
-    protected function confirmFirstInstructions(): string
-    {
-        return implode("\n", [
-            'Confirm-first rule:',
-            '- Never execute a write action on the first pass.',
-            '- First call your tool without confirmed=true to produce a preview.',
-            "- If the delegated task explicitly includes the user's confirmation and the exact action details, call the tool with confirmed=true.",
-            '- If confirmation details are missing or ambiguous, return a concise request for confirmation instead of guessing.',
-        ]);
-    }
 }

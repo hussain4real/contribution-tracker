@@ -10,6 +10,7 @@ use App\Http\Requests\SubscribePlanRequest;
 use App\Models\Family;
 use App\Models\PaystackTransaction;
 use App\Models\PlatformPlan;
+use App\Services\FamilyEntitlements;
 use App\Services\PaystackService;
 use App\Support\PlatformPlanCatalog;
 use Illuminate\Http\JsonResponse;
@@ -31,15 +32,9 @@ class SubscriptionController extends Controller
     public function index(): Response
     {
         $user = $this->authUser();
-        $family = $user->family;
-        $currentPlan = $family?->platformPlan;
-
-        if (! $currentPlan && $family instanceof Family) {
-            $currentPlan = PlatformPlan::query()
-                ->where('slug', PlatformPlanCatalog::Free)
-                ->where('is_active', true)
-                ->first();
-        }
+        $family = $user->currentFamily ?? $user->family;
+        $access = $family instanceof Family ? app(FamilyEntitlements::class)->forFamily($family) : null;
+        $currentPlan = $access['plan'] ?? null;
 
         $plans = PlatformPlan::where('is_active', true)
             ->orderBy('sort_order')
@@ -48,6 +43,7 @@ class SubscriptionController extends Controller
 
         return Inertia::render('Subscription/Index', [
             'plans' => $plans,
+            'trial' => $access['trial'] ?? null,
             'current_plan' => $currentPlan?->only(['id', 'name', 'slug', 'price']),
             'subscription_status' => $family instanceof Family ? ($family->subscription_status ?? 'free') : 'free',
             'current_period_end' => $family?->current_period_end?->toDateString(),

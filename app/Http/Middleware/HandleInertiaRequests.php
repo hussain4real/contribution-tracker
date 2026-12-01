@@ -8,11 +8,11 @@ use App\Features\AiAssistant;
 use App\Models\Family;
 use App\Models\FamilyCategory;
 use App\Models\FamilyMembership;
-use App\Models\PlatformPlan;
 use App\Models\User;
+use App\Services\AiFamilyWorkflows;
+use App\Services\FamilyEntitlements;
 use App\Services\FamilyFinancialVisibility;
 use App\Services\GitHubReleaseService;
-use App\Support\PlatformPlanCatalog;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -47,8 +47,8 @@ class HandleInertiaRequests extends Middleware
 
         if ($user instanceof User) {
             $user->loadMissing([
-                'currentFamily:id,name,slug,currency,due_day,bank_name,bank_code,account_name,account_number,platform_plan_id,subscription_status,current_period_end,member_financial_visibility,expense_approval_settings,created_by',
-                'family:id,name,slug,currency,due_day,bank_name,bank_code,account_name,account_number,platform_plan_id,subscription_status,current_period_end,member_financial_visibility,expense_approval_settings,created_by',
+                'currentFamily:id,name,slug,currency,due_day,bank_name,bank_code,account_name,account_number,platform_plan_id,subscription_status,current_period_end,trial_started_at,trial_ends_at,member_financial_visibility,expense_approval_settings,created_by',
+                'family:id,name,slug,currency,due_day,bank_name,bank_code,account_name,account_number,platform_plan_id,subscription_status,current_period_end,trial_started_at,trial_ends_at,member_financial_visibility,expense_approval_settings,created_by',
                 'familyCategory:id,name,monthly_amount',
             ]);
         }
@@ -171,10 +171,13 @@ class HandleInertiaRequests extends Middleware
                 'error' => fn () => $request->hasSession() ? $request->session()->get('error') : null,
                 'warning' => fn () => $request->hasSession() ? $request->session()->get('warning') : null,
             ],
-            'subscription' => $currentFamily && $user instanceof User ? fn () => $this->subscriptionData($user) : null,
+            'subscription' => $currentFamily && $user instanceof User ? fn () => $this->subscriptionData($currentFamily) : null,
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
             'impersonating' => $request->hasSession() && $request->session()->has('impersonating_from'),
             'featureFlags' => $featureFlags,
+            'aiWorkflowReview' => $currentFamily instanceof Family && $user instanceof User && $request->query->has('ai_review')
+                ? app(AiFamilyWorkflows::class)->review($user, $currentFamily, $request)
+                : null,
             'changelogUpdate' => $changelogUpdate,
             'webPush' => $user ? fn () => $this->webPushData($user) : null,
             'notifications' => $notifications,
@@ -186,42 +189,20 @@ class HandleInertiaRequests extends Middleware
      *
      * @return array<string, mixed>
      */
-    private function subscriptionData(User $user): array
+    private function subscriptionData(Family $family): array
     {
-        $family = $user->currentFamily ?? $user->family;
-
-        if (! $family instanceof Family) {
-            return [
-                'plan_name' => null,
-                'member_count' => 0,
-                'max_members' => null,
-                'can_add_members' => false,
-                'features' => [],
-            ];
-        }
-
-        $family->loadMissing('platformPlan');
-
-        $plan = $family->platformPlan ?? $this->defaultFreePlan();
+        $access = app(FamilyEntitlements::class)->forFamily($family);
         $memberCount = $family->memberships()->active()->count();
-
-        $features = $plan ? $plan->features : [];
+        $limit = $access['max_members'];
 
         return [
-            'plan_name' => $plan?->name,
+            'plan_name' => ($access['trial']['active'] ?? false) ? 'Growth trial' : $access['plan']?->name,
             'member_count' => $memberCount,
-            'max_members' => $plan && ! $plan->hasUnlimitedMembers() ? $plan->max_members : null,
-            'can_add_members' => ! $plan || $plan->hasUnlimitedMembers() || $memberCount < $plan->max_members,
-            'features' => $features,
+            'max_members' => $limit,
+            'can_add_members' => ! $access['inactive'] && ($limit === null || $memberCount < $limit),
+            'features' => $access['inactive'] ? [] : $access['features'],
+            'trial' => $access['trial'],
         ];
-    }
-
-    private function defaultFreePlan(): ?PlatformPlan
-    {
-        return PlatformPlan::query()
-            ->where('slug', PlatformPlanCatalog::Free)
-            ->where('is_active', true)
-            ->first();
     }
 
     /**

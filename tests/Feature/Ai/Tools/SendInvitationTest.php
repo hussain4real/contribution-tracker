@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Ai\Tools\SendInvitation;
 use App\Enums\InvitationDeliveryMethod;
+use App\Features\AiAssistant;
 use App\Mail\FamilyInvitationMail;
 use App\Models\Family;
 use App\Models\FamilyCategory;
@@ -11,13 +12,16 @@ use App\Models\FamilyInvitation;
 use App\Models\User;
 use App\Services\WhatsAppService;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
 use Laravel\Ai\Tools\Request;
+use Laravel\Pennant\Feature;
 
 beforeEach(function () {
     $this->family = Family::factory()->create();
     $this->admin = User::factory()->admin()->create(['family_id' => $this->family->id]);
     $this->financialSecretary = User::factory()->financialSecretary()->create(['family_id' => $this->family->id]);
     $this->member = User::factory()->member()->create(['family_id' => $this->family->id]);
+    Feature::for([$this->admin, $this->financialSecretary])->activate(AiAssistant::class);
     $this->familyCategory = FamilyCategory::query()
         ->where('family_id', $this->family->id)
         ->where('slug', 'employed')
@@ -27,15 +31,13 @@ beforeEach(function () {
 test('admin can preview invitation sending', function () {
     $tool = new SendInvitation($this->admin);
 
-    $result = decodeToolResult($tool->handle(new Request([
+    $approval = $tool->shouldRequestApproval(new Request([
         'email' => 'newmember@example.com',
         'role' => 'member',
         'category' => $this->familyCategory->slug,
-    ])));
+    ]));
 
-    expect($result['status'])->toBe('confirmation_required')
-        ->and($result['message'])->toContain('newmember@example.com')
-        ->and($result['message'])->toContain('member');
+    expect($approval?->reason)->toContain('newmember@example.com', 'Member');
 
     $this->assertDatabaseMissing('family_invitations', ['email' => 'newmember@example.com']);
 });
@@ -43,14 +45,11 @@ test('admin can preview invitation sending', function () {
 test('admin can execute invitation sending', function () {
     Mail::fake();
 
-    $tool = new SendInvitation($this->admin);
-
-    $result = decodeToolResult($tool->handle(new Request([
+    $result = decodeToolResult(executeApprovedInvitation($this->admin, [
         'email' => 'newmember@example.com',
         'role' => 'member',
         'category' => $this->familyCategory->slug,
-        'confirmed' => true,
-    ])));
+    ]));
 
     expect($result['status'])->toBe('success')
         ->and($result['message'])->toContain('newmember@example.com');
@@ -80,15 +79,14 @@ test('admin can execute invitation sending over whatsapp', function () {
             'error' => null,
         ]);
 
-    $tool = new SendInvitation($this->admin, $whatsapp);
+    $this->app->instance(WhatsAppService::class, $whatsapp);
 
-    $result = decodeToolResult($tool->handle(new Request([
+    $result = decodeToolResult(executeApprovedInvitation($this->admin, [
         'delivery_method' => InvitationDeliveryMethod::WhatsApp->value,
         'whatsapp_phone' => '+2348012345678',
         'role' => 'member',
         'category' => $this->familyCategory->slug,
-        'confirmed' => true,
-    ])));
+    ]));
 
     expect($result['status'])->toBe('success')
         ->and($result['message'])->toContain('+2348012345678');
@@ -104,14 +102,11 @@ test('admin can execute invitation sending over whatsapp', function () {
 test('financial secretary can execute member invitation sending', function () {
     Mail::fake();
 
-    $tool = new SendInvitation($this->financialSecretary);
-
-    $result = decodeToolResult($tool->handle(new Request([
+    $result = decodeToolResult(executeApprovedInvitation($this->financialSecretary, [
         'email' => 'newmember@example.com',
         'role' => 'member',
         'category' => $this->familyCategory->slug,
-        'confirmed' => true,
-    ])));
+    ]));
 
     expect($result['status'])->toBe('success')
         ->and($result['message'])->toContain('newmember@example.com');
@@ -148,6 +143,7 @@ test('member cannot send invitations', function () {
     ])));
 
     expect($result['error'])->toContain('Only family admins and financial secretaries');
+
 });
 
 test('invitation rejects invalid email', function () {
@@ -172,7 +168,7 @@ test('invitation rejects invalid delivery method', function () {
         'category' => $this->familyCategory->slug,
     ])));
 
-    expect($result['error'])->toContain('valid delivery method');
+    expect($result['error'])->toContain('delivery method');
 });
 
 test('invitation rejects invalid whatsapp phone', function () {
@@ -198,7 +194,7 @@ test('invitation execution requires whatsapp phone for whatsapp delivery', funct
         'confirmed' => true,
     ])));
 
-    expect($result['error'])->toContain('valid WhatsApp number');
+    expect($result['error'])->toContain('Enter a WhatsApp number');
 });
 
 test('invitation requires a role', function () {
@@ -209,7 +205,7 @@ test('invitation requires a role', function () {
         'category' => $this->familyCategory->slug,
     ])));
 
-    expect($result['error'])->toContain('A role is required');
+    expect($result['error'])->toContain('role field is required');
 });
 
 test('invitation rejects invalid role', function () {
@@ -221,7 +217,7 @@ test('invitation rejects invalid role', function () {
         'category' => $this->familyCategory->slug,
     ])));
 
-    expect($result['error'])->toContain('Invalid role');
+    expect($result['error'])->toContain('selected role');
 });
 
 test('invitation requires one of the current family contribution categories', function () {
@@ -237,9 +233,9 @@ test('invitation requires one of the current family contribution categories', fu
         'role' => 'member',
     ])));
 
-    expect($invalidResult['error'])->toBe('A valid family contribution category is required.')
+    expect($invalidResult['error'])->toContain('family category id')
         ->and($invalidResult['available_categories'])->toHaveKey($this->familyCategory->slug)
-        ->and($missingResult['error'])->toBe('A valid family contribution category is required.');
+        ->and($missingResult['error'])->toContain('family category id');
 });
 
 test('invitation rejects existing family member email', function () {
@@ -251,7 +247,7 @@ test('invitation rejects existing family member email', function () {
         'category' => $this->familyCategory->slug,
     ])));
 
-    expect($result['error'])->toContain('already belongs to a member');
+    expect($result['error'])->toContain('already a member');
 });
 
 test('invitation rejects existing family member whatsapp phone', function () {
@@ -315,15 +311,14 @@ test('invitation deletes whatsapp invite when sending fails', function () {
             'error' => 'Invalid recipient',
         ]);
 
-    $tool = new SendInvitation($this->admin, $whatsapp);
+    $this->app->instance(WhatsAppService::class, $whatsapp);
 
-    $result = decodeToolResult($tool->handle(new Request([
+    $result = decodeToolResult(executeApprovedInvitation($this->admin, [
         'delivery_method' => InvitationDeliveryMethod::WhatsApp->value,
         'whatsapp_phone' => '+2348012345678',
         'role' => 'member',
         'category' => $this->familyCategory->slug,
-        'confirmed' => true,
-    ])));
+    ]));
 
     expect($result['error'])->toContain('Could not send the WhatsApp invitation');
     expect(FamilyInvitation::where('whatsapp_phone', '+2348012345678')->exists())->toBeFalse();
@@ -337,11 +332,22 @@ test('invitation can be sent to email with expired invitation', function () {
 
     $tool = new SendInvitation($this->admin);
 
-    $result = decodeToolResult($tool->handle(new Request([
+    $approval = $tool->shouldRequestApproval(new Request([
         'email' => 'expired@example.com',
         'role' => 'member',
         'category' => $this->familyCategory->slug,
-    ])));
+    ]));
 
-    expect($result['status'])->toBe('confirmation_required');
+    expect($approval?->reason)->toContain('expired@example.com');
+
 });
+
+/** @param array<string, mixed> $arguments */
+function executeApprovedInvitation(User $user, array $arguments): string
+{
+    ksort($arguments);
+    $callId = (string) Str::uuid();
+    $fingerprint = hash('sha256', 'SendInvitation|'.json_encode($arguments, JSON_THROW_ON_ERROR));
+
+    return (new SendInvitation($user, [$callId => $fingerprint]))->handle(new Request($arguments, $callId));
+}

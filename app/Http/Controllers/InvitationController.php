@@ -4,30 +4,25 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
-use App\Enums\InvitationDeliveryMethod;
 use App\Enums\Role;
-use App\Mail\FamilyInvitationMail;
 use App\Models\Family;
 use App\Models\FamilyInvitation;
 use App\Models\User;
-use App\Services\WhatsAppService;
-use Illuminate\Database\Query\Builder as QueryBuilder;
+use App\Services\FamilyInvitations;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Mail;
-use Illuminate\Support\Str;
-use Illuminate\Validation\Rule;
-use Illuminate\Validation\Rules\Enum;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class InvitationController extends Controller
 {
     public function __construct(
-        private WhatsAppService $whatsapp,
+        private FamilyInvitations $invitations,
     ) {}
 
-    public function index(): Response
+    public function index(Request $request): Response
     {
         $user = $this->authUser();
 
@@ -65,10 +60,11 @@ class InvitationController extends Controller
         return Inertia::render('Family/Invitations', [
             'invitations' => $invitations,
             'family_name' => $family->name,
+            'open_invite_form' => $request->boolean('invite'),
             'roles' => $this->getRoleOptions($user),
             'categories' => $family->categories()
                 ->orderBy('sort_order')
-                ->get(['id', 'name', 'monthly_amount']),
+                ->get(['id', 'name', 'slug', 'monthly_amount']),
         ]);
     }
 
@@ -76,131 +72,32 @@ class InvitationController extends Controller
     {
         $user = $this->authUser();
 
-        if (! $user->canAddMembers()) {
-            abort(403);
-        }
-
-        $family = $this->currentFamilyFor($user);
-
-        if (! $request->has('delivery_method')) {
-            $request->merge(['delivery_method' => InvitationDeliveryMethod::Email->value]);
-        }
-
-        $validated = $request->validate([
-            'delivery_method' => ['required', new Enum(InvitationDeliveryMethod::class)],
-            'email' => ['required_if:delivery_method,email', 'nullable', 'string', 'email', 'max:255'],
-            'whatsapp_phone' => ['required_if:delivery_method,whatsapp', 'nullable', 'string', 'regex:/^\+[1-9]\d{6,14}$/'],
-            'role' => ['required', new Enum(Role::class)],
-            'family_category_id' => [
-                'required',
-                'integer',
-                Rule::exists('family_categories', 'id')->where(
-                    function (QueryBuilder $query) use ($family): void {
-                        $query->where('family_id', $family->id);
-                    },
-                ),
-            ],
-        ], [
-            'email.required_if' => 'Enter an email address for email invitations.',
-            'whatsapp_phone.required_if' => 'Enter a WhatsApp number for WhatsApp invitations.',
-            'whatsapp_phone.regex' => 'Enter a valid WhatsApp number in international format (e.g. +2348012345678).',
-        ]);
-        $attributes = $this->invitationAttributes($validated);
-
-        if (! $user->canManageRoles() && $attributes['role'] !== Role::Member) {
-            return redirect()->back()->withErrors([
-                'role' => 'Only family admins can invite admin or financial secretary roles.',
-            ])->withInput();
-        }
-
-        $deliveryMethod = $attributes['delivery_method'];
-        $email = $attributes['email'];
-        $whatsappPhone = $attributes['whatsapp_phone'];
-
-        $existingMemberQuery = $family->members();
-
-        if ($deliveryMethod === InvitationDeliveryMethod::Email) {
-            $existingMemberQuery->where('email', $email);
-        } else {
-            $existingMemberQuery->where('whatsapp_phone', $whatsappPhone);
-        }
-
-        $existingMember = $existingMemberQuery->first();
-
-        if ($existingMember) {
-            $message = $deliveryMethod === InvitationDeliveryMethod::Email
-                ? 'This user is already a member of your family.'
-                : 'This WhatsApp number already belongs to a member of your family.';
-
-            return redirect()->back()->with('error', $message);
-        }
-
-        $existingInvitationQuery = FamilyInvitation::query()
-            ->where('family_id', $family->id)
-            ->where('delivery_method', $deliveryMethod)
-            ->pending()
-            ->when(
-                $deliveryMethod === InvitationDeliveryMethod::Email,
-                fn ($query) => $query->where('email', $email),
-                fn ($query) => $query->where('whatsapp_phone', $whatsappPhone),
-            );
-
-        $existingInvitation = $existingInvitationQuery->first();
-
-        if ($existingInvitation) {
-            $message = $deliveryMethod === InvitationDeliveryMethod::Email
-                ? 'An invitation is already pending for this email.'
-                : 'An invitation is already pending for this WhatsApp number.';
-
-            return redirect()->back()->with('error', $message);
-        }
-
-        $invitation = FamilyInvitation::create([
-            'family_id' => $family->id,
-            'email' => $email,
-            'delivery_method' => $deliveryMethod,
-            'whatsapp_phone' => $whatsappPhone,
-            'role' => $attributes['role'],
-            'family_category_id' => $request->integer('family_category_id'),
-            'token' => Str::random(64),
-            'invited_by' => $user->id,
-            'expires_at' => now()->addDays(7),
-        ]);
-
-        $acceptUrl = route('invitations.accept', $invitation->token);
-
-        if ($deliveryMethod === InvitationDeliveryMethod::Email) {
-            Mail::to($email)->send(new FamilyInvitationMail($invitation, $acceptUrl));
-        } else {
-            $result = $this->sendWhatsAppInvitation($invitation, $acceptUrl);
-
-            if (! $result['success']) {
-                $invitation->delete();
-
-                return redirect()->back()->withErrors([
-                    'whatsapp_phone' => 'Could not send the WhatsApp invitation. Please check the number and try again.',
-                ])->withInput();
+        try {
+            $invitation = $this->invitations->send($user, $this->currentFamilyFor($user), [
+                'email' => $request->input('email'),
+                'delivery_method' => $request->input('delivery_method'),
+                'whatsapp_phone' => $request->input('whatsapp_phone'),
+                'role' => $request->input('role'),
+                'family_category_id' => $request->input('family_category_id'),
+            ]);
+        } catch (ValidationException $exception) {
+            $error = $exception->validator->errors()->first('invitation');
+            if ($error !== '') {
+                return back()->with('error', $error);
             }
+
+            throw $exception;
         }
 
-        return redirect()->back()->with('success', "Invitation sent to {$invitation->contact()} via {$deliveryMethod->label()}.");
+        return back()->with('success', "Invitation sent to {$invitation->contact()} via {$invitation->delivery_method->label()}.");
     }
 
     public function destroy(FamilyInvitation $invitation): RedirectResponse
     {
         $user = $this->authUser();
+        $this->invitations->cancel($user, $this->currentFamilyFor($user), $invitation);
 
-        if (
-            ! $user->canAddMembers()
-            || $invitation->family_id !== $this->currentFamilyFor($user)->id
-            || ! $this->canCancelInvitation($user, $invitation)
-        ) {
-            abort(403);
-        }
-
-        $invitation->delete();
-
-        return redirect()->back()->with('success', 'Invitation cancelled.');
+        return back()->with('success', 'Invitation cancelled.');
     }
 
     /**
@@ -223,21 +120,30 @@ class InvitationController extends Controller
 
         $user = $this->nullableAuthUser();
 
-        if ($user instanceof User && $this->invitationMatchesUser($invitation, $user)) {
-            $family = $invitation->family;
+        $family = $invitation->family;
+        abort_unless($family instanceof Family, 404);
+        try {
+            $this->invitations->checkAcceptance($family, $user instanceof User && $this->invitationMatchesUser($invitation, $user) ? $user : null);
+            if ($user instanceof User && $this->invitationMatchesUser($invitation, $user)) {
+                DB::transaction(function () use ($family, $user, $invitation): void {
+                    $family = Family::query()->lockForUpdate()->findOrFail($family->id);
+                    $invitation = $family->invitations()->pending()->whereKey($invitation->id)->lockForUpdate()->firstOrFail();
+                    $this->invitations->checkAcceptance($family, $user);
+                    if ($user->membershipForFamily($family) === null) {
+                        $user->ensureFamilyMembership($family, $invitation->role, familyCategoryId: $invitation->family_category_id);
+                    }
+                    $user->switchFamily($family);
+                    $invitation->update(['accepted_at' => now()]);
+                });
 
-            if ($family instanceof Family) {
-                $user->ensureFamilyMembership(
-                    $family,
-                    $invitation->role,
-                    familyCategoryId: $invitation->family_category_id,
-                );
-                $user->switchFamily($family);
-                $invitation->update(['accepted_at' => now()]);
-
-                return to_route('dashboard')
-                    ->with('success', "You joined {$family->name}.");
+                return to_route('dashboard', ['current_family' => $family->slug])->with('success', "You joined {$family->name}.");
             }
+        } catch (ValidationException $exception) {
+            return redirect()->route('home')->with('error', $exception->validator->errors()->first('invitation'));
+        }
+
+        if ($user === null) {
+            session()->put('url.intended', route('invitations.accept', $token));
         }
 
         return Inertia::render('auth/AcceptInvitation', [
@@ -246,35 +152,10 @@ class InvitationController extends Controller
                 'email' => $invitation->email,
                 'delivery_method' => $invitation->delivery_method->value,
                 'whatsapp_phone' => $invitation->whatsapp_phone,
-                'family_name' => $invitation->family instanceof Family ? $invitation->family->name : 'the family',
+                'family_name' => $family->name,
                 'role_label' => $invitation->role->label(),
             ],
         ]);
-    }
-
-    /**
-     * Send the invitation acceptance link over WhatsApp.
-     *
-     * @return array{success: bool, wa_message_id: ?string, error: ?string}
-     */
-    private function sendWhatsAppInvitation(FamilyInvitation $invitation, string $acceptUrl): array
-    {
-        return $this->whatsapp->sendInvitation(
-            (string) $invitation->whatsapp_phone,
-            $invitation->family instanceof Family ? $invitation->family->name : 'the family',
-            $invitation->role->label(),
-            $acceptUrl,
-        );
-    }
-
-    private function stringValue(mixed $value): string
-    {
-        return is_scalar($value) ? (string) $value : '';
-    }
-
-    private function nullableString(mixed $value): ?string
-    {
-        return is_string($value) && $value !== '' ? $value : null;
     }
 
     private function canCancelInvitation(User $user, FamilyInvitation $invitation): bool
@@ -325,24 +206,5 @@ class InvitationController extends Controller
             ],
             $roles,
         );
-    }
-
-    /**
-     * @return array{delivery_method: InvitationDeliveryMethod, email: string|null, whatsapp_phone: string|null, role: Role}
-     */
-    private function invitationAttributes(mixed $validated): array
-    {
-        $validated = is_array($validated) ? $validated : [];
-
-        $deliveryMethod = InvitationDeliveryMethod::from(
-            $this->stringValue($validated['delivery_method'] ?? InvitationDeliveryMethod::Email->value),
-        );
-
-        return [
-            'delivery_method' => $deliveryMethod,
-            'email' => $deliveryMethod === InvitationDeliveryMethod::Email ? $this->nullableString($validated['email'] ?? null) : null,
-            'whatsapp_phone' => $deliveryMethod === InvitationDeliveryMethod::WhatsApp ? $this->nullableString($validated['whatsapp_phone'] ?? null) : null,
-            'role' => Role::from($this->stringValue($validated['role'] ?? Role::Member->value)),
-        ];
     }
 }
