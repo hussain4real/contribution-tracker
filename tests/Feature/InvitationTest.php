@@ -9,7 +9,9 @@ use App\Models\FamilyCategory;
 use App\Models\FamilyInvitation;
 use App\Models\User;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Mail;
 use Inertia\Testing\AssertableInertia as Assert;
 
 function invitationCategoryId(Family $family): int
@@ -25,6 +27,23 @@ function invitationCategoryId(Family $family): int
 }
 
 describe('Invitation Store', function () {
+    it('keeps an invitation pending when the outcome of email delivery is unknown', function () {
+        Exceptions::fake();
+        $family = Family::factory()->create();
+        $admin = User::factory()->admin()->create(['family_id' => $family->id]);
+        $exception = new RuntimeException('Synthetic mail failure');
+        Mail::shouldReceive('to')->once()->with('pending@example.com')->andThrow($exception);
+
+        $this->actingAs($admin)->post(route('family.invitations.store'), [
+            'email' => 'pending@example.com',
+            'role' => Role::Member->value,
+            'family_category_id' => invitationCategoryId($family),
+        ])->assertRedirect()->assertSessionHasErrors('email');
+
+        Exceptions::assertReported(fn (RuntimeException $reported): bool => $reported === $exception);
+        expect($family->invitations()->pending()->sole()->email)->toBe('pending@example.com');
+    });
+
     it('prevents inviting a user who is already a family member', function () {
         $family = Family::factory()->create();
         $admin = User::factory()->admin()->create(['family_id' => $family->id]);
@@ -460,6 +479,16 @@ describe('Invitation Destroy', function () {
         $this->actingAs($member)
             ->delete(route('family.invitations.destroy', $invitation))
             ->assertForbidden();
+    });
+    it('preserves an accepted invitation when cancellation is requested', function () {
+        $family = Family::factory()->create();
+        $admin = User::factory()->admin()->create(['family_id' => $family->id]);
+        $invitation = FamilyInvitation::factory()->accepted()->create(['family_id' => $family->id]);
+
+        $this->actingAs($admin)->delete(route('family.invitations.destroy', $invitation))
+            ->assertSessionHasErrors(['invitation' => 'Only invitations awaiting acceptance can be cancelled.']);
+
+        expect($invitation->refresh()->isAccepted())->toBeTrue();
     });
 });
 

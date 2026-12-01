@@ -156,6 +156,11 @@ class HandleInertiaRequests extends Middleware
                 : Inertia::defer(fn () => app(GitHubReleaseService::class)->updateDataFor($user), 'changelog');
         }
 
+        $aiWorkflowReview = null;
+        if ($currentFamily instanceof Family && $user instanceof User && $request->query->has('ai_review')) {
+            $aiWorkflowReview = app(AiFamilyWorkflows::class)->review($user, $currentFamily, $request);
+        }
+
         return [
             ...parent::share($request),
             'name' => config('app.name'),
@@ -175,9 +180,7 @@ class HandleInertiaRequests extends Middleware
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
             'impersonating' => $request->hasSession() && $request->session()->has('impersonating_from'),
             'featureFlags' => $featureFlags,
-            'aiWorkflowReview' => $currentFamily instanceof Family && $user instanceof User && $request->query->has('ai_review')
-                ? app(AiFamilyWorkflows::class)->review($user, $currentFamily, $request)
-                : null,
+            'aiWorkflowReview' => $aiWorkflowReview,
             'changelogUpdate' => $changelogUpdate,
             'webPush' => $user ? fn () => $this->webPushData($user) : null,
             'notifications' => $notifications,
