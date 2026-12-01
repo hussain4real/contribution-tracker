@@ -38,6 +38,23 @@ final class PlatformPlanCatalog
 
     public const PrioritySupport = 'priority_support';
 
+    public const FreeMemberLimit = 5;
+
+    public const GrowthMemberLimit = 75;
+
+    public const FreeFeatures = [self::BasicContributions, self::ManualPayments];
+
+    public const GrowthFeatures = [
+        ...self::FreeFeatures,
+        self::OnlinePayments,
+        self::EmailReminders,
+        self::WebPushReminders,
+        self::WhatsappReminders,
+        self::Reports,
+        self::Exports,
+        self::AiAssistant,
+    ];
+
     /**
      * @return array<string, string>
      */

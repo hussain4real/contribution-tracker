@@ -9,7 +9,6 @@ use App\Ai\Agents\ExpenseRecordingAgent;
 use App\Ai\Agents\FamilySubAgent;
 use App\Ai\Agents\FundAdjustmentRecordingAgent;
 use App\Ai\Agents\FundBalanceAgent;
-use App\Ai\Agents\InvitationAgent;
 use App\Ai\Agents\MemberStatusAgent;
 use App\Ai\Agents\PaymentRecordingAgent;
 use App\Ai\Middleware\LogPrompts;
@@ -22,7 +21,6 @@ use App\Ai\Tools\GetMyOutstanding;
 use App\Ai\Tools\RecordExpense;
 use App\Ai\Tools\RecordFundAdjustment;
 use App\Ai\Tools\RecordPayment;
-use App\Ai\Tools\SendInvitation;
 use App\Models\Family;
 use App\Models\User;
 use Laravel\Ai\Enums\Lab;
@@ -167,13 +165,6 @@ it('defines tool metadata, instructions, and underlying tools', function (
         ['contribution generation specialist', 'Financial tools only prepare drafts', 'creates expected contribution entries'],
         [GenerateContributions::class],
     ],
-    'invitation management' => [
-        InvitationAgent::class,
-        'invitation_management',
-        'family invitations',
-        ['invitation management specialist', 'Confirm-first rule', 'admin, financial_secretary, or member'],
-        [SendInvitation::class],
-    ],
 ]);
 
 it('can delegate an insight request through the Laravel sub-agent tool wrapper', function () {
@@ -227,5 +218,4 @@ dataset('family sub agents', [
     ExpenseRecordingAgent::class,
     FundAdjustmentRecordingAgent::class,
     ContributionGenerationAgent::class,
-    InvitationAgent::class,
 ]);
