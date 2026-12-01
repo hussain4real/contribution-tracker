@@ -88,7 +88,7 @@ class AiFamilyWorkflows
         'create_expense_category' => ['expense-categories.store', ['name'], 'admin', 'expense-budgets.index'],
         'create_expense_request' => ['expense-requests.store', ['amount', 'description', 'expense_category_id', 'spent_at', 'document_ids'], 'officer', 'expense-requests.index'],
         'submit_expense_request' => ['expense-requests.submit', ['expense_request'], 'officer', 'expense-requests.index'],
-        'decide_expense_request' => ['expense-requests.decision', ['expense_request', 'decision', 'reason'], 'officer', 'expense-requests.index'],
+        'decide_expense_request' => ['expense-requests.decide', ['expense_request', 'decision', 'reason'], 'officer', 'expense-requests.index'],
         'pay_expense_request' => ['expense-requests.pay', ['expense_request'], 'officer', 'expense-requests.index'],
         'create_recurring_expense' => ['expense-templates.store', ['description', 'amount', 'expense_category_id', 'day_of_month'], 'admin', 'expense-templates.index'],
         'pause_recurring_expense' => ['expense-templates.pause', ['expense_template'], 'admin', 'expense-templates.index'],
@@ -298,12 +298,9 @@ class AiFamilyWorkflows
 
     private function allowsRole(Role $role, string $permission): bool
     {
-        return match ($permission) {
-            'admin' => $role === Role::Admin,
-            'officer' => $role->canRecordPayments(),
-            'member' => true,
-            default => false,
-        };
+        return $permission === 'member'
+            || ($permission === 'officer' && $role->canRecordPayments())
+            || ($permission === 'admin' && $role === Role::Admin);
     }
 
     /** @param array{features: list<string>, configured: bool, inactive: bool} $access */

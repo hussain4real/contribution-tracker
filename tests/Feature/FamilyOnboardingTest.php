@@ -93,6 +93,16 @@ it('shows resumable family setup without inserting example members or money', fu
     $this->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page->has('onboarding')->where('onboarding.total', 3));
 });
 
+it('requires a contribution category before marking contribution rules as reviewed', function () {
+    $family = Family::factory()->create();
+    $admin = User::factory()->admin()->nonPaying()->create(['family_id' => $family->id]);
+
+    $this->actingAs($admin)->patch(route('family.onboarding.review'), ['step' => 'rules'])
+        ->assertSessionHasErrors(['step' => 'Add a contribution category before marking the rules as reviewed.']);
+
+    expect($family->refresh()->contribution_rules_reviewed_at)->toBeNull();
+});
+
 it('derives current progress from this family including invitations and optional settings', function () {
     $family = Family::factory()->create(['bank_name' => 'Example Bank', 'bank_code' => '011', 'account_name' => 'Family', 'account_number' => '1234567890', 'reminder_settings' => Family::DEFAULT_REMINDER_SETTINGS]);
     $admin = User::factory()->admin()->create(['family_id' => $family->id]);

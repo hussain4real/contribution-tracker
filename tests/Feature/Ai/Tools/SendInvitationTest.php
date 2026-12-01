@@ -42,6 +42,31 @@ test('admin can preview invitation sending', function () {
     $this->assertDatabaseMissing('family_invitations', ['email' => 'newmember@example.com']);
 });
 
+test('an invitation must have a valid family, recipient and explicit approval', function () {
+    Mail::fake();
+    $payload = ['email' => 'pending@example.com', 'role' => 'member', 'category' => $this->familyCategory->slug];
+    $request = new Request($payload, 'unapproved-invitation');
+    $withoutFamily = new SendInvitation(User::factory()->create(['family_id' => null]));
+    $tool = new SendInvitation($this->admin);
+
+    expect($withoutFamily->shouldRequestApproval($request))->toBeNull()
+        ->and($withoutFamily->handle($request))->toContain('not associated with a family')
+        ->and($tool->shouldRequestApproval(new Request([...$payload, 'email' => 'invalid'])))->toBeNull()
+        ->and($tool->handle($request))->toContain('approval controls');
+    $this->assertDatabaseMissing('family_invitations', ['email' => $payload['email']]);
+    Mail::assertNothingQueued();
+});
+
+test('a previously approved invitation cannot send after assistant access is disabled', function () {
+    Mail::fake();
+    Feature::for($this->admin)->deactivate(AiAssistant::class);
+    $payload = ['email' => 'revoked@example.com', 'role' => 'member', 'category' => $this->familyCategory->slug];
+
+    expect(executeApprovedInvitation($this->admin, $payload))->toContain('approval controls');
+    $this->assertDatabaseMissing('family_invitations', ['email' => $payload['email']]);
+    Mail::assertNothingQueued();
+});
+
 test('admin can execute invitation sending', function () {
     Mail::fake();
 
