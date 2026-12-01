@@ -143,6 +143,7 @@ Route::prefix('{current_family}')
     ->group(function () {
         Route::get('activity', [FamilyActivityController::class, 'index'])->name('family.activity');
         Route::get('get-started', [FamilyOnboardingController::class, 'index'])->name('family.onboarding');
+        Route::patch('get-started/reviews', [FamilyOnboardingController::class, 'review'])->name('family.onboarding.review');
         Route::get('goals', [FamilyGoalController::class, 'index'])->name('family.goals.index');
         Route::post('goals', [FamilyGoalController::class, 'store'])->name('family.goals.store');
         Route::put('goals/{family_goal}', [FamilyGoalController::class, 'update'])->name('family.goals.update');
@@ -187,7 +188,7 @@ Route::prefix('{current_family}')
 
         // Members (Admin only for management, all can view list)
         Route::resource('members', MemberController::class)->middleware('subscription');
-        Route::post('members/{member}/restore', [MemberController::class, 'restore'])->name('members.restore');
+        Route::post('members/{member}/restore', [MemberController::class, 'restore'])->name('members.restore')->middleware('subscription');
 
         // Contributions
         Route::get('contributions', [ContributionController::class, 'index'])->name('contributions.index');

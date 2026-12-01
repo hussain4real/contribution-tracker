@@ -21,15 +21,18 @@ import type {
 import OverdueMembersModal from '@/components/dashboard/OverdueMembersModal.vue';
 import RecentPayments from '@/components/dashboard/RecentPayments.vue';
 import SummaryCards from '@/components/dashboard/SummaryCards.vue';
+import FamilyTrialNotice from '@/components/FamilyTrialNotice.vue';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { useCurrencyFormatter } from '@/lib/currency';
 import { dashboard } from '@/routes';
 import { type BreadcrumbItem } from '@/types';
 import type { MonthlyBreakdown, PaymentStatus } from '@/types/dashboard';
-import { Head, Link, router, usePoll } from '@inertiajs/vue3';
+import { Head, Link, router, usePage, usePoll } from '@inertiajs/vue3';
 import { computed, ref } from 'vue';
 
 // Auto-refresh dashboard every 30 seconds (T052)
+const page = usePage();
+
 usePoll(30000, { except: ['overdue_members'] });
 
 // Props types
@@ -104,7 +107,12 @@ type Props = Partial<AdminProps & MemberProps> & {
     expense_requests_pending?: number;
     can_generate_contributions?: boolean;
     has_pending_contributions?: boolean;
-    onboarding?: { completed: number; total: number };
+    onboarding?: {
+        completed: number;
+        total: number;
+        next: { title: string; url: string } | null;
+        invitations: { pending: number; expired: number };
+    };
     overdue_members?: OverdueMember[];
 };
 
@@ -185,22 +193,43 @@ function formatCategory(category: string | null): string {
     <AppLayout :breadcrumbs="breadcrumbs">
         <div class="flex h-full flex-1 flex-col gap-6 p-4 md:p-6">
             <Link
-                v-if="onboarding && onboarding.completed < onboarding.total"
+                v-if="
+                    onboarding &&
+                    (onboarding.next ||
+                        onboarding.invitations.pending ||
+                        onboarding.invitations.expired)
+                "
                 :href="onboardingIndex()"
                 class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-600/30 bg-emerald-50/50 p-5 dark:bg-emerald-950/20"
             >
                 <div>
                     <h2 class="font-semibold">Get your family ready</h2>
                     <p class="mt-1 text-sm text-muted-foreground">
-                        {{ onboarding.completed }} of
-                        {{ onboarding.total }} essentials ready. Continue setup
-                        at your own pace.
+                        <template v-if="onboarding.next">
+                            {{ onboarding.completed }} of
+                            {{ onboarding.total }} essentials ready. Next ·
+                            {{ onboarding.next.title }}
+                        </template>
+                        <template v-else-if="onboarding.invitations.pending">
+                            Setup complete. {{ onboarding.invitations.pending }}
+                            awaiting acceptance.
+                        </template>
+                        <template v-else>
+                            Setup complete. Review expired invitations.
+                        </template>
                     </p>
                 </div>
-                <span class="text-sm font-semibold underline underline-offset-4"
-                    >Continue setup</span
+                <span
+                    class="text-sm font-semibold underline underline-offset-4"
+                    >{{
+                        onboarding.next ? 'Continue setup' : 'View setup'
+                    }}</span
                 >
             </Link>
+            <FamilyTrialNotice
+                v-if="page.props.subscription?.trial"
+                :trial="page.props.subscription.trial"
+            />
             <!-- Family totals follow the family visibility setting. -->
             <div
                 v-if="fund_balance !== undefined"

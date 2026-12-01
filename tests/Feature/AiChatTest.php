@@ -269,13 +269,14 @@ test('users cannot access another user conversation and get a fresh one instead'
 
 test('users can rename their conversation', function () {
     $user = User::factory()->create();
+    $membership = $user->familyMemberships()->sole();
     $conversationId = (string) Str::uuid();
 
     DB::table('agent_conversations')->insert([
         'id' => $conversationId,
         'user_id' => $user->id,
-        'participant_type' => (new User)->getMorphClass(),
-        'participant_id' => $user->id,
+        'participant_type' => $membership->getMorphClass(),
+        'participant_id' => $membership->id,
         'title' => 'Old Title',
         'created_at' => now(),
         'updated_at' => now(),

@@ -14,11 +14,12 @@ use App\Models\Family;
 use App\Models\FamilyMembership;
 use App\Models\Payment;
 use App\Models\PaymentBatch;
-use App\Models\PlatformPlan;
 use App\Models\User;
 use App\Notifications\ContributionReminderNotification;
 use App\Services\AiActionDrafts;
 use App\Services\FamilyContributionReviewService;
+use App\Services\FamilyEntitlements;
+use App\Services\FamilyFinancialVisibility;
 use App\Services\PaystackService;
 use App\Support\PlatformPlanCatalog;
 use Carbon\Carbon;
@@ -67,7 +68,7 @@ class ContributionController extends Controller
 
     /**
      * Display the authenticated user's own contributions (FR-015).
-     * Shows personal contribution history with family aggregate stats.
+     * Shows personal contribution history with family aggregate stats when allowed.
      * Does NOT show other members' individual details (FR-016).
      */
     public function my(PaystackService $paystack): Response
@@ -99,24 +100,6 @@ class ContributionController extends Controller
                 'payments' => $contribution->payments->map(fn (Payment $payment): array => $this->paymentPayload($payment)),
             ]);
 
-        $currentYear = now()->year;
-        $currentMonth = now()->month;
-
-        $allContributions = Contribution::query()
-            ->where('family_id', $family->id)
-            ->where('year', $currentYear)
-            ->where('month', $currentMonth)
-            ->withSum('payments as paid_amount', 'amount')
-            ->withCasts(['paid_amount' => 'integer'])
-            ->get();
-
-        $totalExpected = (int) $allContributions->sum(fn (Contribution $contribution): int => $contribution->expected_amount);
-        $totalCollected = (int) $allContributions->sum(fn (Contribution $contribution): int => $contribution->paid_amount ?? 0);
-        $totalOutstanding = $totalExpected - $totalCollected;
-        $collectionRate = $totalExpected > 0
-            ? round(($totalCollected / $totalExpected) * 100, 1)
-            : 0;
-
         $payments = $contributionModels->flatMap(fn (Contribution $contribution): array => $contribution->payments->all());
         $latestPayment = $payments->sortBy([['paid_at', 'desc'], ['id', 'desc']])->first();
 
@@ -146,11 +129,7 @@ class ContributionController extends Controller
                 'periods' => $batch->allocations->map(fn (Payment $payment): ?string => $payment->contribution?->period_label)
                     ->filter()->unique()->values()->all(),
             ]);
-        $family->loadMissing('platformPlan');
-        $plan = $family->platformPlan ?? PlatformPlan::query()
-            ->where('slug', PlatformPlanCatalog::Free)->where('is_active', true)->first();
-        $onlinePaymentsAvailable = (! $plan || in_array(PlatformPlanCatalog::OnlinePayments, $plan->features, true))
-            && (! $plan?->isPaid() || ! in_array($family->subscription_status, ['cancelled', 'past_due'], true))
+        $onlinePaymentsAvailable = app(FamilyEntitlements::class)->allows($family, PlatformPlanCatalog::OnlinePayments)
             && $family->hasBankDetails() && $paystack->isConfigured();
 
         $nextContributionDetails = null;
@@ -164,7 +143,7 @@ class ContributionController extends Controller
             ];
         }
 
-        return Inertia::render('Contributions/My', [
+        $props = [
             'member_id' => $user->id,
             'next_contribution' => $nextContributionDetails,
             'latest_payment' => $latestPayment === null ? null : [
@@ -187,14 +166,36 @@ class ContributionController extends Controller
                 'payment_rate' => $personalPaymentRate,
                 'contribution_count' => $contributions->count(),
             ],
-            'family_aggregate' => [
-                'total_expected' => $totalExpected,
-                'total_collected' => $totalCollected,
-                'total_outstanding' => $totalOutstanding,
-                'collection_rate' => $collectionRate,
-                'period_label' => now()->format('F Y'),
-            ],
-        ]);
+        ];
+        if (app(FamilyFinancialVisibility::class)->totals($user, $family)) {
+            $props['family_aggregate'] = $this->familyContributionAggregate($family);
+        }
+
+        return Inertia::render('Contributions/My', $props);
+    }
+
+    /** @return array{total_expected: int, total_collected: int, total_outstanding: int, collection_rate: float|int, period_label: string} */
+    private function familyContributionAggregate(Family $family): array
+    {
+        $period = now();
+        $contributions = Contribution::query()
+            ->where('family_id', $family->id)
+            ->where('year', $period->year)
+            ->where('month', $period->month)
+            ->withSum('payments as paid_amount', 'amount')
+            ->withCasts(['paid_amount' => 'integer'])
+            ->get();
+
+        $totalExpected = (int) $contributions->sum(fn (Contribution $contribution): int => $contribution->expected_amount);
+        $totalCollected = (int) $contributions->sum(fn (Contribution $contribution): int => $contribution->paid_amount ?? 0);
+
+        return [
+            'total_expected' => $totalExpected,
+            'total_collected' => $totalCollected,
+            'total_outstanding' => $totalExpected - $totalCollected,
+            'collection_rate' => $totalExpected > 0 ? round(($totalCollected / $totalExpected) * 100, 1) : 0,
+            'period_label' => $period->format('F Y'),
+        ];
     }
 
     /**

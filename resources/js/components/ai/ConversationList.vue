@@ -12,6 +12,7 @@ interface Conversation {
     id: string;
     title: string;
     updated_at: string;
+    read_only?: boolean;
 }
 
 defineProps<{
@@ -48,9 +49,14 @@ const emit = defineEmits<{
                 }"
                 @click="emit('load', conversation.id)"
             >
-                <span class="truncate text-gray-700 dark:text-gray-300">{{
-                    conversation.title
-                }}</span>
+                <span class="truncate text-gray-700 dark:text-gray-300"
+                    >{{ conversation.title
+                    }}<span
+                        v-if="conversation.read_only"
+                        class="ml-1 text-xs text-muted-foreground"
+                        >Archived</span
+                    ></span
+                >
 
                 <DropdownMenu>
                     <DropdownMenuTrigger as-child>
@@ -65,6 +71,7 @@ const emit = defineEmits<{
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
                         <DropdownMenuItem
+                            v-if="!conversation.read_only"
                             @click.stop="emit('rename', conversation)"
                         >
                             <Pencil class="mr-2 h-3 w-3" />

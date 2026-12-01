@@ -27,7 +27,6 @@ import { Head, router } from '@inertiajs/vue3';
 import { useStream } from '@laravel/stream-vue';
 import {
     Bot,
-    Check,
     Loader2,
     Menu,
     MessageSquarePlus,
@@ -36,26 +35,47 @@ import {
     Send,
     User,
     X,
-    XCircle,
 } from '@lucide/vue';
-import { marked } from 'marked';
+import { Marked, Renderer, type Tokens } from 'marked';
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { toast } from 'vue-sonner';
 
-// Configure marked for safe rendering
-marked.setOptions({
-    breaks: true,
-    gfm: true,
-});
+const renderer = new Renderer();
+const renderLink = renderer.link.bind(renderer);
+renderer.html = () => '';
+renderer.image = (token: Tokens.Image) =>
+    token.text.replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+renderer.link = (token: Tokens.Link) => {
+    if (!/^https?:\/\//i.test(token.href) && !/^\/(?![\\/])/.test(token.href)) {
+        return renderer.parser.parseInline(token.tokens);
+    }
+
+    return renderLink(token);
+};
+const markdown = new Marked({ breaks: true, gfm: true, renderer });
 
 function renderMarkdown(content: string): string {
-    return marked.parse(content, { async: false }) as string;
+    return markdown.parse(content, { async: false });
 }
+
+interface PendingApproval {
+    message_id: string;
+    expired: boolean;
+    calls: {
+        id: string;
+        tool: string;
+        arguments: Record<string, unknown>;
+        reason: string | null;
+    }[];
+}
+
+type ApprovalDecision = 'approve' | 'reject';
 
 interface Conversation {
     id: string;
     title: string;
     updated_at: string;
+    read_only?: boolean;
 }
 
 interface Message {
@@ -100,6 +120,9 @@ interface Props {
     activeConversationId?: string | null;
     memberNames?: string[];
     transcriptionAvailable?: boolean;
+    pendingApproval?: PendingApproval | null;
+    readOnly?: boolean;
+    initialPrompt?: string;
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -108,6 +131,9 @@ const props = withDefaults(defineProps<Props>(), {
     activeConversationId: null,
     memberNames: () => [],
     transcriptionAvailable: false,
+    pendingApproval: null,
+    readOnly: false,
+    initialPrompt: '',
 });
 
 const breadcrumbs: BreadcrumbItem[] = [
@@ -115,7 +141,10 @@ const breadcrumbs: BreadcrumbItem[] = [
 ];
 
 // Chat state
-const messageInput = ref('');
+const messageInput = ref(props.initialPrompt);
+const pendingApproval = ref<PendingApproval | null>(props.pendingApproval);
+const approvalDecisions = ref<Record<string, ApprovalDecision>>({});
+const responseConversation = ref<string | null>(null);
 const chatMessages = ref<Message[]>([...props.messages]);
 const currentConversationId = ref<string | null>(props.activeConversationId);
 const messagesContainer = ref<HTMLElement | null>(null);
@@ -136,6 +165,7 @@ const parsedStreamContent = ref('');
 const streamedToolCalls = ref<ToolCallMessageData[]>([]);
 const streamedToolResults = ref<ToolResultMessageData[]>([]);
 const streamedReasoningSummary = ref('');
+let unfinishedSseLine = '';
 
 function prettifyToolName(name: string): string {
     const baseName = name.split('\\').pop() ?? name;
@@ -341,6 +371,7 @@ function resetStreamActivity(): void {
     streamedToolCalls.value = [];
     streamedToolResults.value = [];
     streamedReasoningSummary.value = '';
+    unfinishedSseLine = '';
 }
 
 /**
@@ -348,7 +379,8 @@ function resetStreamActivity(): void {
  * The AI SDK sends events like: data: {"type":"text_delta","delta":"Hello!"}
  */
 function parseSSEChunk(rawChunk: string): void {
-    const lines = rawChunk.split('\n');
+    const lines = (unfinishedSseLine + rawChunk).split('\n');
+    unfinishedSseLine = lines.pop() ?? '';
 
     for (const line of lines) {
         const trimmed = line.trim();
@@ -386,14 +418,17 @@ function parseSSEChunk(rawChunk: string): void {
             }
 
             if (
-                event.type === 'tool-input-available' &&
-                event.toolCallId &&
-                event.toolName
+                (event.type === 'tool-input-available' ||
+                    event.type === 'tool_call') &&
+                (event.toolCallId || event.tool_id) &&
+                (event.toolName || event.tool_name)
             ) {
                 const toolCall: ToolCallMessageData = {
-                    id: String(event.toolCallId),
-                    name: String(event.toolName),
-                    arguments: normalizeToolArguments(event.input),
+                    id: String(event.toolCallId ?? event.tool_id),
+                    name: String(event.toolName ?? event.tool_name),
+                    arguments: normalizeToolArguments(
+                        event.input ?? event.arguments,
+                    ),
                 };
 
                 const existingIndex = streamedToolCalls.value.findIndex(
@@ -412,16 +447,22 @@ function parseSSEChunk(rawChunk: string): void {
                 continue;
             }
 
-            if (event.type === 'tool-output-available' && event.toolCallId) {
-                const toolCallId = String(event.toolCallId);
+            if (
+                (event.type === 'tool-output-available' ||
+                    event.type === 'tool_result') &&
+                (event.toolCallId || event.tool_id)
+            ) {
+                const toolCallId = String(event.toolCallId ?? event.tool_id);
                 const existingToolCall = streamedToolCalls.value.find(
                     (toolCall) => toolCall.id === toolCallId,
                 );
                 const toolResult: ToolResultMessageData = {
                     id: toolCallId,
-                    name: existingToolCall?.name ?? 'Tool',
+                    name:
+                        existingToolCall?.name ??
+                        String(event.tool_name ?? 'Tool'),
                     arguments: existingToolCall?.arguments ?? {},
-                    result: event.output,
+                    result: event.output ?? event.result,
                 };
 
                 const existingIndex = streamedToolResults.value.findIndex(
@@ -458,9 +499,28 @@ function createStream() {
     }
 
     return useStream<{
-        message: string;
+        message?: string;
         conversation_id?: string;
+        approval_message_id?: string;
+        decisions?: Record<string, ApprovalDecision>;
     }>(aiStream().url, {
+        headers: { Accept: 'application/json' },
+        onResponse: (response) => {
+            responseConversation.value =
+                response.headers.get('X-Conversation-Id');
+        },
+        onError: (error) => {
+            try {
+                const payload = JSON.parse(error.message);
+                toast.error(
+                    typeof payload.message === 'string'
+                        ? payload.message
+                        : 'The assistant request failed.',
+                );
+            } catch {
+                toast.error('The assistant request failed.');
+            }
+        },
         onData: (chunk: string) => {
             parseSSEChunk(chunk);
         },
@@ -486,69 +546,46 @@ function createStream() {
             resetStreamActivity();
             clearData();
 
-            // Reload conversations, active ID, and messages so the freshly
-            // persisted assistant message (with tool activity) replaces the
-            // in-memory placeholder pushed above.
-            const reloadOptions: Parameters<typeof router.reload>[0] = {
-                only: ['conversations', 'activeConversationId', 'messages'],
-                onSuccess: (page) => {
-                    const props = page.props as Record<string, unknown>;
-                    const updatedConversations = props.conversations as
-                        Conversation[] | undefined;
-                    const updatedMessages = props.messages as
-                        Message[] | undefined;
-
-                    let resolvedConversationId =
-                        currentConversationId.value ?? null;
-
-                    if (updatedConversations?.length) {
-                        const currentExists =
-                            currentConversationId.value &&
-                            updatedConversations.some(
-                                (c) => c.id === currentConversationId.value,
-                            );
-
-                        if (!currentExists) {
-                            // Current ID is stale or null — set to the most recent conversation
-                            currentConversationId.value =
-                                updatedConversations[0].id;
-                            resolvedConversationId = updatedConversations[0].id;
-                            window.history.replaceState(
-                                {},
-                                '',
-                                `${aiIndex().url}?conversation=${updatedConversations[0].id}`,
-                            );
-                        }
-                    }
-
-                    if (updatedMessages && updatedMessages.length > 0) {
-                        chatMessages.value = [...updatedMessages];
-                        return;
-                    }
-
-                    // Brand-new conversation: the first reload didn't have
-                    // ?conversation= in the URL, so messages came back empty.
-                    // Fetch them now that we know the ID.
-                    if (resolvedConversationId) {
-                        router.reload({
-                            only: ['messages'],
-                            data: { conversation: resolvedConversationId },
-                            onSuccess: (innerPage) => {
-                                const refreshed = (
-                                    innerPage.props as Record<string, unknown>
-                                ).messages as Message[] | undefined;
-                                if (refreshed && refreshed.length > 0) {
-                                    chatMessages.value = [...refreshed];
-                                }
-                            },
-                        });
-                    }
-                },
-            };
-
-            router.reload(reloadOptions);
+            refreshConversation(
+                responseConversation.value ?? currentConversationId.value,
+            );
         },
     });
+}
+
+function refreshConversation(id: string | null): void {
+    router.get(
+        aiIndex.url(undefined, { query: id ? { conversation: id } : {} }),
+        {},
+        {
+            only: [
+                'conversations',
+                'activeConversationId',
+                'messages',
+                'pendingApproval',
+                'readOnly',
+            ],
+            preserveState: true,
+            preserveScroll: true,
+            replace: true,
+            onSuccess: (page) => {
+                const updated = page.props as unknown as Props;
+                const fallback = updated.conversations?.find(
+                    (item) => !item.read_only,
+                );
+                if (!id && fallback && !updated.activeConversationId) {
+                    refreshConversation(fallback.id);
+                    return;
+                }
+
+                currentConversationId.value =
+                    updated.activeConversationId ?? null;
+                chatMessages.value = updated.messages ?? [];
+                pendingApproval.value = updated.pendingApproval ?? null;
+                approvalDecisions.value = {};
+            },
+        },
+    );
 }
 
 const { isFetching, isStreaming, send, cancel, clearData } = createStream();
@@ -565,43 +602,31 @@ const hasStreamingActivity = computed(
         streamedReasoningSummary.value.trim() !== '',
 );
 
-// Invitations can be confirmed in chat; financial drafts require a form.
-const pendingConfirmation = computed(() => {
-    if (isProcessing.value) return false;
-    if (chatMessages.value.length === 0) return false;
+const canSubmitDecisions = computed(
+    () =>
+        pendingApproval.value?.calls.every(
+            ({ id }) =>
+                approvalDecisions.value[id] === 'approve' ||
+                approvalDecisions.value[id] === 'reject',
+        ) ?? false,
+);
 
-    const lastMessage = chatMessages.value[chatMessages.value.length - 1];
-    if (lastMessage.role !== 'assistant') return false;
-    if (
-        !lastMessage.tool_calls?.some(
-            (tool) => tool.name === 'invitation_management',
-        )
-    )
-        return false;
+function approvalFields(
+    argumentsToReview: Record<string, unknown>,
+): Record<string, unknown> {
+    if (typeof argumentsToReview.input === 'string') {
+        try {
+            const input: unknown = JSON.parse(argumentsToReview.input);
+            if (input && typeof input === 'object' && !Array.isArray(input)) {
+                return input as Record<string, unknown>;
+            }
+        } catch {
+            return argumentsToReview;
+        }
+    }
 
-    const content = lastMessage.content.toLowerCase();
-    const patterns = [
-        'please confirm',
-        'would you like me to go ahead',
-        'would you like me to proceed',
-        'confirm to proceed',
-        'would you like to proceed',
-        'should i proceed',
-        'shall i proceed',
-        'do you want me to proceed',
-        'do you want me to go ahead',
-        'let me know if i should proceed',
-        'let me know if you would like me to',
-        'let me know if you want me to',
-        'shall i go ahead',
-        'should i go ahead',
-        'i have prepared',
-        'ready to record',
-        'ready to save',
-    ];
-
-    return patterns.some((phrase) => content.includes(phrase));
-});
+    return argumentsToReview;
+}
 
 function correctTranscript(text: string): string {
     return correctTranscriptMemberNameCasing(text, props.memberNames);
@@ -1032,21 +1057,21 @@ onUnmounted(() => {
     clearRecordingTimer();
 });
 
-// Send a confirmation or decline response
-function sendConfirmation(confirmed: boolean): void {
-    const message = confirmed
-        ? 'Yes, go ahead and confirm.'
-        : 'No, cancel this action.';
+function submitDecisions(): void {
+    if (
+        !pendingApproval.value ||
+        !currentConversationId.value ||
+        !canSubmitDecisions.value ||
+        isProcessing.value
+    ) {
+        return;
+    }
 
-    chatMessages.value.push({ role: 'user', content: message });
-    parsedStreamContent.value = '';
-    resetStreamActivity();
-
+    responseConversation.value = null;
     send({
-        message,
-        ...(currentConversationId.value
-            ? { conversation_id: currentConversationId.value }
-            : {}),
+        conversation_id: currentConversationId.value,
+        approval_message_id: pendingApproval.value.message_id,
+        decisions: approvalDecisions.value,
     });
 }
 
@@ -1077,10 +1102,17 @@ watch(messageInput, () => resizeMessageTextarea());
 // Send message
 function sendMessage(): void {
     const message = messageInput.value.trim();
-    if (!message || isProcessing.value) return;
+    if (
+        !message ||
+        isProcessing.value ||
+        props.readOnly ||
+        (pendingApproval.value && !pendingApproval.value.expired)
+    )
+        return;
 
     chatMessages.value.push({ role: 'user', content: message });
     messageInput.value = '';
+    responseConversation.value = null;
     parsedStreamContent.value = '';
     resetStreamActivity();
 
@@ -1103,6 +1135,9 @@ function handleKeydown(event: KeyboardEvent): void {
 // New conversation
 function startNewConversation(): void {
     currentConversationId.value = null;
+    pendingApproval.value = null;
+    approvalDecisions.value = {};
+    messageInput.value = '';
     chatMessages.value = [];
     resetStreamActivity();
     clearData();
@@ -1169,7 +1204,9 @@ function confirmDelete(): void {
     <Head title="AI Assistant" />
 
     <AppLayout :breadcrumbs="breadcrumbs">
-        <div class="flex h-[calc(100vh-8rem)] gap-4 p-4 lg:p-6">
+        <div
+            class="flex h-[calc(100dvh-11rem-env(safe-area-inset-bottom))] min-h-96 gap-4 p-4 md:h-[calc(100dvh-8rem)] lg:p-6"
+        >
             <!-- Mobile Sidebar Overlay -->
             <Teleport v-if="isMounted" to="body">
                 <Transition name="fade">
@@ -1260,7 +1297,7 @@ function confirmDelete(): void {
             >
                 <!-- Mobile header -->
                 <div
-                    class="flex items-center gap-2 border-b border-gray-200 p-3 lg:hidden dark:border-gray-700"
+                    class="flex shrink-0 items-center gap-2 border-b border-gray-200 p-3 lg:hidden dark:border-gray-700"
                 >
                     <Button
                         variant="ghost"
@@ -1281,7 +1318,10 @@ function confirmDelete(): void {
                 </div>
 
                 <!-- Messages -->
-                <div ref="messagesContainer" class="flex-1 overflow-y-auto p-4">
+                <div
+                    ref="messagesContainer"
+                    class="min-h-0 flex-1 overflow-y-auto p-4"
+                >
                     <!-- Empty state -->
                     <div
                         v-if="chatMessages.length === 0 && !isProcessing"
@@ -1479,34 +1519,6 @@ function confirmDelete(): void {
                                         </div>
                                     </div>
                                 </details>
-
-                                <!-- Confirmation action buttons -->
-                                <div
-                                    v-if="
-                                        pendingConfirmation &&
-                                        msg.role === 'assistant' &&
-                                        idx === chatMessages.length - 1
-                                    "
-                                    class="mt-3 flex gap-2"
-                                >
-                                    <Button
-                                        size="sm"
-                                        class="bg-teal-600 text-white hover:bg-teal-700"
-                                        @click="sendConfirmation(true)"
-                                    >
-                                        <Check class="mr-1 h-3.5 w-3.5" />
-                                        Confirm
-                                    </Button>
-                                    <Button
-                                        size="sm"
-                                        variant="outline"
-                                        class="text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950"
-                                        @click="sendConfirmation(false)"
-                                    >
-                                        <XCircle class="mr-1 h-3.5 w-3.5" />
-                                        Decline
-                                    </Button>
-                                </div>
                             </div>
 
                             <div
@@ -1676,7 +1688,101 @@ function confirmDelete(): void {
                 </div>
 
                 <!-- Input area -->
-                <div class="border-t border-gray-200 p-4 dark:border-gray-700">
+                <section
+                    v-if="pendingApproval"
+                    class="flex max-h-[min(26rem,65dvh)] min-h-0 flex-col gap-3 border-t bg-muted/40 p-4"
+                    aria-label="Review proposed actions"
+                >
+                    <h2 class="shrink-0 font-semibold">
+                        {{
+                            pendingApproval.expired
+                                ? 'Approval expired'
+                                : 'Review proposed actions'
+                        }}
+                    </h2>
+                    <div class="min-h-0 space-y-3 overflow-y-auto">
+                        <fieldset
+                            v-for="call in pendingApproval.calls"
+                            :key="call.id"
+                            class="space-y-2 text-sm"
+                        >
+                            <legend class="font-medium">
+                                {{ prettifyToolName(call.tool) }}
+                            </legend>
+                            <p v-if="call.reason">{{ call.reason }}</p>
+                            <dl class="grid gap-1">
+                                <div
+                                    v-for="(value, key) in approvalFields(
+                                        call.arguments,
+                                    )"
+                                    :key="key"
+                                    class="flex flex-wrap gap-x-2"
+                                >
+                                    <dt class="font-medium">
+                                        {{ prettifyToolName(String(key)) }}
+                                    </dt>
+                                    <dd class="break-all">
+                                        {{
+                                            typeof value === 'string'
+                                                ? value
+                                                : JSON.stringify(value)
+                                        }}
+                                    </dd>
+                                </div>
+                            </dl>
+                            <div
+                                v-if="!pendingApproval.expired"
+                                class="flex gap-4"
+                            >
+                                <label class="flex items-center gap-1">
+                                    <input
+                                        v-model="approvalDecisions[call.id]"
+                                        type="radio"
+                                        :name="call.id"
+                                        value="approve"
+                                    />
+                                    Approve
+                                </label>
+                                <label class="flex items-center gap-1">
+                                    <input
+                                        v-model="approvalDecisions[call.id]"
+                                        type="radio"
+                                        :name="call.id"
+                                        value="reject"
+                                    />
+                                    Decline
+                                </label>
+                            </div>
+                        </fieldset>
+                    </div>
+                    <p
+                        v-if="pendingApproval.expired"
+                        class="text-sm text-muted-foreground"
+                    >
+                        Ask the assistant to prepare a new proposal.
+                    </p>
+                    <Button
+                        v-else
+                        size="sm"
+                        class="shrink-0 self-start"
+                        :disabled="!canSubmitDecisions || isProcessing"
+                        @click="submitDecisions"
+                        >Submit decisions</Button
+                    >
+                </section>
+                <div
+                    v-if="readOnly"
+                    class="flex items-center justify-between gap-3 border-t p-4 text-sm"
+                >
+                    <p>This conversation is archived.</p>
+                    <Button size="sm" @click="startNewConversation"
+                        >Start a family conversation</Button
+                    >
+                </div>
+                <div
+                    v-else-if="!pendingApproval || pendingApproval.expired"
+                    class="border-t border-gray-200 p-4 dark:border-gray-700"
+                >
                     <!-- Recording timer -->
                     <div
                         v-if="isListening"

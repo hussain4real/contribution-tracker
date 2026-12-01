@@ -113,13 +113,6 @@ const props = withDefaults(defineProps<Props>(), {
         payment_rate: 0,
         contribution_count: 0,
     }),
-    family_aggregate: () => ({
-        total_expected: 0,
-        total_collected: 0,
-        total_outstanding: 0,
-        collection_rate: 0,
-        period_label: '',
-    }),
 });
 
 const breadcrumbs: BreadcrumbItem[] = [
@@ -562,6 +555,7 @@ function checkDownloadConnection(
 
             <!-- Family Aggregate Stats (FR-015) - Secondary -->
             <AggregateStats
+                v-if="family_aggregate"
                 :total-expected="family_aggregate.total_expected"
                 :total-collected="family_aggregate.total_collected"
                 :total-outstanding="family_aggregate.total_outstanding"

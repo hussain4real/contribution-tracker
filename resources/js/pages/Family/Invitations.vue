@@ -47,6 +47,7 @@ interface Invitation {
 interface Props {
     invitations?: Invitation[];
     family_name?: string;
+    open_invite_form?: boolean;
     roles?: Array<{ value: string; label: string }>;
     categories?: Array<{ id: number; name: string; monthly_amount: number }>;
 }
@@ -54,6 +55,7 @@ interface Props {
 const props = withDefaults(defineProps<Props>(), {
     invitations: () => [],
     family_name: '',
+    open_invite_form: false,
     roles: () => [],
     categories: () => [],
 });
@@ -62,15 +64,22 @@ const breadcrumbs: BreadcrumbItem[] = [
     { title: 'Invitations', href: index().url },
 ];
 
-const showInviteForm = ref(false);
 const showDeleteDialog = ref(false);
 const deletingInvitation = ref<Invitation | null>(null);
 const deleting = ref(false);
 const deliveryMethod = ref<'email' | 'whatsapp'>('email');
+const selectedRole = ref('member');
 
 const page = usePage();
 const subscription = computed(() => page.props.subscription);
 const canAddMore = computed(() => subscription.value?.can_add_members ?? true);
+const showInviteForm = ref(props.open_invite_form && canAddMore.value);
+
+function closeInviteForm(): void {
+    showInviteForm.value = false;
+    deliveryMethod.value = 'email';
+    selectedRole.value = 'member';
+}
 
 function promptDelete(invitation: Invitation): void {
     deletingInvitation.value = invitation;
@@ -130,6 +139,11 @@ function statusBadge(invitation: Invitation): { text: string; class: string } {
                 </Button>
             </div>
 
+            <p class="text-sm text-muted-foreground">
+                Family members use their invitation link to create their own
+                password or sign in with an existing account.
+            </p>
+
             <!-- Member limit banner -->
             <div
                 v-if="!canAddMore"
@@ -159,12 +173,7 @@ function statusBadge(invitation: Invitation): { text: string; class: string } {
                 v-bind="store.form()"
                 #default="{ errors, processing }"
                 class="space-y-4 rounded-lg border p-4"
-                @success="
-                    () => {
-                        showInviteForm = false;
-                        deliveryMethod = 'email';
-                    }
-                "
+                @success="closeInviteForm"
             >
                 <input
                     type="hidden"
@@ -173,12 +182,20 @@ function statusBadge(invitation: Invitation): { text: string; class: string } {
                 />
 
                 <div class="grid gap-2">
-                    <Label>Invite via</Label>
+                    <span
+                        id="delivery-method-label"
+                        class="text-sm font-medium"
+                    >
+                        Invite via
+                    </span>
                     <div
                         class="grid grid-cols-2 rounded-md border bg-muted/40 p-1"
+                        role="group"
+                        aria-labelledby="delivery-method-label"
                     >
                         <button
                             type="button"
+                            :aria-pressed="deliveryMethod === 'email'"
                             class="inline-flex h-9 items-center justify-center gap-2 rounded-sm px-3 text-sm font-medium transition-colors"
                             :class="
                                 deliveryMethod === 'email'
@@ -192,6 +209,7 @@ function statusBadge(invitation: Invitation): { text: string; class: string } {
                         </button>
                         <button
                             type="button"
+                            :aria-pressed="deliveryMethod === 'whatsapp'"
                             class="inline-flex h-9 items-center justify-center gap-2 rounded-sm px-3 text-sm font-medium transition-colors"
                             :class="
                                 deliveryMethod === 'whatsapp'
@@ -235,6 +253,7 @@ function statusBadge(invitation: Invitation): { text: string; class: string } {
                         <Label for="role">Role</Label>
                         <select
                             id="role"
+                            v-model="selectedRole"
                             name="role"
                             class="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs transition-colors placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none"
                             required
@@ -283,7 +302,7 @@ function statusBadge(invitation: Invitation): { text: string; class: string } {
                     <Button
                         type="button"
                         variant="ghost"
-                        @click="showInviteForm = false"
+                        @click="closeInviteForm"
                         >Cancel</Button
                     >
                 </div>

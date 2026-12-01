@@ -9,6 +9,10 @@ use App\Http\Requests\RenameAiConversationRequest;
 use App\Http\Requests\StreamAiChatRequest;
 use App\Http\Requests\TranscribeAudioRequest;
 use App\Models\Family;
+use App\Models\FamilyMembership;
+use App\Models\User;
+use App\Services\AiToolApprovals;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -22,6 +26,7 @@ use Laravel\Ai\Enums\Lab;
 use Laravel\Ai\Files\Base64Audio;
 use Laravel\Ai\Responses\StreamableAgentResponse;
 use Laravel\Ai\Transcription;
+use Symfony\Component\HttpFoundation\Response as HttpResponse;
 
 use function Illuminate\Support\defer;
 
@@ -93,25 +98,28 @@ class AiChatController extends Controller
     public function index(Request $request): Response
     {
         $user = $this->user($request);
+        $family = $user->currentFamily ?? $user->family;
+        if (! $family instanceof Family) {
+            return Inertia::render('Ai/Chat', ['conversations' => [], 'messages' => [], 'memberNames' => []]);
+        }
+        $approvals = app(AiToolApprovals::class);
+        $membership = $approvals->membership($user, $family);
 
-        $conversations = DB::table('agent_conversations')
-            ->where('participant_type', $user->getMorphClass())
-            ->where('participant_id', $user->id)
-            ->orderByDesc('updated_at')
-            ->limit(50)
-            ->get(['id', 'title', 'updated_at']);
+        $conversations = $approvals->conversations($membership)->latest('updated_at')->limit(50)->get(['id', 'title', 'updated_at']);
+        $history = $approvals->conversations($user)->latest('updated_at')->limit(50)->get(['id', 'title', 'updated_at'])
+            ->map(fn (object $row): array => ['id' => $row->id, 'title' => $row->title, 'updated_at' => $row->updated_at, 'read_only' => true]);
 
         $messages = [];
-        $activeConversationId = $request->query('conversation');
+        $pendingApproval = null;
+        $readOnly = false;
+        $activeConversationId = $this->nullableString($request->query('conversation'));
 
-        if ($activeConversationId) {
-            $ownsConversation = DB::table('agent_conversations')
-                ->where('id', $activeConversationId)
-                ->where('participant_type', $user->getMorphClass())
-                ->where('participant_id', $user->id)
-                ->exists();
+        if ($activeConversationId !== null) {
+            $ownsConversation = $approvals->conversations($membership)->where('id', $activeConversationId)->exists();
+            $readOnly = ! $ownsConversation && $approvals->conversations($user)->where('id', $activeConversationId)->exists();
 
-            if ($ownsConversation) {
+            if ($ownsConversation || $readOnly) {
+                $pendingApproval = $ownsConversation ? $approvals->pending($activeConversationId) : null;
                 $messages = DB::table('agent_conversation_messages')
                     ->where('conversation_id', $activeConversationId)
                     ->orderBy('created_at')
@@ -130,18 +138,18 @@ class AiChatController extends Controller
             }
         }
 
-        $family = $user->currentFamily ?? $user->family;
-        $memberNames = $family instanceof Family
-            ? $family->memberships()
-                ->active()
-                ->orderByRaw('LOWER(COALESCE(display_name, (SELECT name FROM users WHERE users.id = family_members.user_id)))')
-                ->get()
-                ->map(fn ($membership): string => $membership->displayName())
-                ->toArray()
-            : [];
+        $memberNames = $family->memberships()
+            ->active()
+            ->orderByRaw('LOWER(COALESCE(display_name, (SELECT name FROM users WHERE users.id = family_members.user_id)))')
+            ->get()
+            ->map(fn (FamilyMembership $membership): string => $membership->displayName())
+            ->toArray();
 
         return Inertia::render('Ai/Chat', [
-            'conversations' => $conversations,
+            'conversations' => $conversations->concat($history)->all(),
+            'pendingApproval' => $pendingApproval,
+            'readOnly' => $readOnly,
+            'initialPrompt' => $request->query('prompt') === 'invite' ? 'Help me invite a family member.' : '',
             'messages' => $messages,
             'activeConversationId' => $activeConversationId,
             'memberNames' => $memberNames,
@@ -302,7 +310,7 @@ class AiChatController extends Controller
     /**
      * Stream an AI response for the given message.
      */
-    public function stream(StreamAiChatRequest $request): StreamableAgentResponse
+    public function stream(StreamAiChatRequest $request): HttpResponse
     {
         $originalMaximumExecutionTime = (int) ini_get('max_execution_time');
 
@@ -315,31 +323,56 @@ class AiChatController extends Controller
         $validated = $request->validated();
 
         $user = $this->authUser();
-        $agent = new FamilyAssistant($user);
-        $message = $this->stringValue($validated['message'] ?? null);
+        $membership = $this->assistantMembership($user);
+        $approvals = app(AiToolApprovals::class);
         $conversationId = $this->nullableString($validated['conversation_id'] ?? null);
+        $decisions = $request->approvalDecisions();
+        if ($decisions !== []) {
+            abort_unless($conversationId !== null, 422);
+            $resume = $approvals->decide($membership, $conversationId, $request->string('approval_message_id')->toString(), $decisions);
 
-        if ($conversationId) {
-            $ownsConversation = DB::table('agent_conversations')
-                ->where('id', $conversationId)
-                ->where('participant_type', $user->getMorphClass())
-                ->where('participant_id', $user->id)
-                ->exists();
+            $stream = (new FamilyAssistant($user, $resume['approved']))
+                ->continue($conversationId, as: $membership)->stream($resume['decisions']);
 
-            if (! $ownsConversation) {
-                return $agent
-                    ->forUser($user)
-                    ->stream($message);
-            }
-
-            return $agent
-                ->continue($conversationId, as: $user)
-                ->stream($message);
+            return $this->chatResponse($request, $stream, $conversationId);
         }
 
-        return $agent
-            ->forUser($user)
-            ->stream($message);
+        $agent = new FamilyAssistant($user);
+        $message = $this->stringValue($validated['message'] ?? null);
+        if ($conversationId !== null && $approvals->conversations($membership)->where('id', $conversationId)->exists()) {
+            $pending = $approvals->pending($conversationId);
+            abort_if($pending !== null && ! $pending['expired'], 409, 'Review the proposed actions before continuing.');
+
+            return $this->chatResponse($request, $agent->continue($conversationId, as: $membership)->stream($message), $conversationId);
+        }
+
+        return $this->chatResponse($request, $agent->forParticipant($membership)->stream($message));
+    }
+
+    private function chatResponse(Request $request, StreamableAgentResponse $stream, ?string $conversation = null): HttpResponse
+    {
+        $response = $stream->toResponse($request);
+        $response->headers->set('X-Conversation-Id', $conversation ?? $stream->conversationId);
+
+        return $response;
+    }
+
+    private function assistantMembership(User $user): FamilyMembership
+    {
+        $family = $user->currentFamily ?? $user->family;
+        abort_unless($family instanceof Family, 403);
+
+        return app(AiToolApprovals::class)->membership($user, $family);
+    }
+
+    private function personalConversations(User $user): Builder
+    {
+        $membership = $this->assistantMembership($user);
+
+        return DB::table('agent_conversations')->where(function (Builder $query) use ($user, $membership): void {
+            $query->where(fn (Builder $query) => $query->where('participant_type', $membership->getMorphClass())->where('participant_id', $membership->id))
+                ->orWhere(fn (Builder $query) => $query->where('participant_type', $user->getMorphClass())->where('participant_id', $user->id));
+        });
     }
 
     /**
@@ -349,10 +382,8 @@ class AiChatController extends Controller
     {
         $user = $this->authUser();
 
-        $updated = DB::table('agent_conversations')
+        $updated = app(AiToolApprovals::class)->conversations($this->assistantMembership($user))
             ->where('id', $conversation)
-            ->where('participant_type', $user->getMorphClass())
-            ->where('participant_id', $user->id)
             ->update(['title' => $request->validated('title')]);
 
         if (! $updated) {
@@ -370,10 +401,8 @@ class AiChatController extends Controller
         $user = $this->authUser();
 
         DB::transaction(function () use ($conversation, $user) {
-            $deleted = DB::table('agent_conversations')
+            $deleted = $this->personalConversations($user)
                 ->where('id', $conversation)
-                ->where('participant_type', $user->getMorphClass())
-                ->where('participant_id', $user->id)
                 ->delete();
 
             if (! $deleted) {

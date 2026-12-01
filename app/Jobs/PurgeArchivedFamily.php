@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Jobs;
 
 use App\Models\Family;
+use App\Models\FamilyMembership;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -56,6 +57,12 @@ class PurgeArchivedFamily implements ShouldBeUnique, ShouldQueue
             DB::table('expense_templates')->where('family_id', $family->id)->delete();
             DB::table('expense_budgets')->where('family_id', $family->id)->delete();
             DB::table('expense_categories')->where('family_id', $family->id)->delete();
+            $conversations = DB::table('agent_conversations')
+                ->where('participant_type', (new FamilyMembership)->getMorphClass())
+                ->whereIn('participant_id', $family->memberships()->select('id'));
+            DB::table('agent_conversation_messages')->whereIn('conversation_id', (clone $conversations)->select('id'))->delete();
+            $conversations->delete();
+
             DB::table('users')->where('family_id', $family->id)->update(['family_id' => null]);
             DB::table('users')->where('current_family_id', $family->id)->update(['current_family_id' => null]);
 

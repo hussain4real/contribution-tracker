@@ -73,6 +73,15 @@ describe('Member History Flow', function () {
         $this->recorder = createBrowserFinancialSecretary($this->family);
     });
 
+    it('hides family totals when visibility is personal', function (): void {
+        $page = loginBrowserAs($this->member);
+        $page->navigate(route('contributions.my'))->assertSee('Family Total');
+
+        $this->family->update(['member_financial_visibility' => 'personal']);
+        $page->refresh()->assertSee('My money')
+            ->assertDontSee('Family Total')->assertNoJavaScriptErrors();
+    });
+
     it('keeps an intended destination isolated from a different browser session', function (): void {
         $otherFamily = createBrowserFamily();
         visit('/'.$otherFamily->slug.'/contributions/my')->assertPathIs('/login');

@@ -9,10 +9,12 @@ use App\Ai\Agents\ExpenseRecordingAgent;
 use App\Ai\Agents\FamilyAssistant;
 use App\Ai\Agents\FundAdjustmentRecordingAgent;
 use App\Ai\Agents\FundBalanceAgent;
-use App\Ai\Agents\InvitationAgent;
 use App\Ai\Agents\MemberStatusAgent;
 use App\Ai\Agents\PaymentRecordingAgent;
 use App\Ai\Middleware\LogPrompts;
+use App\Ai\Tools\ChangeFamilyWorkflow;
+use App\Ai\Tools\FamilyWorkflowQuery;
+use App\Ai\Tools\SendInvitation;
 use App\Models\Family;
 use App\Models\User;
 use Laravel\Ai\Enums\Lab;
@@ -56,7 +58,7 @@ it('builds instructions for members without a family workspace', function () {
         ->toContain('Coordinator')
         ->toContain('Each sub-agent runs in isolation')
         ->toContain('Cannot record expenses, payments, or fund adjustments')
-        ->toContain('Cannot generate contributions or send invitations')
+        ->toContain('Cannot generate contributions')
         ->toContain('All monetary values are in ₦');
 });
 
@@ -103,6 +105,8 @@ it('exposes tools based on the authenticated user role', function (string $state
             ExpenseAnalysisAgent::class,
             FundBalanceAgent::class,
             MemberStatusAgent::class,
+            FamilyWorkflowQuery::class,
+            ChangeFamilyWorkflow::class,
         ],
     ],
     'financial secretary' => [
@@ -112,9 +116,13 @@ it('exposes tools based on the authenticated user role', function (string $state
             ExpenseAnalysisAgent::class,
             FundBalanceAgent::class,
             MemberStatusAgent::class,
+            FamilyWorkflowQuery::class,
+            ChangeFamilyWorkflow::class,
+            FamilyWorkflowQuery::class,
             PaymentRecordingAgent::class,
             ExpenseRecordingAgent::class,
             FundAdjustmentRecordingAgent::class,
+            SendInvitation::class,
         ],
     ],
     'admin' => [
@@ -124,11 +132,14 @@ it('exposes tools based on the authenticated user role', function (string $state
             ExpenseAnalysisAgent::class,
             FundBalanceAgent::class,
             MemberStatusAgent::class,
+            FamilyWorkflowQuery::class,
+            ChangeFamilyWorkflow::class,
+            FamilyWorkflowQuery::class,
             PaymentRecordingAgent::class,
             ExpenseRecordingAgent::class,
             FundAdjustmentRecordingAgent::class,
             ContributionGenerationAgent::class,
-            InvitationAgent::class,
+            SendInvitation::class,
         ],
     ],
 ]);
