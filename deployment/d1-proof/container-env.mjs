@@ -1,5 +1,26 @@
 const encoder = new TextEncoder();
 
+export function livePaystackCredentials(bindings) {
+    const raw = bindings.PAYSTACK_LIVE_CREDENTIALS;
+    if (raw === undefined) return null;
+    if (bindings.PRODUCTION_CUTOVER_STAGE !== 'live' || typeof raw !== 'string' || encoder.encode(raw).length > 4096) {
+        throw new Error('Invalid live Paystack configuration');
+    }
+    let keys;
+    try {
+        keys = JSON.parse(raw);
+    } catch {
+        throw new Error('Invalid live Paystack configuration');
+    }
+    if (!keys || Array.isArray(keys) || typeof keys !== 'object' || Object.keys(keys).length !== 3
+        || typeof keys.api_key !== 'string' || !/^rk_live_[a-zA-Z0-9_-]+$/.test(keys.api_key)
+        || typeof keys.public_key !== 'string' || !/^pk_live_[a-zA-Z0-9_-]+$/.test(keys.public_key)
+        || typeof keys.webhook_signing_secret !== 'string' || !/^whsec_[a-zA-Z0-9_-]+$/.test(keys.webhook_signing_secret)) {
+        throw new Error('Invalid live Paystack configuration');
+    }
+    return {api_key: keys.api_key, public_key: keys.public_key, webhook_signing_secret: keys.webhook_signing_secret};
+}
+
 export function containerEnvironment(bindings) {
     let json;
     if (bindings.CONTAINER_ENV_PARTS === undefined) {
@@ -37,6 +58,14 @@ export function containerEnvironment(bindings) {
             MAIL_MAILER: 'cloudflare', BACKUP_GOOGLE_DRIVE_ENABLED: 'false', BACKUP_RCLONE_ENABLED: 'false',
         });
     }
+    const paystack = livePaystackCredentials(bindings);
+    if (paystack) {
+        Object.assign(result, {
+            PAYSTACK_SECRET_KEY: paystack.api_key,
+            PAYSTACK_PUBLIC_KEY: paystack.public_key,
+            PAYSTACK_WEBHOOK_SIGNING_SECRET: paystack.webhook_signing_secret,
+        });
+    }
     if (bindings.MIGRATION_AUTH_ORIGIN !== undefined) {
         if (bindings.MIGRATION_AUTH_ORIGIN !== 'https://familyfunds.app' || result.APP_ENV !== 'production'
             || result.D1_PRODUCTION_ENABLED !== 'true' || result.D1_MIGRATION_CHECKS !== 'true') throw new Error('Invalid migration authentication origin');
@@ -59,6 +88,10 @@ export function containerEnvironment(bindings) {
         const allowed = new Set(['OPENAI_API_KEY', 'OPENAI_URL', 'AI_AGENT_PROVIDER', 'AI_AGENT_MODEL', 'AI_TRANSCRIPTION_PROVIDER']);
         if (!extra || typeof extra !== 'object' || Array.isArray(extra) || Object.keys(extra).some(key => !allowed.has(key))) throw new Error('Unexpected AI environment field');
         Object.assign(result, extra);
+    }
+    if (bindings.OPENAI_TRANSCRIPTION_MODEL !== undefined) {
+        result.AI_TRANSCRIPTION_PROVIDER = 'openai';
+        result.OPENAI_TRANSCRIPTION_MODEL = bindings.OPENAI_TRANSCRIPTION_MODEL;
     }
     for (const [name, value] of Object.entries(result)) {
         if (!/^[A-Z_][A-Z0-9_]*$/.test(name) || typeof value !== 'string' || value.includes('\0') || encoder.encode(value).length > 16000) throw new Error('Invalid container environment variable');

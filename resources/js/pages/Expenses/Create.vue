@@ -1,15 +1,39 @@
 <script setup lang="ts">
 import { index, store } from '@/actions/App/Http/Controllers/ExpenseController';
+import ExpenseBudgetPreview from '@/components/ExpenseBudgetPreview.vue';
 import HeadingSmall from '@/components/HeadingSmall.vue';
 import InputError from '@/components/InputError.vue';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { useFinancialRequestKey } from '@/composables/useFinancialRequestKey';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { useCurrencyFormatter } from '@/lib/currency';
 import type { BreadcrumbItem } from '@/types';
 import { Form, Head } from '@inertiajs/vue3';
 import { ref } from 'vue';
+
+const props = defineProps<{
+    categories: { id: number; name: string }[];
+    idempotencyKey: string;
+    idempotencyScope: string;
+    aiDraft: { amount: number; description: string; spent_at: string } | null;
+}>();
+const {
+    requestKey,
+    unconfirmed,
+    storageReady,
+    storageError,
+    options: expenseOptions,
+    begin,
+    rejected,
+    renew,
+    startNew,
+} = useFinancialRequestKey(
+    props.idempotencyKey,
+    props.idempotencyScope,
+    'expense',
+);
 
 const breadcrumbs: BreadcrumbItem[] = [
     {
@@ -22,9 +46,12 @@ const breadcrumbs: BreadcrumbItem[] = [
     },
 ];
 
-const amount = ref<string>('');
-const description = ref<string>('');
-const spentAt = ref<string>(new Date().toISOString().split('T')[0]);
+const expenseCategory = ref('');
+const amount = ref<string>(props.aiDraft?.amount.toString() ?? '');
+const description = ref<string>(props.aiDraft?.description ?? '');
+const spentAt = ref<string>(
+    props.aiDraft?.spent_at ?? new Date().toISOString().split('T')[0],
+);
 const { currency } = useCurrencyFormatter();
 </script>
 
@@ -33,6 +60,15 @@ const { currency } = useCurrencyFormatter();
 
     <AppLayout :breadcrumbs="breadcrumbs">
         <div class="mx-auto w-full max-w-2xl space-y-6 p-4">
+            <p
+                v-if="aiDraft"
+                role="status"
+                class="rounded-lg border bg-muted p-3 text-sm"
+            >
+                AI draft — review these details before recording. Nothing has
+                been recorded yet. To record another entry afterward, start from
+                the list.
+            </p>
             <HeadingSmall
                 title="Record Expense"
                 description="Record an expense from the family fund."
@@ -40,9 +76,63 @@ const { currency } = useCurrencyFormatter();
 
             <Form
                 :action="store()"
+                :options="expenseOptions"
+                :on-before="begin"
+                @error="rejected"
+                @success="
+                    () => {
+                        if (!aiDraft) renew();
+                    }
+                "
                 class="space-y-6"
-                #default="{ errors, validate, processing, recentlySuccessful }"
+                #default="{
+                    errors,
+                    validate,
+                    processing,
+                    recentlySuccessful,
+                    clearErrors,
+                }"
             >
+                <input
+                    type="hidden"
+                    name="idempotency_key"
+                    :value="requestKey"
+                />
+                <p v-if="storageError" role="alert">{{ storageError }}</p>
+                <p v-if="unconfirmed" role="alert">
+                    We could not confirm whether the expense was recorded. Retry
+                    with the same details, or check the expense list before
+                    starting a new expense.
+                </p>
+                <div v-if="unconfirmed || errors.idempotency_key" role="alert">
+                    <InputError :message="errors.idempotency_key" />
+                    <Button
+                        type="button"
+                        variant="outline"
+                        :disabled="processing"
+                        @click="if (startNew()) clearErrors('idempotency_key');"
+                        >Start a new expense</Button
+                    >
+                </div>
+                <div class="grid gap-2">
+                    <Label for="expense-category">Expense category</Label>
+                    <select
+                        id="expense-category"
+                        v-model="expenseCategory"
+                        name="expense_category_id"
+                        class="min-h-11 w-full rounded-md border bg-background px-3"
+                    >
+                        <option value="">Uncategorized</option>
+                        <option
+                            v-for="category in categories"
+                            :key="category.id"
+                            :value="String(category.id)"
+                        >
+                            {{ category.name }}
+                        </option>
+                    </select>
+                    <InputError :message="errors.expense_category_id" />
+                </div>
                 <!-- Amount Field -->
                 <div class="grid gap-2">
                     <Label for="amount">Amount ({{ currency }})</Label>
@@ -89,9 +179,17 @@ const { currency } = useCurrencyFormatter();
                     <InputError :message="errors.spent_at" />
                 </div>
 
+                <ExpenseBudgetPreview
+                    :category="expenseCategory"
+                    :amount="amount"
+                    :date="spentAt"
+                />
                 <!-- Submit Button -->
                 <div class="flex items-center gap-4">
-                    <Button type="submit" :disabled="processing">
+                    <Button
+                        type="submit"
+                        :disabled="processing || !storageReady"
+                    >
                         {{ processing ? 'Recording...' : 'Record Expense' }}
                     </Button>
 

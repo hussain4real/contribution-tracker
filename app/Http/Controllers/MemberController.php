@@ -15,12 +15,14 @@ use App\Models\FamilyCategory;
 use App\Models\FamilyMembership;
 use App\Models\Payment;
 use App\Models\User;
+use App\Services\FamilyEntitlements;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -94,6 +96,8 @@ class MemberController extends Controller
             $currentUser,
             $assignFamilyCategory,
         ): void {
+            $locked = Family::query()->lockForUpdate()->findOrFail($family->id);
+            $this->checkMemberLimit($locked);
             $member = User::query()->create([
                 'name' => $name,
                 'email' => $email,
@@ -362,15 +366,25 @@ class MemberController extends Controller
             abort(403);
         }
 
-        $membership->forceFill([
-            'archived_at' => null,
-            'archived_by' => null,
-            'archive_reason' => null,
-        ])->save();
+        DB::transaction(function () use ($family, $membership): void {
+            $locked = Family::query()->lockForUpdate()->findOrFail($family->id);
+            if ($membership->refresh()->isArchived()) {
+                $this->checkMemberLimit($locked);
+                $membership->forceFill(['archived_at' => null, 'archived_by' => null, 'archive_reason' => null])->save();
+            }
+        });
 
         return redirect()
             ->route('members.show', $member)
             ->with('success', 'Member restored successfully.');
+    }
+
+    private function checkMemberLimit(Family $family): void
+    {
+        $message = app(FamilyEntitlements::class)->memberLimitError($family);
+        if ($message !== null) {
+            throw ValidationException::withMessages(['member' => $message]);
+        }
     }
 
     /**

@@ -6,6 +6,7 @@ use App\Ai\Tools\RecordPayment;
 use App\Models\Contribution;
 use App\Models\Family;
 use App\Models\User;
+use Illuminate\Support\Carbon;
 use Laravel\Ai\Tools\Request;
 
 beforeEach(function () {
@@ -56,7 +57,7 @@ test('payment recording requires a positive amount', function () {
 });
 
 test('payment recording preview includes a valid target period', function () {
-    $target = now()->addMonths(2);
+    $target = now()->startOfMonth()->addMonths(2);
     $tool = new RecordPayment($this->admin);
 
     $result = decodeToolResult($tool->handle(new Request([
@@ -72,7 +73,22 @@ test('payment recording preview includes a valid target period', function () {
         ->and(resultArray($result, 'details')['target_month'])->toBe($target->month);
 });
 
-test('admin can execute payment recording with confirmation', function () {
+test('payment preview displays the selected month at month end', function () {
+    $this->travelTo(Carbon::parse('2026-08-31 12:00:00'));
+    $tool = new RecordPayment($this->admin);
+
+    $result = decodeToolResult($tool->handle(new Request([
+        'member_name' => 'Aminu',
+        'amount' => 4000,
+        'target_year' => 2027,
+        'target_month' => 2,
+    ])));
+
+    expect($result['status'])->toBe('confirmation_required')
+        ->and($result['message'])->toContain('February 2027');
+});
+
+test('chat confirmation returns a payment draft without posting', function () {
     Contribution::factory()->forUser($this->payingMember)->currentMonth()->create();
 
     $tool = new RecordPayment($this->admin);
@@ -84,9 +100,9 @@ test('admin can execute payment recording with confirmation', function () {
         'confirmed' => true,
     ])));
 
-    expect($result['status'])->toBe('success')
-        ->and($result['payments_created'])->toBeGreaterThanOrEqual(1)
-        ->and($result['total_allocated'])->toBe(4000);
+    expect($result['status'])->toBe('confirmation_required')
+        ->and($result['review_url'])->toBeString();
+    $this->assertDatabaseCount('payments', 0);
 });
 
 test('member cannot record payments', function () {
@@ -147,14 +163,28 @@ test('payment recording validates member has contribution category', function ()
 });
 
 test('payment recording validates advance payment limit', function () {
+    $this->travelTo(now()->setDate(2026, 10, 31));
     $tool = new RecordPayment($this->admin);
 
     $result = decodeToolResult($tool->handle(new Request([
         'member_name' => 'Aminu Hussain',
         'amount' => 4000,
-        'target_year' => now()->addMonths(7)->year,
-        'target_month' => now()->addMonths(7)->month,
+        'target_year' => now()->startOfMonth()->addMonths(7)->year,
+        'target_month' => now()->startOfMonth()->addMonths(7)->month,
     ])));
 
     expect($result['error'])->toContain('limited to 6 months');
+});
+
+test('payment recording previews the selected month on the last day of a longer month', function () {
+    $this->travelTo(now()->setDate(2026, 10, 31));
+    $result = decodeToolResult((new RecordPayment($this->admin))->handle(new Request([
+        'member_name' => 'Aminu Hussain',
+        'amount' => 4000,
+        'target_year' => 2026,
+        'target_month' => 11,
+    ])));
+
+    expect($result['status'])->toBe('confirmation_required')
+        ->and($result['message'])->toContain('November 2026');
 });
