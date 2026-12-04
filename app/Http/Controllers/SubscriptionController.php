@@ -35,6 +35,7 @@ class SubscriptionController extends Controller
         $family = $user->currentFamily ?? $user->family;
         $access = $family instanceof Family ? app(FamilyEntitlements::class)->forFamily($family) : null;
         $currentPlan = $access['plan'] ?? null;
+        $adminAssigned = $family?->platformPlanOverride !== null;
 
         $plans = PlatformPlan::where('is_active', true)
             ->orderBy('sort_order')
@@ -45,6 +46,10 @@ class SubscriptionController extends Controller
             'plans' => $plans,
             'trial' => $access['trial'] ?? null,
             'current_plan' => $currentPlan?->only(['id', 'name', 'slug', 'price']),
+            'admin_assigned_plan' => $adminAssigned,
+            'billed_plan_name' => $adminAssigned ? $family->platformPlan?->name : null,
+            'can_cancel_subscription' => $user->isAdmin() && $family?->paystack_subscription_code !== null
+                && $family->paystack_subscription_email_token !== null && $family->subscription_status !== 'cancelled',
             'subscription_status' => $family instanceof Family ? ($family->subscription_status ?? 'free') : 'free',
             'current_period_end' => $family?->current_period_end?->toDateString(),
             'member_count' => $family?->memberships()->active()->count() ?? 0,
@@ -59,14 +64,18 @@ class SubscriptionController extends Controller
      */
     public function subscribe(SubscribePlanRequest $request, SubscribeFamilyToPlan $action): JsonResponse
     {
-        $validated = $request->validated();
-
         $user = $this->authUser();
-        $family = $user->family;
+        $family = $user->currentFamily ?? $user->family;
 
         if (! $family) {
             return response()->json([
                 'message' => 'You must belong to a family to subscribe.',
+            ], 422);
+        }
+
+        if ($family->platform_plan_override_id !== null) {
+            return response()->json([
+                'message' => 'Contact the platform team to change your assigned plan.',
             ], 422);
         }
 
@@ -172,7 +181,7 @@ class SubscriptionController extends Controller
             abort(403, 'Only family admins can manage subscriptions.');
         }
 
-        $family = $user->family;
+        $family = $user->currentFamily ?? $user->family;
 
         if (! $family || ! $family->paystack_subscription_code || ! $family->paystack_subscription_email_token) {
             return redirect()->route('subscription.index')

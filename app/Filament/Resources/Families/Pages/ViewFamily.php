@@ -6,10 +6,14 @@ namespace App\Filament\Resources\Families\Pages;
 
 use App\Filament\Resources\Families\FamilyResource;
 use App\Models\Family;
+use App\Models\PlatformPlan;
+use App\Support\AuditEventRecorder;
 use Filament\Actions\Action;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
+use Illuminate\Support\Facades\DB;
 
 class ViewFamily extends ViewRecord
 {
@@ -18,6 +22,40 @@ class ViewFamily extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
+            Action::make('changePlan')
+                ->label('Change plan')
+                ->authorize(fn (): bool => auth()->user()?->isSuperAdmin() === true)
+                ->modalDescription('Update access immediately without collecting payment. Existing Paystack billing continues separately.')
+                ->modalSubmitActionLabel('Save plan')
+                ->fillForm(fn (Family $record): array => ['plan' => $record->platform_plan_override_id ?? 'subscription'])
+                ->schema([
+                    Select::make('plan')
+                        ->label('Family access')
+                        ->options(fn (): array => ['subscription' => 'Use subscription or trial']
+                            + PlatformPlan::query()->where('is_active', true)->orderBy('sort_order')->pluck('name', 'id')->all())
+                        ->required(),
+                ])
+                ->action(function (array $data, Family $record, AuditEventRecorder $audit): void {
+                    DB::transaction(function () use ($data, $record, $audit): void {
+                        $family = Family::query()->lockForUpdate()->findOrFail($record->id);
+                        $previousPlan = $family->platform_plan_override_id;
+                        $plan = $data['plan'] === 'subscription' ? null : PlatformPlan::query()
+                            ->whereKey($data['plan'])->where('is_active', true)->lockForUpdate()->firstOrFail();
+
+                        if ($previousPlan === $plan?->id) {
+                            return;
+                        }
+
+                        $family->platformPlanOverride()->associate($plan);
+                        $family->save();
+                        $audit->record($family, 'family.plan_override_changed', $family->id,
+                            before: ['platform_plan_override_id' => $previousPlan],
+                            after: ['platform_plan_override_id' => $plan?->id]);
+                    });
+
+                    $record->refresh();
+                    Notification::make()->success()->title('Family plan updated.')->send();
+                }),
             Action::make('suspend')
                 ->label('Suspend family')
                 ->color('danger')

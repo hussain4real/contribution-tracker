@@ -49,7 +49,9 @@ use LogicException;
  * @property string|null $subscription_status
  * @property Carbon|null $current_period_end
  * @property int|null $platform_plan_id
+ * @property int|null $platform_plan_override_id
  * @property PlatformPlan|null $platformPlan
+ * @property PlatformPlan|null $platformPlanOverride
  * @property User|null $owner
  * @property Collection<int, User> $members
  * @property Collection<int, FamilyMembership> $memberships
@@ -243,6 +245,12 @@ class Family extends Model
      * @return BelongsTo<PlatformPlan, $this>
      */
     public function platformPlan(): BelongsTo
+    {
+        return $this->belongsTo(PlatformPlan::class);
+    }
+
+    /** @return BelongsTo<PlatformPlan, $this> */
+    public function platformPlanOverride(): BelongsTo
     {
         return $this->belongsTo(PlatformPlan::class);
     }
