@@ -19,7 +19,7 @@ class EditPlatformPlan extends EditRecord
         return [
             DeleteAction::make()
                 ->before(function (DeleteAction $action, PlatformPlan $record): void {
-                    if (! $record->families()->exists()) {
+                    if (! $record->isAssigned()) {
                         return;
                     }
 

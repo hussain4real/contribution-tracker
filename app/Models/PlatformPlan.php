@@ -20,6 +20,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $paystack_plan_code
  * @property int $sort_order
  * @property int $families_count
+ * @property int $plan_overrides_count
  */
 class PlatformPlan extends Model
 {
@@ -61,6 +62,17 @@ class PlatformPlan extends Model
     public function families(): HasMany
     {
         return $this->hasMany(Family::class, 'platform_plan_id');
+    }
+
+    /** @return HasMany<Family, $this> */
+    public function planOverrides(): HasMany
+    {
+        return $this->hasMany(Family::class, 'platform_plan_override_id');
+    }
+
+    public function isAssigned(): bool
+    {
+        return $this->families()->exists() || $this->planOverrides()->exists();
     }
 
     // =========================================================================
