@@ -124,6 +124,23 @@ it('shows Growth trial access and identifies Free as the plan after expiry', fun
         ->assertNoJavaScriptErrors();
 });
 
+it('shows platform-assigned plans without checkout controls for an unpaid family', function () {
+    $this->seed(PlatformPlanSeeder::class);
+    $family = createBrowserFamily();
+    $growth = PlatformPlan::whereSlug(PlatformPlanCatalog::Growth)->sole();
+    $family->platformPlanOverride()->associate($growth)->save();
+
+    $page = loginBrowserAs(createBrowserAdmin($family));
+    $page->navigate(route('subscription.index'))
+        ->assertSee('Admin-assigned plan')
+        ->assertSee('Your plan is managed by the platform team.')
+        ->assertVisible('[data-slot="badge"]:text-is("Current")')
+        ->assertDontSee($growth->formattedPrice())
+        ->assertMissing('button:text-is("Subscribe")')
+        ->assertMissing('button:text-is("Cancel paid subscription")')
+        ->assertNoJavaScriptErrors();
+});
+
 it('creates edits traces and archives a visual goal on a narrow screen', function () {
     $family = createBrowserFamily();
     $admin = createBrowserAdmin($family);

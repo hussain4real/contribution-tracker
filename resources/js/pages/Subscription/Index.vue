@@ -47,6 +47,9 @@ interface Props {
         slug: string;
         price: number;
     } | null;
+    admin_assigned_plan?: boolean;
+    billed_plan_name?: string | null;
+    can_cancel_subscription?: boolean;
     subscription_status?: string;
     current_period_end?: string | null;
     member_count?: number;
@@ -59,6 +62,9 @@ const props = withDefaults(defineProps<Props>(), {
     plans: () => [],
     trial: null,
     current_plan: null,
+    admin_assigned_plan: false,
+    billed_plan_name: null,
+    can_cancel_subscription: false,
     subscription_status: 'free',
     current_period_end: null,
     member_count: 0,
@@ -99,6 +105,10 @@ const memberLimitLabel = (plan: Plan) => {
 };
 
 const statusLabel = computed(() => {
+    if (props.admin_assigned_plan) {
+        return 'Admin-assigned plan';
+    }
+
     if (trialActive.value) {
         return 'Growth trial';
     }
@@ -114,7 +124,7 @@ const statusLabel = computed(() => {
 });
 
 const statusVariant = computed(() => {
-    if (trialActive.value) {
+    if (trialActive.value || props.admin_assigned_plan) {
         return 'default';
     }
 
@@ -199,14 +209,18 @@ const subscribeToPlan = async (planId: number) => {
 </script>
 
 <template>
-    <Head title="Subscription" />
-
     <AppLayout :breadcrumbs="breadcrumbs">
+        <Head title="Subscription" />
+
         <div class="mx-auto max-w-4xl space-y-6 p-4">
             <div class="flex items-center justify-between gap-3">
                 <HeadingSmall
                     title="Subscription Plans"
-                    description="Choose the monthly plan that fits your family or organization."
+                    :description="
+                        admin_assigned_plan
+                            ? 'Your plan is managed by the platform team.'
+                            : 'Choose the monthly plan that fits your family or organization.'
+                    "
                 />
                 <Badge :variant="statusVariant">
                     {{ statusLabel }}
@@ -215,9 +229,37 @@ const subscribeToPlan = async (planId: number) => {
 
             <FamilyTrialNotice v-if="trial" :trial="trial" />
 
+            <div
+                v-if="admin_assigned_plan && current_plan"
+                class="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/30 p-4"
+            >
+                <div>
+                    <p class="text-sm text-muted-foreground">Current plan</p>
+                    <p class="font-semibold">{{ current_plan.name }}</p>
+                    <p
+                        v-if="
+                            billed_plan_name && subscription_status === 'active'
+                        "
+                        class="text-sm text-muted-foreground"
+                    >
+                        Paid subscription: {{ billed_plan_name }}
+                        <span v-if="current_period_end">
+                            · Renews on {{ current_period_end }}
+                        </span>
+                    </p>
+                </div>
+                <Button
+                    v-if="can_cancel_subscription"
+                    variant="outline"
+                    @click="$inertia.post(cancel().url)"
+                >
+                    Cancel paid subscription
+                </Button>
+            </div>
+
             <!-- Current Plan Info -->
             <div
-                v-if="
+                v-else-if="
                     current_plan &&
                     subscription_status === 'active' &&
                     (!trialActive || current_plan.price > 0)
@@ -283,12 +325,18 @@ const subscribeToPlan = async (planId: number) => {
                             </Badge>
                         </div>
                         <CardDescription class="space-y-2">
-                            <span class="text-2xl font-bold text-foreground">
-                                {{ plan.formatted_price }}
-                            </span>
-                            <span v-if="plan.price > 0" class="text-sm">
-                                /month
-                            </span>
+                            <template
+                                v-if="!admin_assigned_plan || !plan.is_current"
+                            >
+                                <span
+                                    class="text-2xl font-bold text-foreground"
+                                >
+                                    {{ plan.formatted_price }}
+                                </span>
+                                <span v-if="plan.price > 0" class="text-sm">
+                                    /month
+                                </span>
+                            </template>
                             <span class="block text-sm">
                                 {{ plan.audience }}
                             </span>
@@ -316,7 +364,7 @@ const subscribeToPlan = async (planId: number) => {
                         </ul>
                     </CardContent>
 
-                    <CardFooter>
+                    <CardFooter v-if="!admin_assigned_plan">
                         <Button
                             v-if="plan.is_current && plan.price > 0 && is_admin"
                             variant="outline"
