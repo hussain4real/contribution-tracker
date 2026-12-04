@@ -23,7 +23,7 @@ class PlatformPlansTable
     {
         return $table
             ->modifyQueryUsing(fn (Builder $query): Builder => $query
-                ->withCount('families')
+                ->withCount(['families', 'planOverrides'])
                 ->orderBy('sort_order'))
             ->columns([
                 TextColumn::make('name')
@@ -43,7 +43,11 @@ class PlatformPlansTable
                     ->formatStateUsing(fn (string $state): string => PlatformPlanCatalog::featureLabels()[$state] ?? $state)
                     ->limit(3),
                 TextColumn::make('families_count')
-                    ->label('Families')
+                    ->label('Subscription families')
+                    ->numeric()
+                    ->sortable(),
+                TextColumn::make('plan_overrides_count')
+                    ->label('Admin assignments')
                     ->numeric()
                     ->sortable(),
                 IconColumn::make('is_active')
@@ -75,7 +79,7 @@ class PlatformPlansTable
                     }),
                 DeleteAction::make()
                     ->before(function (DeleteAction $action, PlatformPlan $record): void {
-                        if (! $record->families()->exists()) {
+                        if (! $record->isAssigned()) {
                             return;
                         }
 

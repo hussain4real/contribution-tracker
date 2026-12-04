@@ -21,6 +21,10 @@ class ExpenseGovernance
 {
     public function supportsApprovals(Family $family): bool
     {
+        if ($family->platformPlanOverride !== null) {
+            return $family->platformPlanOverride->slug === PlatformPlanCatalog::Organization;
+        }
+
         return $family->platformPlan?->slug === PlatformPlanCatalog::Organization
             && $family->hasActiveSubscription()
             && ($family->current_period_end === null || $family->current_period_end->isFuture());

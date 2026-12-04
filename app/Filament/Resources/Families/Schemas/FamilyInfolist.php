@@ -28,7 +28,8 @@ class FamilyInfolist
                         TextEntry::make('currency'),
                         TextEntry::make('due_day')->label('Due day'),
                         TextEntry::make('owner.name')->label('Owner')->placeholder('None'),
-                        TextEntry::make('platformPlan.name')->label('Plan')->placeholder('None'),
+                        TextEntry::make('platformPlan.name')->label('Subscription plan')->placeholder('None'),
+                        TextEntry::make('platformPlanOverride.name')->label('Admin-assigned plan')->placeholder('None'),
                         IconEntry::make('is_suspended')
                             ->label('Suspended')
                             ->boolean()
