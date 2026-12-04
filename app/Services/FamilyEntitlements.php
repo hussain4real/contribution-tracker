@@ -42,6 +42,18 @@ class FamilyEntitlements
     /** @return array{plan: PlatformPlan|null, features: list<string>, max_members: int|null, inactive: bool, configured: bool, trial: array{active: bool, ends_at: string, fallback_plan: string}|null} */
     public function forFamily(Family $family): array
     {
+        $override = $family->platformPlanOverride;
+        if ($override !== null) {
+            return [
+                'plan' => $override,
+                'features' => $override->features ?? [],
+                'max_members' => $override->max_members,
+                'inactive' => false,
+                'configured' => true,
+                'trial' => null,
+            ];
+        }
+
         $plan = $this->basePlan($family);
         $trial = $this->trial($family, $plan);
         $inactive = $plan?->isPaid() && in_array($family->subscription_status, ['cancelled', 'past_due'], true);
