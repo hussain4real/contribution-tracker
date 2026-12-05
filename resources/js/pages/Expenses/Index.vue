@@ -4,6 +4,7 @@ import {
     index,
 } from '@/actions/App/Http/Controllers/ExpenseController';
 import ExpenseReversalController from '@/actions/App/Http/Controllers/ExpenseReversalController';
+import BranchFilterSelect from '@/components/BranchFilterSelect.vue';
 import ExpenseDocuments from '@/components/ExpenseDocuments.vue';
 import ExpenseSubNav from '@/components/expenses/ExpenseSubNav.vue';
 import InputError from '@/components/InputError.vue';
@@ -124,12 +125,15 @@ function reverseExpense(): void {
                         Expenses
                     </h1>
                 </div>
-                <Button v-if="can_create" size="sm" as-child>
-                    <Link :href="createExpense().url">
-                        <Plus class="mr-2 h-4 w-4" />
-                        Record Expense
-                    </Link>
-                </Button>
+                <div class="flex flex-wrap items-center gap-2">
+                    <BranchFilterSelect />
+                    <Button v-if="can_create" size="sm" as-child>
+                        <Link :href="createExpense().url">
+                            <Plus class="mr-2 h-4 w-4" />
+                            Record Expense
+                        </Link>
+                    </Button>
+                </div>
             </div>
 
             <ExpenseSubNav

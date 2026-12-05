@@ -6,6 +6,7 @@ import {
 } from '@/actions/App/Http/Controllers/ContributionController';
 import { create as createPayment } from '@/actions/App/Http/Controllers/PaymentController';
 import { index as reportsIndex } from '@/actions/App/Http/Controllers/ReportController';
+import BranchFilterSelect from '@/components/BranchFilterSelect.vue';
 import StatusBadge from '@/components/contributions/StatusBadge.vue';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -108,11 +109,15 @@ function resetFilters(): void {
                         </p>
                     </div>
                 </div>
-                <Button variant="outline" as-child>
-                    <Link :href="reportsIndex().url"
-                        ><Download class="h-4 w-4" /> Reports & exports</Link
-                    >
-                </Button>
+                <div class="flex flex-wrap items-center gap-2">
+                    <BranchFilterSelect />
+                    <Button variant="outline" as-child>
+                        <Link :href="reportsIndex().url"
+                            ><Download class="h-4 w-4" /> Reports &
+                            exports</Link
+                        >
+                    </Button>
+                </div>
             </div>
 
             <Form

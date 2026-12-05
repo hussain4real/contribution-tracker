@@ -14,6 +14,7 @@ function browserPageRouteNames(): array
     return [
         'ai.index',
         'appearance.edit',
+        'branches.index',
         'campaigns.index',
         'campaigns.show',
         'changelog',
@@ -78,6 +79,7 @@ function browserPageRouteNames(): array
         'reports.annual',
         'reports.index',
         'reports.monthly',
+        'roles.index',
         'security.edit',
         'subscription.index',
         'terms',
@@ -102,6 +104,7 @@ function browserCoverageAssignments(): array
     return [
         'ai.index' => ['smoke:authenticated-family', 'workflow:mobile-ai-entrypoint'],
         'appearance.edit' => ['smoke:authenticated-family'],
+        'branches.index' => ['workflow:branches-and-roles'],
         'campaigns.index' => ['smoke:authenticated-family'],
         'campaigns.show' => ['smoke:authenticated-family'],
         'changelog' => ['smoke:authenticated-family'],
@@ -166,6 +169,7 @@ function browserCoverageAssignments(): array
         'reports.annual' => ['smoke:authenticated-family'],
         'reports.index' => ['smoke:authenticated-family'],
         'reports.monthly' => ['smoke:authenticated-family'],
+        'roles.index' => ['workflow:branches-and-roles'],
         'security.edit' => ['smoke:authenticated-family'],
         'subscription.index' => ['smoke:authenticated-family'],
         'terms' => ['smoke:guest'],

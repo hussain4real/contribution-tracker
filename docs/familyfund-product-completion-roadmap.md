@@ -1,6 +1,6 @@
 # FamilyFund Product Completion Roadmap
 
-**Status:** Phase 1 through Phase 8 implemented; Phase 9 planned
+**Status:** Phase 1 through Phase 9 implemented
 **Last updated:** 2026-12-05
 
 ## Summary
@@ -26,7 +26,7 @@ Use additive migrations, Laravel policies, Form Requests, domain actions, Inerti
 - Phase 6 is complete: households (with primary payer assignment), Growth-gated one-time and installment campaigns, idempotent obligation materialization across member/category/household scopes, manual officer campaign payments backed by canonical payment batches and sequential receipts, audited obligation waivers, and campaign progress/velocity/household reporting are live.
 - Phase 7 is complete: partial online payments, campaign Paystack self-pay, Family-gated payment proof submissions with private storage and atomic batch approval, member-scoped disputes with private threads, expanded per-member notification preferences with quiet hours, and Growth + Pennant-isolated Paystack Autopay (encrypted authorizations, consent history, bounded retries, challenge handling, and webhook-only allocation) are live.
 - Phase 8 is complete: per-user/per-family partitioned IndexedDB and service-worker cache isolation (cleared on logout, account switch, and family switch), sequential idempotent `client_request_id` offline synchronization for manual payments, direct expenses, expense requests, and fund adjustments (`POST /offline-sync`), full server-side reauthorization and balance recalculation, separate pending totals, and visible `pending`/`syncing`/`completed`/`conflict` queue recovery UI are live.
-- Phase 9 remains planned and is not included in the current implementation slice.
+- Phase 9 is complete: Organization-gated multi-branch support with automated Head Office backfill, branch-isolated ledgers/exports/reports/signed links/scheduled deliveries, immutable built-in Owner/Administrator/Financial Secretary/Member role templates, custom branch-scoped roles with granular permissions, and UI management screens (`Branches` and `Roles`) are live.
 
 ## Implementation Phases
 

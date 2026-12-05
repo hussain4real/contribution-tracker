@@ -7,6 +7,7 @@ import {
 } from '@/actions/App/Http/Controllers/PaymentController';
 import PaymentReceiptController from '@/actions/App/Http/Controllers/PaymentReceiptController';
 import PaymentReceiptDeliveryRetryController from '@/actions/App/Http/Controllers/PaymentReceiptDeliveryRetryController';
+import BranchFilterSelect from '@/components/BranchFilterSelect.vue';
 import InputError from '@/components/InputError.vue';
 import { Button } from '@/components/ui/button';
 import {
@@ -191,13 +192,16 @@ function reverseReceipt(): void {
     <AppLayout :breadcrumbs="breadcrumbs">
         <div class="flex h-full flex-1 flex-col gap-6 p-4 md:p-6">
             <!-- Header -->
-            <div class="flex items-center gap-3">
-                <CreditCard class="h-6 w-6 text-neutral-500" />
-                <h1
-                    class="text-xl font-semibold text-neutral-900 sm:text-2xl dark:text-neutral-100"
-                >
-                    Record Payment
-                </h1>
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-3">
+                    <CreditCard class="h-6 w-6 text-neutral-500" />
+                    <h1
+                        class="text-xl font-semibold text-neutral-900 sm:text-2xl dark:text-neutral-100"
+                    >
+                        Record Payment
+                    </h1>
+                </div>
+                <BranchFilterSelect />
             </div>
 
             <!-- Instructions -->

@@ -1,5 +1,6 @@
 import { index as aiIndex } from '@/actions/App/Http/Controllers/AiChatController';
 import { index as autopayIndex } from '@/actions/App/Http/Controllers/AutopayController';
+import { index as branchesIndex } from '@/actions/App/Http/Controllers/BranchController';
 import { index as campaignsIndex } from '@/actions/App/Http/Controllers/CampaignController';
 import {
     index as contributionsIndex,
@@ -9,6 +10,7 @@ import { index as expensesIndex } from '@/actions/App/Http/Controllers/ExpenseCo
 import { index as activityIndex } from '@/actions/App/Http/Controllers/FamilyActivityController';
 import { index as goalsIndex } from '@/actions/App/Http/Controllers/FamilyGoalController';
 import { index as onboardingIndex } from '@/actions/App/Http/Controllers/FamilyOnboardingController';
+import { index as rolesIndex } from '@/actions/App/Http/Controllers/FamilyRoleController';
 import { edit as familySettings } from '@/actions/App/Http/Controllers/FamilySettingsController';
 import { index as fundAdjustmentsIndex } from '@/actions/App/Http/Controllers/FundAdjustmentController';
 import { index as householdsIndex } from '@/actions/App/Http/Controllers/HouseholdController';
@@ -31,6 +33,7 @@ import { usePage } from '@inertiajs/vue3';
 import {
     Activity,
     Bell,
+    Building2,
     ClipboardList,
     CreditCard,
     FileBarChart2,
@@ -48,6 +51,7 @@ import {
     Scale,
     Settings,
     Shield,
+    ShieldCheck,
     Sparkles,
     Target,
     User,
@@ -365,6 +369,32 @@ export function useAppNavigation() {
                 href: invitationsIndex(),
                 icon: Mail,
                 component: 'Family/Invitations',
+                section: 'Family Admin',
+            });
+        }
+
+        if (
+            page.props.auth?.can?.manage_branches === true &&
+            hasSubscriptionFeature('branches')
+        ) {
+            items.push({
+                title: 'Branches',
+                href: branchesIndex(),
+                icon: Building2,
+                component: 'Branches/Index',
+                section: 'Family Admin',
+            });
+        }
+
+        if (
+            page.props.auth?.can?.manage_roles === true &&
+            hasSubscriptionFeature('custom_roles')
+        ) {
+            items.push({
+                title: 'Roles',
+                href: rolesIndex(),
+                icon: ShieldCheck,
+                component: 'Roles/Index',
                 section: 'Family Admin',
             });
         }

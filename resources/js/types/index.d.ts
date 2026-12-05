@@ -13,6 +13,9 @@ export interface Permissions {
     view_financial_transactions: boolean;
     view_family_totals: boolean;
     generate_reports: boolean;
+    manage_branches?: boolean;
+    manage_roles?: boolean;
+    cross_branch_reports?: boolean;
 }
 
 export interface BreadcrumbItem {
@@ -38,6 +41,14 @@ export interface Family {
     slug: string;
     currency: string;
     due_day: number;
+    branches_enabled?: boolean;
+}
+
+export interface BranchOption {
+    id: number;
+    name: string;
+    code: string | null;
+    is_head_office: boolean;
 }
 
 export interface UserFamily {
@@ -142,6 +153,7 @@ export type AppPageProps<
     quote: { message: string; author: string };
     auth: Auth;
     family: Family | null;
+    branches?: BranchOption[];
     families: UserFamily[];
     sidebarOpen: boolean;
     notifications: Notifications | null;

@@ -13,6 +13,7 @@ import {
     index as paymentsIndex,
 } from '@/actions/App/Http/Controllers/PaymentController';
 import AccountDetails from '@/components/AccountDetails.vue';
+import BranchFilterSelect from '@/components/BranchFilterSelect.vue';
 import AggregateStats from '@/components/contributions/AggregateStats.vue';
 import StatusBadge from '@/components/contributions/StatusBadge.vue';
 import FinancialOverviewCard, {
@@ -229,6 +230,7 @@ function formatCategory(category: string | null): string {
                     </p>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
+                    <BranchFilterSelect />
                     <template v-if="isAdminView">
                         <Button
                             v-if="can_record_payments"

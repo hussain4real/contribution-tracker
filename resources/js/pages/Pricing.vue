@@ -135,6 +135,7 @@ const planCopy: Record<string, PlanCopy> = {
             'Choose it when expense approvals, WhatsApp replies, and priority support are part of the job.',
         action: 'Choose Organization',
         highlights: [
+            'Organization branches & roles',
             'Expense approvals & templates',
             'WhatsApp inbox and replies',
             'Priority support',
@@ -275,6 +276,18 @@ const comparisonGroups: ComparisonGroup[] = [
                 description:
                     'Require configurable multi-approver sign-off and recurring drafts.',
                 feature: 'expense_approvals',
+            },
+            {
+                label: 'Organization branches',
+                description:
+                    'Separate Head Office and chapter branches with isolated ledgers and officers.',
+                feature: 'branches',
+            },
+            {
+                label: 'Custom roles & permissions',
+                description:
+                    'Define custom permission sets and branch-scoped access beyond built-in templates.',
+                feature: 'custom_roles',
             },
             {
                 label: 'AI summaries',

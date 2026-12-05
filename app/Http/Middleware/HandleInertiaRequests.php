@@ -4,13 +4,16 @@ declare(strict_types=1);
 
 namespace App\Http\Middleware;
 
+use App\Enums\FamilyPermission;
 use App\Features\AiAssistant;
 use App\Features\PaystackAutopay;
 use App\Models\Family;
+use App\Models\FamilyBranch;
 use App\Models\FamilyCategory;
 use App\Models\FamilyMembership;
 use App\Models\User;
 use App\Services\AiFamilyWorkflows;
+use App\Services\BranchScope;
 use App\Services\FamilyEntitlements;
 use App\Services\FamilyFinancialVisibility;
 use App\Services\GitHubReleaseService;
@@ -48,8 +51,8 @@ class HandleInertiaRequests extends Middleware
 
         if ($user instanceof User) {
             $user->loadMissing([
-                'currentFamily:id,name,slug,currency,due_day,bank_name,bank_code,account_name,account_number,platform_plan_id,platform_plan_override_id,subscription_status,current_period_end,trial_started_at,trial_ends_at,member_financial_visibility,expense_approval_settings,created_by',
-                'family:id,name,slug,currency,due_day,bank_name,bank_code,account_name,account_number,platform_plan_id,platform_plan_override_id,subscription_status,current_period_end,trial_started_at,trial_ends_at,member_financial_visibility,expense_approval_settings,created_by',
+                'currentFamily:id,name,slug,currency,due_day,bank_name,bank_code,account_name,account_number,platform_plan_id,platform_plan_override_id,subscription_status,current_period_end,trial_started_at,trial_ends_at,member_financial_visibility,expense_approval_settings,branches_enabled,created_by',
+                'family:id,name,slug,currency,due_day,bank_name,bank_code,account_name,account_number,platform_plan_id,platform_plan_override_id,subscription_status,current_period_end,trial_started_at,trial_ends_at,member_financial_visibility,expense_approval_settings,branches_enabled,created_by',
                 'familyCategory:id,name,monthly_amount',
                 'familyMemberships.family:id,name,slug',
                 'familyMemberships.familyCategory:id,name,monthly_amount',
@@ -116,10 +119,26 @@ class HandleInertiaRequests extends Middleware
                 'view_financial_transactions' => $canViewTransactions,
                 'view_family_totals' => $canViewTransactions || ($currentFamily instanceof Family
                     && app(FamilyFinancialVisibility::class)->totals($user, $currentFamily)),
-                'add_members' => $activeRole?->canAddMembers() ?? false,
-                'manage_members' => $activeRole?->canManageMembers() ?? false,
-                'record_payments' => $activeRole?->canRecordPayments() ?? false,
-                'generate_reports' => $activeRole?->canGenerateReports() ?? false,
+                'add_members' => $currentFamily instanceof Family
+                    ? ($user->hasFamilyPermission(FamilyPermission::MembersManage, $currentFamily)
+                        || $user->hasFamilyPermission(FamilyPermission::PaymentsRecord, $currentFamily))
+                    : $user->canAddMembers(),
+                'manage_members' => $currentFamily instanceof Family
+                    ? $user->hasFamilyPermission(FamilyPermission::MembersManage, $currentFamily)
+                    : $user->canManageMembers(),
+                'record_payments' => $currentFamily instanceof Family
+                    ? ($user->hasFamilyPermission(FamilyPermission::PaymentsRecord, $currentFamily)
+                        || $user->hasFamilyPermission(FamilyPermission::ExpensesRecord, $currentFamily))
+                    : $user->canRecordPayments(),
+                'generate_reports' => $currentFamily instanceof Family
+                    ? $user->hasFamilyPermission(FamilyPermission::ReportsView, $currentFamily)
+                    : ($activeRole?->canGenerateReports() ?? false),
+                'manage_branches' => $currentFamily instanceof Family
+                    && $user->hasFamilyPermission(FamilyPermission::BranchesManage, $currentFamily),
+                'manage_roles' => $currentFamily instanceof Family
+                    && $user->hasFamilyPermission(FamilyPermission::RolesManage, $currentFamily),
+                'cross_branch_reports' => $currentFamily instanceof Family
+                    && $user->hasFamilyPermission(FamilyPermission::ReportsCrossBranch, $currentFamily),
             ];
             $featureFlags = [
                 'ai_assistant' => fn () => Feature::for($user)->active(AiAssistant::class),
@@ -149,6 +168,7 @@ class HandleInertiaRequests extends Middleware
                 'bank_name' => $currentFamily->bank_name,
                 'account_name' => $currentFamily->account_name,
                 'account_number' => $currentFamily->account_number,
+                'branches_enabled' => $currentFamily->branches_enabled,
             ];
         }
 
@@ -174,6 +194,20 @@ class HandleInertiaRequests extends Middleware
                 'can' => $permissions,
             ],
             'family' => $familyData,
+            'branches' => $currentFamily instanceof Family && $user instanceof User
+                ? fn (): array => $currentFamily->branches_enabled
+                    ? app(BranchScope::class)
+                        ->authorizedBranches($user, $currentFamily, $request->routeIs('reports.*'))
+                        ->map(fn (FamilyBranch $branch): array => [
+                            'id' => $branch->id,
+                            'name' => $branch->name,
+                            'code' => $branch->code,
+                            'is_head_office' => $branch->is_head_office,
+                        ])
+                        ->values()
+                        ->all()
+                    : []
+                : [],
             'families' => $user ? fn () => $user->toUserFamilies() : null,
             'flash' => [
                 'success' => fn () => $request->hasSession() ? $request->session()->get('success') : null,

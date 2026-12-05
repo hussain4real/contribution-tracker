@@ -9,6 +9,7 @@ import {
     store,
 } from '@/actions/App/Http/Controllers/ReportScheduleController';
 import { index as subscriptionIndex } from '@/actions/App/Http/Controllers/SubscriptionController';
+import BranchFilterSelect from '@/components/BranchFilterSelect.vue';
 import InputError from '@/components/InputError.vue';
 import { Button } from '@/components/ui/button';
 import {
@@ -192,19 +193,22 @@ function confirmRemoveSchedule(): void {
     <Head title="Reports & Exports" />
     <AppLayout :breadcrumbs="breadcrumbs">
         <div class="flex h-full flex-1 flex-col gap-6 p-4 md:p-6">
-            <div class="flex items-center gap-3">
-                <FileBarChart2 class="h-6 w-6 text-primary" />
-                <div>
-                    <h1
-                        class="text-xl font-semibold text-foreground sm:text-2xl"
-                    >
-                        Reports & exports
-                    </h1>
-                    <p class="text-sm text-muted-foreground">
-                        Explore interactive summaries, generate reconciled
-                        files, or schedule recurring delivery.
-                    </p>
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-3">
+                    <FileBarChart2 class="h-6 w-6 text-primary" />
+                    <div>
+                        <h1
+                            class="text-xl font-semibold text-foreground sm:text-2xl"
+                        >
+                            Reports & exports
+                        </h1>
+                        <p class="text-sm text-muted-foreground">
+                            Explore interactive summaries, generate reconciled
+                            files, or schedule recurring delivery.
+                        </p>
+                    </div>
                 </div>
+                <BranchFilterSelect />
             </div>
 
             <!-- Interactive Reports Hub Links -->

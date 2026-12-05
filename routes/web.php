@@ -6,6 +6,7 @@ use App\Features\AiAssistant;
 use App\Features\PaystackAutopay;
 use App\Http\Controllers\AiChatController;
 use App\Http\Controllers\AutopayController;
+use App\Http\Controllers\BranchController;
 use App\Http\Controllers\CampaignController;
 use App\Http\Controllers\CampaignObligationWaiverController;
 use App\Http\Controllers\CampaignPaymentController;
@@ -27,6 +28,7 @@ use App\Http\Controllers\FamilyActivityController;
 use App\Http\Controllers\FamilyArchiveController;
 use App\Http\Controllers\FamilyGoalController;
 use App\Http\Controllers\FamilyOnboardingController;
+use App\Http\Controllers\FamilyRoleController;
 use App\Http\Controllers\FamilySettingsController;
 use App\Http\Controllers\FinancialGovernanceSettingsController;
 use App\Http\Controllers\FundAdjustmentController;
@@ -353,6 +355,25 @@ Route::prefix('{current_family}')
             Route::put('{household}', [HouseholdController::class, 'update'])->name('update');
             Route::put('{household}/members', [HouseholdController::class, 'syncMembers'])->name('members.sync');
             Route::post('{household}/archive', [HouseholdController::class, 'archive'])->name('archive');
+        });
+
+        // Organization Branches (Organization plan)
+        Route::prefix('branches')->name('branches.')->middleware('subscription:'.PlatformPlanCatalog::Branches)->group(function () {
+            Route::get('/', [BranchController::class, 'index'])->name('index');
+            Route::post('enable', [BranchController::class, 'enable'])->name('enable');
+            Route::post('/', [BranchController::class, 'store'])->name('store');
+            Route::put('{branch}', [BranchController::class, 'update'])->name('update');
+            Route::post('{branch}/archive', [BranchController::class, 'archive'])->name('archive');
+            Route::post('{branch}/members', [BranchController::class, 'syncMembers'])->name('members.sync');
+        });
+
+        // Custom Roles & Permissions (Organization plan)
+        Route::prefix('roles')->name('roles.')->middleware('subscription:'.PlatformPlanCatalog::CustomRoles)->group(function () {
+            Route::get('/', [FamilyRoleController::class, 'index'])->name('index');
+            Route::post('/', [FamilyRoleController::class, 'store'])->name('store');
+            Route::put('{family_role}', [FamilyRoleController::class, 'update'])->name('update');
+            Route::delete('{family_role}', [FamilyRoleController::class, 'destroy'])->name('destroy');
+            Route::put('members/{membership}/role', [FamilyRoleController::class, 'assignMember'])->name('members.assign');
         });
 
         // Campaigns & Special Contributions (Growth and above)
