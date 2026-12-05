@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Middleware;
 
 use App\Features\AiAssistant;
+use App\Features\PaystackAutopay;
 use App\Models\Family;
 use App\Models\FamilyCategory;
 use App\Models\FamilyMembership;
@@ -122,6 +123,7 @@ class HandleInertiaRequests extends Middleware
             ];
             $featureFlags = [
                 'ai_assistant' => fn () => Feature::for($user)->active(AiAssistant::class),
+                'paystack_autopay' => fn () => Feature::for($user)->active(PaystackAutopay::class),
             ];
             $notifications = [
                 'unread_count' => fn () => $user->unreadNotifications()->count(),

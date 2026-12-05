@@ -46,6 +46,17 @@ class PaystackService
     }
 
     /**
+     * Charge a reusable Paystack authorization code.
+     *
+     * @param  array{authorization_code: string, email: string, amount: int, reference: string, subaccount?: string, bearer?: string, metadata?: array<string, mixed>}  $data
+     * @return array<string, mixed>
+     */
+    public function chargeAuthorization(array $data): array
+    {
+        return $this->post('/transaction/charge_authorization', $data);
+    }
+
+    /**
      * Verify a transaction by reference.
      *
      * @return array<string, mixed>

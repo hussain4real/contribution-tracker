@@ -1,4 +1,5 @@
 import { index as aiIndex } from '@/actions/App/Http/Controllers/AiChatController';
+import { index as autopayIndex } from '@/actions/App/Http/Controllers/AutopayController';
 import { index as campaignsIndex } from '@/actions/App/Http/Controllers/CampaignController';
 import {
     index as contributionsIndex,
@@ -25,7 +26,7 @@ import { index as whatsappInboxIndex } from '@/actions/App/Http/Controllers/What
 import { toUrl, urlIsActive } from '@/lib/utils';
 import { changelog, dashboard } from '@/routes';
 import { edit as editProfile } from '@/routes/profile';
-import type { NavItem } from '@/types';
+import type { AppPageProps, NavItem } from '@/types';
 import { usePage } from '@inertiajs/vue3';
 import {
     Activity,
@@ -80,7 +81,7 @@ export function navItemIsActive(
 }
 
 export function useAppNavigation() {
-    const page = usePage();
+    const page = usePage<AppPageProps>();
     const subscriptionFeatures = computed(
         () => page.props.subscription?.features ?? [],
     );
@@ -140,6 +141,14 @@ export function useAppNavigation() {
         href: payContributions(),
         icon: CreditCard,
         component: 'Pay/Index',
+        section: 'Collections',
+    }));
+
+    const autopayItem = computed<NavItem>(() => ({
+        title: 'Autopay',
+        href: autopayIndex(),
+        icon: CreditCard,
+        component: 'Pay/Autopay',
         section: 'Collections',
     }));
 
@@ -221,6 +230,12 @@ export function useAppNavigation() {
         collectionItems.push(myContributionsItem.value);
         if (hasOnlinePayments.value) {
             collectionItems.push(payItem.value);
+        }
+        if (
+            hasSubscriptionFeature('autopay') &&
+            page.props.featureFlags?.paystack_autopay === true
+        ) {
+            collectionItems.push(autopayItem.value);
         }
         if (hasSubscriptionFeature('payment_proofs')) {
             collectionItems.push(paymentProofsItem.value);

@@ -3,7 +3,9 @@
 declare(strict_types=1);
 
 use App\Features\AiAssistant;
+use App\Features\PaystackAutopay;
 use App\Http\Controllers\AiChatController;
+use App\Http\Controllers\AutopayController;
 use App\Http\Controllers\CampaignController;
 use App\Http\Controllers\CampaignObligationWaiverController;
 use App\Http\Controllers\CampaignPaymentController;
@@ -233,6 +235,19 @@ Route::prefix('{current_family}')
             Route::post('pay/initiate', [MemberPaymentController::class, 'initiate'])->name('pay.initiate');
         });
         Route::get('pay/callback', [MemberPaymentController::class, 'callback'])->name('pay.callback');
+
+        // Paystack Autopay (Growth plan + Pennant feature flag)
+        Route::prefix('pay/autopay')->name('pay.autopay.')->middleware([
+            'subscription:'.PlatformPlanCatalog::Autopay,
+            EnsureFeaturesAreActive::using(PaystackAutopay::class),
+        ])->group(function () {
+            Route::get('/', [AutopayController::class, 'index'])->name('index');
+            Route::post('/', [AutopayController::class, 'store'])->name('store');
+            Route::post('{autopay_mandate}/pause', [AutopayController::class, 'pause'])->name('pause');
+            Route::post('{autopay_mandate}/resume', [AutopayController::class, 'resume'])->name('resume');
+            Route::post('{autopay_mandate}/revoke', [AutopayController::class, 'revoke'])->name('revoke');
+            Route::delete('authorizations/{paystack_authorization}', [AutopayController::class, 'revokeAuthorization'])->name('authorizations.revoke');
+        });
 
         // Payment Proofs (Family plan and above)
         Route::prefix('payment-proofs')->name('payment-proofs.')->middleware('subscription:'.PlatformPlanCatalog::PaymentProofs)->group(function () {

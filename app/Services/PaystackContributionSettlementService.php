@@ -4,13 +4,18 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Enums\AutopayAttemptStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentSource;
 use App\Enums\TransactionStatus;
 use App\Enums\TransactionType;
+use App\Models\AutopayAttempt;
+use App\Models\AutopayMandate;
 use App\Models\CampaignObligation;
 use App\Models\Expense;
 use App\Models\Family;
+use App\Models\FamilyMembership;
+use App\Models\PaystackAuthorization;
 use App\Models\PaystackTransaction;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
@@ -22,6 +27,7 @@ class PaystackContributionSettlementService
     public function __construct(
         private readonly PaymentAllocationService $paymentAllocationService,
         private readonly CampaignPaymentAllocationService $campaignAllocationService,
+        private readonly AutopayChargeCalculator $autopayCalculator,
     ) {}
 
     public function recordProviderFailure(string $reference): PaystackTransaction
@@ -44,6 +50,27 @@ class PaystackContributionSettlementService
                     'failed_at' => now(),
                     'failure_reason' => 'Paystack reported the transaction as failed.',
                 ])->save();
+
+                $attempt = AutopayAttempt::query()
+                    ->where('paystack_transaction_id', $transaction->id)
+                    ->whereNotIn('status', [AutopayAttemptStatus::Succeeded->value])
+                    ->lockForUpdate()
+                    ->first();
+
+                if ($attempt instanceof AutopayAttempt) {
+                    $attempt->forceFill([
+                        'status' => AutopayAttemptStatus::Failed,
+                        'failure_reason' => 'Paystack reported charge failure via webhook.',
+                        'completed_at' => now(),
+                    ])->save();
+
+                    $mandate = AutopayMandate::query()->lockForUpdate()->find($attempt->autopay_mandate_id);
+                    if ($mandate instanceof AutopayMandate) {
+                        $mandate->forceFill([
+                            'consecutive_failures' => $mandate->consecutive_failures + 1,
+                        ])->save();
+                    }
+                }
             }
 
             return $transaction;
@@ -150,6 +177,14 @@ class PaystackContributionSettlementService
                     'allocated_at' => now(),
                 ])->save();
 
+                if ((bool) ($metadata['save_authorization'] ?? false)) {
+                    $this->captureReusableAuthorization($family, $member, $providerData);
+                }
+
+                if ($transaction->type === TransactionType::Autopay) {
+                    $this->markAutopayAttemptSucceeded($transaction, $providerData);
+                }
+
                 return $transaction->fresh(['paymentBatch', 'feeExpense']) ?? $transaction;
             }, 5);
         } catch (Throwable $exception) {
@@ -204,5 +239,93 @@ class PaystackContributionSettlementService
     private function nullableInteger(mixed $value): ?int
     {
         return is_numeric($value) ? (int) $value : null;
+    }
+
+    /** @param array<string, mixed> $providerData */
+    private function captureReusableAuthorization(Family $family, User $member, array $providerData): void
+    {
+        $membership = $member->membershipForFamily($family);
+        if (! $membership instanceof FamilyMembership) {
+            return;
+        }
+
+        $auth = is_array($providerData['authorization'] ?? null) ? $providerData['authorization'] : null;
+        if ($auth === null || ($auth['reusable'] ?? false) !== true) {
+            return;
+        }
+
+        $code = $auth['authorization_code'] ?? null;
+        if (! is_string($code) || $code === '') {
+            return;
+        }
+
+        $customer = is_array($providerData['customer'] ?? null) ? $providerData['customer'] : [];
+        $email = is_string($customer['email'] ?? null) && $customer['email'] !== ''
+            ? $customer['email']
+            : $member->email;
+
+        $signature = is_string($auth['signature'] ?? null) && $auth['signature'] !== ''
+            ? $auth['signature']
+            : null;
+
+        $existing = $signature !== null
+            ? PaystackAuthorization::query()
+                ->where('family_membership_id', $membership->id)
+                ->where('signature', $signature)
+                ->first()
+            : null;
+
+        $attributes = [
+            'family_id' => $family->id,
+            'family_membership_id' => $membership->id,
+            'user_id' => $member->id,
+            'authorization_code_encrypted' => $code,
+            'authorization_email' => $email,
+            'signature' => $signature,
+            'card_type' => is_string($auth['card_type'] ?? null) ? $auth['card_type'] : null,
+            'last4' => is_string($auth['last4'] ?? null) ? $auth['last4'] : null,
+            'exp_month' => is_string($auth['exp_month'] ?? null) ? $auth['exp_month'] : null,
+            'exp_year' => is_string($auth['exp_year'] ?? null) ? $auth['exp_year'] : null,
+            'bank' => is_string($auth['bank'] ?? null) ? $auth['bank'] : null,
+            'channel' => is_string($auth['channel'] ?? null) ? $auth['channel'] : 'card',
+            'reusable' => true,
+            'revoked_at' => null,
+            'last_used_at' => now(),
+        ];
+
+        if ($existing instanceof PaystackAuthorization) {
+            $existing->forceFill($attributes)->save();
+        } else {
+            PaystackAuthorization::query()->create($attributes);
+        }
+    }
+
+    /** @param array<string, mixed> $providerData */
+    private function markAutopayAttemptSucceeded(PaystackTransaction $transaction, array $providerData): void
+    {
+        $attempt = AutopayAttempt::query()
+            ->where('paystack_transaction_id', $transaction->id)
+            ->lockForUpdate()
+            ->first();
+
+        if (! $attempt instanceof AutopayAttempt) {
+            return;
+        }
+
+        $attempt->forceFill([
+            'status' => AutopayAttemptStatus::Succeeded,
+            'provider_status' => is_string($providerData['status'] ?? null) ? $providerData['status'] : 'success',
+            'completed_at' => now(),
+        ])->save();
+
+        $mandate = AutopayMandate::query()->lockForUpdate()->find($attempt->autopay_mandate_id);
+        if ($mandate instanceof AutopayMandate) {
+            $mandate->forceFill([
+                'consecutive_failures' => 0,
+                'next_attempt_at' => $this->autopayCalculator->nextMonthlyAttemptAt($mandate->charge_day_of_month),
+            ])->save();
+
+            $mandate->authorization()->update(['last_used_at' => now()]);
+        }
     }
 }

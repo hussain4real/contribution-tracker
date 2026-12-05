@@ -206,8 +206,26 @@ const comparisonGroups: ComparisonGroup[] = [
             {
                 label: 'Online payments',
                 description:
-                    'Let members pay their own obligations with Paystack.',
+                    'Let members pay full, partial, or campaign obligations with Paystack.',
                 feature: 'online_payments',
+            },
+            {
+                label: 'Payment proofs',
+                description:
+                    'Submit transfer receipts for officer approval into canonical batches.',
+                feature: 'payment_proofs',
+            },
+            {
+                label: 'Member disputes',
+                description:
+                    'Raise and resolve private contribution or receipt disputes.',
+                feature: 'disputes',
+            },
+            {
+                label: 'Paystack Autopay',
+                description:
+                    'Opt-in recurring Paystack charges with consent caps and instant revocation.',
+                feature: 'autopay',
             },
             {
                 label: 'Notification center',

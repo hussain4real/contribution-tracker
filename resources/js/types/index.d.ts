@@ -79,6 +79,7 @@ export interface Flash {
 
 export interface FeatureFlags {
     ai_assistant: boolean;
+    paystack_autopay?: boolean;
 }
 
 export interface AiWorkflowReview {

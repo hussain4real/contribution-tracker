@@ -1,6 +1,6 @@
 # FamilyFund Product Completion Roadmap
 
-**Status:** Phase 1 through Phase 6 implemented; Phase 7 through Phase 9 planned
+**Status:** Phase 1 through Phase 7 implemented; Phase 8 through Phase 9 planned
 **Last updated:** 2026-12-05
 
 ## Summary
@@ -23,8 +23,9 @@ Use additive migrations, Laravel policies, Form Requests, domain actions, Inerti
 - Phase 3 is complete: the shared contribution register, reconciled report suite, private CSV/PDF artifacts and receipts, member statements, scheduled email/WhatsApp delivery, and 30-day archive/restore/export/purge lifecycle with platform legal holds are live.
 - Phase 4 is complete: CSV bank statement import with mapping preview, normalized bank transactions, exact auto-matching and manual/split linking, Paystack settlement grouping, reconciliation periods, and Growth-tier plan gating are live.
 - Phase 5 is complete: expense categories, budgets, attachment uploads, recurring expense templates, and Organization-tier expense approval workflows (self-approval prevention, multi-approver thresholds, and direct posting enforcement) are live.
-- Phase 6 is complete: households (with primary payer assignment), Growth-gated one-time and installment campaigns, idempotent obligation materialization across member/category/household scopes, manual officer campaign payments backed by canonical payment batches and sequential receipts, audited obligation waivers, and campaign progress/velocity/household reporting are live (online member self-pay for campaigns remains in Phase 7).
-- Phase 7 through Phase 9 remain planned and are not included in the current implementation slice.
+- Phase 6 is complete: households (with primary payer assignment), Growth-gated one-time and installment campaigns, idempotent obligation materialization across member/category/household scopes, manual officer campaign payments backed by canonical payment batches and sequential receipts, audited obligation waivers, and campaign progress/velocity/household reporting are live.
+- Phase 7 is complete: partial online payments, campaign Paystack self-pay, Family-gated payment proof submissions with private storage and atomic batch approval, member-scoped disputes with private threads, expanded per-member notification preferences with quiet hours, and Growth + Pennant-isolated Paystack Autopay (encrypted authorizations, consent history, bounded retries, challenge handling, and webhook-only allocation) are live.
+- Phase 8 through Phase 9 remain planned and are not included in the current implementation slice.
 
 ## Implementation Phases
 
