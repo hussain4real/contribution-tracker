@@ -36,6 +36,7 @@ use App\Http\Controllers\InvitationController;
 use App\Http\Controllers\MemberController;
 use App\Http\Controllers\MemberPaymentController;
 use App\Http\Controllers\NotificationController;
+use App\Http\Controllers\OfflineSyncController;
 use App\Http\Controllers\PaymentBatchReversalController;
 use App\Http\Controllers\PaymentController;
 use App\Http\Controllers\PaymentDisputeController;
@@ -156,6 +157,9 @@ Route::prefix('{current_family}')
         Route::post('goals', [FamilyGoalController::class, 'store'])->name('family.goals.store');
         Route::put('goals/{family_goal}', [FamilyGoalController::class, 'update'])->name('family.goals.update');
         Route::patch('goals/{family_goal}/archive', [FamilyGoalController::class, 'archive'])->name('family.goals.archive');
+
+        // Offline sync queue (manual financial entries only)
+        Route::post('offline-sync', OfflineSyncController::class)->name('offline-sync.store');
 
         // Dashboard
         Route::get('dashboard', [DashboardController::class, 'index'])->name('dashboard');
