@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Support;
 
+use App\Models\CampaignPaymentAllocation;
 use App\Models\Contribution;
 use App\Models\Expense;
 use App\Models\FundAdjustment;
@@ -23,6 +24,12 @@ class EffectiveLedger
             );
     }
 
+    /** @return Builder<CampaignPaymentAllocation> */
+    public function campaignAllocationsForFamily(int $familyId): Builder
+    {
+        return CampaignPaymentAllocation::query()->where('family_id', $familyId)->effective();
+    }
+
     /** @return Builder<Expense> */
     public function expensesForFamily(int $familyId): Builder
     {
@@ -37,7 +44,8 @@ class EffectiveLedger
 
     public function paymentsTotal(int $familyId): int
     {
-        return (int) $this->paymentsForFamily($familyId)->sum('amount');
+        return (int) $this->paymentsForFamily($familyId)->sum('amount')
+            + (int) $this->campaignAllocationsForFamily($familyId)->sum('amount');
     }
 
     public function expensesTotal(int $familyId): int

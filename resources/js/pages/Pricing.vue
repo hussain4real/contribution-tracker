@@ -192,6 +192,12 @@ const comparisonGroups: ComparisonGroup[] = [
                     'Record cash, transfer, and other offline payments.',
                 feature: 'manual_payments',
             },
+            {
+                label: 'Campaigns & special contributions',
+                description:
+                    'Run one-time or installment campaigns by member, category, or household.',
+                feature: 'campaigns',
+            },
         ],
     },
     {

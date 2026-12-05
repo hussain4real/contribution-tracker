@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 use App\Features\AiAssistant;
 use App\Http\Controllers\AiChatController;
+use App\Http\Controllers\CampaignController;
+use App\Http\Controllers\CampaignObligationWaiverController;
+use App\Http\Controllers\CampaignPaymentController;
 use App\Http\Controllers\ChangelogController;
 use App\Http\Controllers\ChangelogSeenController;
 use App\Http\Controllers\ContributionController;
@@ -26,6 +29,7 @@ use App\Http\Controllers\FamilySettingsController;
 use App\Http\Controllers\FinancialGovernanceSettingsController;
 use App\Http\Controllers\FundAdjustmentController;
 use App\Http\Controllers\FundAdjustmentReversalController;
+use App\Http\Controllers\HouseholdController;
 use App\Http\Controllers\InvitationController;
 use App\Http\Controllers\MemberController;
 use App\Http\Controllers\MemberPaymentController;
@@ -300,6 +304,28 @@ Route::prefix('{current_family}')
             Route::get('artifacts/{reportArtifact}', [ReportArtifactController::class, 'show'])->name('artifacts.show');
             Route::post('schedules', [ReportScheduleController::class, 'store'])->name('schedules.store');
             Route::delete('schedules/{reportSchedule}', [ReportScheduleController::class, 'destroy'])->name('schedules.destroy');
+        });
+
+        // Households
+        Route::prefix('households')->name('households.')->group(function () {
+            Route::get('/', [HouseholdController::class, 'index'])->name('index');
+            Route::post('/', [HouseholdController::class, 'store'])->name('store');
+            Route::put('{household}', [HouseholdController::class, 'update'])->name('update');
+            Route::put('{household}/members', [HouseholdController::class, 'syncMembers'])->name('members.sync');
+            Route::post('{household}/archive', [HouseholdController::class, 'archive'])->name('archive');
+        });
+
+        // Campaigns & Special Contributions (Growth and above)
+        Route::prefix('campaigns')->name('campaigns.')->middleware('subscription:'.PlatformPlanCatalog::Campaigns)->group(function () {
+            Route::get('/', [CampaignController::class, 'index'])->name('index');
+            Route::post('/', [CampaignController::class, 'store'])->name('store');
+            Route::get('{campaign}', [CampaignController::class, 'show'])->name('show');
+            Route::put('{campaign}', [CampaignController::class, 'update'])->name('update');
+            Route::post('{campaign}/activate', [CampaignController::class, 'activate'])->name('activate');
+            Route::post('{campaign}/close', [CampaignController::class, 'close'])->name('close');
+            Route::post('{campaign}/cancel', [CampaignController::class, 'cancel'])->name('cancel');
+            Route::post('obligations/{campaign_obligation}/payments', [CampaignPaymentController::class, 'store'])->name('obligations.payments.store');
+            Route::post('obligations/{campaign_obligation}/waivers', [CampaignObligationWaiverController::class, 'store'])->name('obligations.waivers.store');
         });
 
         // Family Settings (Admin only)

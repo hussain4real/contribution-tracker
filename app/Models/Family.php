@@ -56,6 +56,8 @@ use LogicException;
  * @property Collection<int, User> $members
  * @property Collection<int, FamilyMembership> $memberships
  * @property Collection<int, FamilyCategory> $categories
+ * @property Collection<int, Household> $households
+ * @property Collection<int, Campaign> $campaigns
  * @property int $members_count
  */
 class Family extends Model
@@ -409,6 +411,18 @@ class Family extends Model
         return $this->hasMany(ProviderSettlementGroup::class);
     }
 
+    /** @return HasMany<Household, $this> */
+    public function households(): HasMany
+    {
+        return $this->hasMany(Household::class);
+    }
+
+    /** @return HasMany<Campaign, $this> */
+    public function campaigns(): HasMany
+    {
+        return $this->hasMany(Campaign::class);
+    }
+
     protected static function booted(): void
     {
         static::deleting(function (Family $family): void {
@@ -420,6 +434,7 @@ class Family extends Model
                 || $family->reconciliationImports()->exists()
                 || $family->reconciliationPeriods()->exists()
                 || $family->providerSettlementGroups()->exists()
+                || $family->campaigns()->exists()
             ) {
                 throw new LogicException('A family with financial history cannot be deleted.');
             }

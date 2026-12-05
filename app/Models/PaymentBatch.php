@@ -37,6 +37,7 @@ use LogicException;
  * @property-read FamilyMembership|null $membership
  * @property-read User|null $recorder
  * @property-read Collection<int, Payment> $allocations
+ * @property-read Collection<int, CampaignPaymentAllocation> $campaignAllocations
  * @property-read Collection<int, PaymentReceiptDelivery> $receiptDeliveries
  * @property-read PaystackTransaction|null $paystackTransaction
  * @property-read FinancialReversal|null $reversal
@@ -98,6 +99,12 @@ class PaymentBatch extends Model
     public function allocations(): HasMany
     {
         return $this->hasMany(Payment::class);
+    }
+
+    /** @return HasMany<CampaignPaymentAllocation, $this> */
+    public function campaignAllocations(): HasMany
+    {
+        return $this->hasMany(CampaignPaymentAllocation::class);
     }
 
     /** @return HasMany<PaymentReceiptDelivery, $this> */

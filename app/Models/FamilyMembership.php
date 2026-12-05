@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\Pivot;
 use Illuminate\Support\Carbon;
 
@@ -32,6 +33,7 @@ use Illuminate\Support\Carbon;
  * @property-read User $user
  * @property-read FamilyCategory|null $familyCategory
  * @property-read Collection<int, FamilyMembershipCategoryAssignment> $categoryAssignments
+ * @property-read HouseholdMembership|null $householdMembership
  */
 #[Fillable([
     'family_id',
@@ -79,6 +81,12 @@ class FamilyMembership extends Pivot
     public function categoryAssignments(): HasMany
     {
         return $this->hasMany(FamilyMembershipCategoryAssignment::class, 'family_membership_id', 'id');
+    }
+
+    /** @return HasOne<HouseholdMembership, $this> */
+    public function householdMembership(): HasOne
+    {
+        return $this->hasOne(HouseholdMembership::class, 'family_membership_id', 'id');
     }
 
     /**

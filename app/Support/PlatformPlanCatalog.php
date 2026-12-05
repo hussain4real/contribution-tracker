@@ -32,6 +32,8 @@ final class PlatformPlanCatalog
 
     public const Reconciliation = 'reconciliation';
 
+    public const Campaigns = 'campaigns';
+
     public const ExpenseApprovals = 'expense_approvals';
 
     public const AiAssistant = 'ai_assistant';
@@ -58,6 +60,7 @@ final class PlatformPlanCatalog
         self::Exports,
         self::AiAssistant,
         self::Reconciliation,
+        self::Campaigns,
     ];
 
     /**
@@ -74,6 +77,7 @@ final class PlatformPlanCatalog
             self::Reports => 'Financial Reports',
             self::Exports => 'CSV Exports',
             self::Reconciliation => 'Bank Reconciliation',
+            self::Campaigns => 'Campaigns & Special Contributions',
             self::ExpenseApprovals => 'Expense Approvals & Templates',
             self::AiAssistant => 'AI Agent & Report Summaries',
             self::WhatsappReminders => 'WhatsApp Reminders',

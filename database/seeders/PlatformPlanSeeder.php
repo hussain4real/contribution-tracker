@@ -70,6 +70,7 @@ class PlatformPlanSeeder extends Seeder
                     PlatformPlanCatalog::PrioritySupport,
                     PlatformPlanCatalog::Reconciliation,
                     PlatformPlanCatalog::ExpenseApprovals,
+                    PlatformPlanCatalog::Campaigns,
                 ],
                 'is_active' => true,
                 'sort_order' => 3,

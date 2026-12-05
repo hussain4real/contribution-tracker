@@ -43,12 +43,19 @@ class ReportArtifactService
 
     public function receipt(Family $family, PaymentBatch $batch, ?User $requester = null): ReportArtifact
     {
-        $batch->loadMissing(['membership.user', 'allocations.contribution', 'recorder']);
+        $batch->loadMissing([
+            'membership.user',
+            'allocations.contribution',
+            'campaignAllocations.campaign',
+            'campaignAllocations.obligation',
+            'recorder',
+        ]);
         $contents = Pdf::view('pdf.receipt', [
             'family' => $family,
             'batch' => $batch,
             'reversal' => $batch->reversal()->first(),
             'allocations' => $batch->allocations,
+            'campaignAllocations' => $batch->campaignAllocations,
             'generatedAt' => now(),
         ])->driver('dompdf')->format('a4')->generatePdfContent();
 

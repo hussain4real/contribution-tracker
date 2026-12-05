@@ -18,12 +18,15 @@ class FamilyFinancialOverview
         $end = $start->copy()->addMonth()->toDateString();
         $from = $start->toDateString();
         $payments = $this->ledger->paymentsForFamily($familyId);
+        $campaignPayments = $this->ledger->campaignAllocationsForFamily($familyId);
         $expenses = $this->ledger->expensesForFamily($familyId);
         $adjustments = $this->ledger->adjustmentsForFamily($familyId);
         $opening = (int) (clone $payments)->where('paid_at', '<', $from)->sum('amount')
+            + (int) (clone $campaignPayments)->where('paid_at', '<', $from)->sum('amount')
             + (int) (clone $adjustments)->where('recorded_at', '<', $from)->sum('amount')
             - (int) (clone $expenses)->where('spent_at', '<', $from)->sum('amount');
-        $received = (int) $payments->where('paid_at', '>=', $from)->where('paid_at', '<', $end)->sum('amount');
+        $received = (int) $payments->where('paid_at', '>=', $from)->where('paid_at', '<', $end)->sum('amount')
+            + (int) $campaignPayments->where('paid_at', '>=', $from)->where('paid_at', '<', $end)->sum('amount');
         $spent = (int) $expenses->where('spent_at', '>=', $from)->where('spent_at', '<', $end)->sum('amount');
         $adjusted = (int) $adjustments->where('recorded_at', '>=', $from)->where('recorded_at', '<', $end)->sum('amount');
         $contributions = Contribution::query()->where('family_id', $familyId)

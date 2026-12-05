@@ -23,7 +23,10 @@ class PaymentBatchPolicy
         }
 
         return $membership->role->canGenerateReports()
-            || $batch->membership?->user_id === $user->id;
+            || $batch->membership?->user_id === $user->id
+            || $batch->campaignAllocations()
+                ->whereHas('obligation.household.memberships', fn ($query) => $query->where('family_membership_id', $membership->id))
+                ->exists();
     }
 
     public function reverse(User $user, PaymentBatch $batch): bool

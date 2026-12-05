@@ -14,6 +14,8 @@ function browserPageRouteNames(): array
     return [
         'ai.index',
         'appearance.edit',
+        'campaigns.index',
+        'campaigns.show',
         'changelog',
         'contributions.index',
         'contributions.my',
@@ -34,6 +36,7 @@ function browserPageRouteNames(): array
         'family.settings',
         'fund-adjustments.index',
         'home',
+        'households.index',
         'inbox.whatsapp.index',
         'inbox.whatsapp.show',
         'invitations.accept',
@@ -95,6 +98,8 @@ function browserCoverageAssignments(): array
     return [
         'ai.index' => ['smoke:authenticated-family', 'workflow:mobile-ai-entrypoint'],
         'appearance.edit' => ['smoke:authenticated-family'],
+        'campaigns.index' => ['smoke:authenticated-family'],
+        'campaigns.show' => ['smoke:authenticated-family'],
         'changelog' => ['smoke:authenticated-family'],
         'contributions.index' => ['smoke:authenticated-family'],
         'contributions.my' => ['smoke:authenticated-family', 'workflow:member-history'],
@@ -115,6 +120,7 @@ function browserCoverageAssignments(): array
         'family.settings' => ['smoke:authenticated-family', 'workflow:family-admin'],
         'fund-adjustments.index' => ['smoke:authenticated-family', 'workflow:financial-operations'],
         'home' => ['smoke:guest'],
+        'households.index' => ['smoke:authenticated-family'],
         'inbox.whatsapp.index' => ['smoke:authenticated-family'],
         'inbox.whatsapp.show' => ['smoke:authenticated-family'],
         'invitations.accept' => ['smoke:guest'],

@@ -1,4 +1,5 @@
 import { index as aiIndex } from '@/actions/App/Http/Controllers/AiChatController';
+import { index as campaignsIndex } from '@/actions/App/Http/Controllers/CampaignController';
 import {
     index as contributionsIndex,
     my as myContributions,
@@ -9,6 +10,7 @@ import { index as goalsIndex } from '@/actions/App/Http/Controllers/FamilyGoalCo
 import { index as onboardingIndex } from '@/actions/App/Http/Controllers/FamilyOnboardingController';
 import { edit as familySettings } from '@/actions/App/Http/Controllers/FamilySettingsController';
 import { index as fundAdjustmentsIndex } from '@/actions/App/Http/Controllers/FundAdjustmentController';
+import { index as householdsIndex } from '@/actions/App/Http/Controllers/HouseholdController';
 import { index as invitationsIndex } from '@/actions/App/Http/Controllers/InvitationController';
 import { index as membersIndex } from '@/actions/App/Http/Controllers/MemberController';
 import { show as payContributions } from '@/actions/App/Http/Controllers/MemberPaymentController';
@@ -30,7 +32,9 @@ import {
     CreditCard,
     FileBarChart2,
     FileText,
+    Flag,
     Globe,
+    Home,
     Landmark,
     LayoutGrid,
     Mail,
@@ -145,6 +149,22 @@ export function useAppNavigation() {
         section: 'Collections',
     }));
 
+    const householdsItem = computed<NavItem>(() => ({
+        title: 'Households',
+        href: householdsIndex(),
+        icon: Home,
+        component: 'Households/Index',
+        section: 'Collections',
+    }));
+
+    const campaignsItem = computed<NavItem>(() => ({
+        title: 'Campaigns',
+        href: campaignsIndex(),
+        icon: Flag,
+        component: 'Campaigns',
+        section: 'Collections',
+    }));
+
     const notificationsItem = computed<NavItem>(() => ({
         title: 'Notifications',
         href: notificationsIndex(),
@@ -185,6 +205,10 @@ export function useAppNavigation() {
             collectionItems.push(payItem.value);
         }
         collectionItems.push(membersItem.value);
+        collectionItems.push(householdsItem.value);
+        if (hasSubscriptionFeature('campaigns')) {
+            collectionItems.push(campaignsItem.value);
+        }
 
         const treasuryItems: NavItem[] = [];
         if (canViewTransactions) {
