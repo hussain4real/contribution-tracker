@@ -4,22 +4,30 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Enums\CampaignStatus;
 use App\Enums\TransactionStatus;
 use App\Enums\TransactionType;
+use App\Features\PaystackAutopay;
 use App\Http\Requests\InitiatePaymentRequest;
+use App\Models\CampaignObligation;
 use App\Models\Contribution;
 use App\Models\Family;
+use App\Models\FamilyMembership;
 use App\Models\PaystackTransaction;
+use App\Models\User;
+use App\Services\FamilyEntitlements;
 use App\Services\PaystackContributionSettlementService;
 use App\Services\PaystackFeeCalculator;
 use App\Services\PaystackService;
 use App\Support\CurrencyFormatter;
+use App\Support\PlatformPlanCatalog;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
+use Laravel\Pennant\Feature;
 use RuntimeException;
 use Throwable;
 
@@ -28,7 +36,8 @@ class MemberPaymentController extends Controller
     public function __construct(
         private PaystackService $paystack,
         private PaystackContributionSettlementService $settlementService,
-        private PaystackFeeCalculator $feeCalculator
+        private PaystackFeeCalculator $feeCalculator,
+        private FamilyEntitlements $entitlements,
     ) {}
 
     /**
@@ -60,14 +69,56 @@ class MemberPaymentController extends Controller
         $paystackPublicKey = $this->stringConfig('services.paystack.public_key');
         $bankSetupStatus = $this->bankSetupStatus($family);
 
+        $pendingCampaignObligations = [];
+        if ($this->entitlements->allows($family, PlatformPlanCatalog::Campaigns)) {
+            $membership = $user->membershipForFamily($family);
+            if ($membership instanceof FamilyMembership) {
+                $householdId = $membership->householdMembership?->household_id;
+                $pendingCampaignObligations = CampaignObligation::query()
+                    ->where('family_id', $family->id)
+                    ->whereHas('campaign', fn ($q) => $q->where('status', CampaignStatus::Active))
+                    ->where(function ($query) use ($membership, $householdId): void {
+                        $query->where('family_membership_id', $membership->id);
+                        if ($householdId !== null) {
+                            $query->orWhere('household_id', $householdId);
+                        }
+                    })
+                    ->with(['campaign:id,name', 'allocations.batch.reversal', 'waivers'])
+                    ->orderBy('due_date')
+                    ->orderBy('installment_number')
+                    ->get()
+                    ->filter(fn (CampaignObligation $obligation): bool => $obligation->remainingAmount() > 0)
+                    ->map(fn (CampaignObligation $obligation): array => [
+                        'id' => $obligation->id,
+                        'campaign_id' => $obligation->campaign_id,
+                        'campaign_name' => $obligation->campaign->name,
+                        'installment_number' => $obligation->installment_number,
+                        'subject_type' => $obligation->subject_type,
+                        'subject_name' => $obligation->subject_name,
+                        'expected_amount' => $obligation->expected_amount,
+                        'paid_amount' => $obligation->effectivePaidAmount(),
+                        'waived_amount' => $obligation->totalWaivedAmount(),
+                        'remaining_amount' => $obligation->remainingAmount(),
+                        'due_date' => $obligation->due_date->toDateString(),
+                    ])
+                    ->values()
+                    ->all();
+            }
+        }
+
+        $canSaveCard = $this->entitlements->allows($family, PlatformPlanCatalog::Autopay)
+            && Feature::for($user)->active(PaystackAutopay::class);
+
         return Inertia::render('Pay/Index', [
             'pending_contributions' => $pendingContributions,
+            'pending_campaign_obligations' => $pendingCampaignObligations,
             'category_amount' => $user->getMonthlyAmount() ?? 0,
             'formatted_amount' => CurrencyFormatter::format($user->getMonthlyAmount() ?? 0, $family->currency),
             'has_paystack' => $bankSetupStatus === 'ready',
             'bank_setup_status' => $bankSetupStatus,
             'paystack_public_key' => $paystackPublicKey,
             'paystack_fee' => $this->feeCalculator->publicConfig(),
+            'can_save_card' => $canSaveCard,
         ]);
     }
 
@@ -89,6 +140,25 @@ class MemberPaymentController extends Controller
 
         if (! $this->paystack->isConfigured()) {
             return response()->json(['message' => 'Online payments are currently unavailable.'], 422);
+        }
+
+        $saveAuthorization = (bool) ($validated['save_authorization'] ?? false)
+            && $this->entitlements->allows($family, PlatformPlanCatalog::Autopay)
+            && Feature::for($user)->active(PaystackAutopay::class);
+
+        $customAmount = isset($validated['custom_amount']) && is_numeric($validated['custom_amount'])
+            ? (int) $validated['custom_amount']
+            : null;
+
+        if (isset($validated['campaign_obligation_id']) && is_numeric($validated['campaign_obligation_id'])) {
+            return $this->initiateCampaignCheckout(
+                $request,
+                $user,
+                $family,
+                (int) $validated['campaign_obligation_id'],
+                $customAmount,
+                $saveAuthorization,
+            );
         }
 
         $contributionIds = array_values(array_unique($this->integerList($validated['contribution_ids'] ?? [])));
@@ -115,9 +185,9 @@ class MemberPaymentController extends Controller
             return response()->json(['message' => 'Some selected contributions are no longer available. Refresh and try again.'], 422);
         }
 
-        $totalAmount = $balances->reduce(fn (int $total, int $balance): int => $total + $balance, 0);
+        $totalBalance = $balances->reduce(fn (int $total, int $balance): int => $total + $balance, 0);
 
-        if ($totalAmount <= 0) {
+        if ($totalBalance <= 0) {
             return response()->json([
                 'message' => 'Selected contributions are already paid.',
             ], 422);
@@ -129,34 +199,144 @@ class MemberPaymentController extends Controller
             return response()->json(['message' => 'Advance payments are limited to 6 months ahead.'], 422);
         }
 
-        $feeEstimate = $this->feeCalculator->estimateForContributionAmount($totalAmount);
+        $minimumPartial = min(100, $totalBalance);
+        if ($customAmount !== null && ($customAmount < $minimumPartial || $customAmount > $totalBalance)) {
+            return response()->json([
+                'message' => "Partial payment amount must be between {$minimumPartial} and {$totalBalance}.",
+            ], 422);
+        }
+
+        $chargeAmount = $customAmount ?? $totalBalance;
+        $feeEstimate = $this->feeCalculator->estimateForContributionAmount($chargeAmount);
 
         if ($request->integer('expected_contribution_amount_kobo') !== $feeEstimate['contribution_amount_kobo']
             || $request->integer('expected_gross_amount_kobo') !== $feeEstimate['gross_amount_kobo']) {
             return response()->json(['message' => 'Your payment amount has changed. Refresh and review it before trying again.'], 422);
         }
 
-        $reference = 'TXN_'.Str::upper(Str::random(16));
-
-        // Determine target month (oldest selected contribution)
         $oldest = $contributions->sortBy([['year', 'asc'], ['month', 'asc']])->firstOrFail();
 
-        // Store transaction locally
+        return $this->initializePaystackCheckout(
+            user: $user,
+            family: $family,
+            type: TransactionType::Contribution,
+            chargeAmount: $chargeAmount,
+            feeEstimate: $feeEstimate,
+            transactionMetadata: [
+                'contribution_ids' => $contributions->pluck('id')->toArray(),
+                'target_year' => $oldest->year,
+                'target_month' => $oldest->month,
+                'is_partial' => $customAmount !== null && $customAmount < $totalBalance,
+                'save_authorization' => $saveAuthorization,
+            ],
+            providerExtraMetadata: [
+                'contribution_ids' => $contributions->pluck('id')->toArray(),
+            ],
+        );
+    }
+
+    private function initiateCampaignCheckout(
+        InitiatePaymentRequest $request,
+        User $user,
+        Family $family,
+        int $obligationId,
+        ?int $customAmount,
+        bool $saveAuthorization,
+    ): JsonResponse {
+        if (! $this->entitlements->allows($family, PlatformPlanCatalog::Campaigns)) {
+            return response()->json(['message' => 'Campaigns are not enabled for your family plan.'], 403);
+        }
+
+        $membership = $user->membershipForFamily($family);
+        if (! $membership instanceof FamilyMembership) {
+            return response()->json(['message' => 'Active family membership is required.'], 403);
+        }
+
+        $obligation = CampaignObligation::query()
+            ->where('family_id', $family->id)
+            ->with('campaign')
+            ->find($obligationId);
+
+        if (! $obligation instanceof CampaignObligation || $obligation->campaign->status !== CampaignStatus::Active) {
+            return response()->json(['message' => 'This campaign obligation is not available for online payment.'], 422);
+        }
+
+        $householdId = $membership->householdMembership?->household_id;
+        $ownsObligation = $obligation->family_membership_id === $membership->id
+            || ($householdId !== null && $obligation->household_id === $householdId);
+
+        if (! $ownsObligation) {
+            return response()->json(['message' => 'You can only pay your own or your household campaign obligations.'], 403);
+        }
+
+        $remaining = $obligation->remainingAmount();
+        if ($remaining <= 0) {
+            return response()->json(['message' => 'This campaign obligation is already settled.'], 422);
+        }
+
+        $minimumPartial = min(100, $remaining);
+        if ($customAmount !== null && ($customAmount < $minimumPartial || $customAmount > $remaining)) {
+            return response()->json([
+                'message' => "Campaign payment amount must be between {$minimumPartial} and {$remaining}.",
+            ], 422);
+        }
+
+        $chargeAmount = $customAmount ?? $remaining;
+        $feeEstimate = $this->feeCalculator->estimateForContributionAmount($chargeAmount);
+
+        if ($request->integer('expected_contribution_amount_kobo') !== $feeEstimate['contribution_amount_kobo']
+            || $request->integer('expected_gross_amount_kobo') !== $feeEstimate['gross_amount_kobo']) {
+            return response()->json(['message' => 'Your payment amount has changed. Refresh and review it before trying again.'], 422);
+        }
+
+        return $this->initializePaystackCheckout(
+            user: $user,
+            family: $family,
+            type: TransactionType::Campaign,
+            chargeAmount: $chargeAmount,
+            feeEstimate: $feeEstimate,
+            transactionMetadata: [
+                'campaign_obligation_id' => $obligation->id,
+                'campaign_id' => $obligation->campaign_id,
+                'campaign_name' => $obligation->campaign->name,
+                'save_authorization' => $saveAuthorization,
+            ],
+            providerExtraMetadata: [
+                'campaign_obligation_id' => $obligation->id,
+                'campaign_id' => $obligation->campaign_id,
+            ],
+        );
+    }
+
+    /**
+     * @param  array{contribution_amount_kobo: int, gross_amount_kobo: int, estimated_fee_kobo: int, settled_amount_kobo: int, fee_policy: string}  $feeEstimate
+     * @param  array<string, mixed>  $transactionMetadata
+     * @param  array<string, mixed>  $providerExtraMetadata
+     */
+    private function initializePaystackCheckout(
+        User $user,
+        Family $family,
+        TransactionType $type,
+        int $chargeAmount,
+        array $feeEstimate,
+        array $transactionMetadata,
+        array $providerExtraMetadata,
+    ): JsonResponse {
+        $reference = 'TXN_'.Str::upper(Str::random(16));
+
         $transaction = PaystackTransaction::create([
             'reference' => $reference,
             'user_id' => $user->id,
             'family_id' => $family->id,
-            'type' => TransactionType::Contribution,
-            'amount' => $totalAmount,
+            'type' => $type,
+            'amount' => $chargeAmount,
             'gross_amount_kobo' => $feeEstimate['gross_amount_kobo'],
             'estimated_fee_kobo' => $feeEstimate['estimated_fee_kobo'],
             'settled_amount_kobo' => $feeEstimate['settled_amount_kobo'],
             'fee_policy' => $feeEstimate['fee_policy'],
             'status' => TransactionStatus::Initiated,
             'metadata' => [
-                'contribution_ids' => $contributions->pluck('id')->toArray(),
-                'target_year' => $oldest->year,
-                'target_month' => $oldest->month,
+                ...$transactionMetadata,
                 'contribution_amount_kobo' => $feeEstimate['contribution_amount_kobo'],
                 'gross_amount_kobo' => $feeEstimate['gross_amount_kobo'],
                 'estimated_fee_kobo' => $feeEstimate['estimated_fee_kobo'],
@@ -173,7 +353,7 @@ class MemberPaymentController extends Controller
                 'metadata' => [
                     'member_id' => $user->id,
                     'family_id' => $family->id,
-                    'contribution_ids' => $contributions->pluck('id')->toArray(),
+                    ...$providerExtraMetadata,
                     'contribution_amount_kobo' => $feeEstimate['contribution_amount_kobo'],
                     'gross_amount_kobo' => $feeEstimate['gross_amount_kobo'],
                     'estimated_fee_kobo' => $feeEstimate['estimated_fee_kobo'],
@@ -209,7 +389,7 @@ class MemberPaymentController extends Controller
                 'gross_amount_kobo' => $feeEstimate['gross_amount_kobo'],
                 'estimated_fee_kobo' => $feeEstimate['estimated_fee_kobo'],
             ]);
-        } catch (RuntimeException $e) {
+        } catch (RuntimeException) {
             $transaction->update([
                 'status' => TransactionStatus::Failed,
                 'failed_at' => now(),
@@ -237,7 +417,7 @@ class MemberPaymentController extends Controller
             ->where('reference', $reference)
             ->where('user_id', $this->authUser()->id)
             ->where('family_id', app(Family::class)->id)
-            ->where('type', TransactionType::Contribution)
+            ->whereIn('type', [TransactionType::Contribution, TransactionType::Campaign])
             ->first();
 
         if (! $transaction) {

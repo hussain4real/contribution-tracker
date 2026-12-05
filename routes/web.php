@@ -36,6 +36,7 @@ use App\Http\Controllers\MemberPaymentController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\PaymentBatchReversalController;
 use App\Http\Controllers\PaymentController;
+use App\Http\Controllers\PaymentProofController;
 use App\Http\Controllers\PaymentReceiptController;
 use App\Http\Controllers\PaymentReceiptDeliveryRetryController;
 use App\Http\Controllers\PaystackWebhookController;
@@ -231,6 +232,15 @@ Route::prefix('{current_family}')
             Route::post('pay/initiate', [MemberPaymentController::class, 'initiate'])->name('pay.initiate');
         });
         Route::get('pay/callback', [MemberPaymentController::class, 'callback'])->name('pay.callback');
+
+        // Payment Proofs (Family plan and above)
+        Route::prefix('payment-proofs')->name('payment-proofs.')->middleware('subscription:'.PlatformPlanCatalog::PaymentProofs)->group(function () {
+            Route::get('/', [PaymentProofController::class, 'index'])->name('index');
+            Route::post('/', [PaymentProofController::class, 'store'])->name('store');
+            Route::get('{payment_proof}/download', [PaymentProofController::class, 'download'])->name('download');
+            Route::post('{payment_proof}/approve', [PaymentProofController::class, 'approve'])->name('approve');
+            Route::post('{payment_proof}/reject', [PaymentProofController::class, 'reject'])->name('reject');
+        });
 
         // Subscription Management
         Route::get('subscription', [SubscriptionController::class, 'index'])->name('subscription.index');

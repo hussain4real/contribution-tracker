@@ -8,6 +8,7 @@ use App\Enums\PaymentMethod;
 use App\Enums\PaymentSource;
 use App\Enums\TransactionStatus;
 use App\Enums\TransactionType;
+use App\Models\CampaignObligation;
 use App\Models\Expense;
 use App\Models\Family;
 use App\Models\PaystackTransaction;
@@ -20,6 +21,7 @@ class PaystackContributionSettlementService
 {
     public function __construct(
         private readonly PaymentAllocationService $paymentAllocationService,
+        private readonly CampaignPaymentAllocationService $campaignAllocationService,
     ) {}
 
     public function recordProviderFailure(string $reference): PaystackTransaction
@@ -27,7 +29,11 @@ class PaystackContributionSettlementService
         return DB::transaction(function () use ($reference): PaystackTransaction {
             $transaction = PaystackTransaction::query()
                 ->where('reference', $reference)
-                ->where('type', TransactionType::Contribution)
+                ->whereIn('type', [
+                    TransactionType::Contribution,
+                    TransactionType::Campaign,
+                    TransactionType::Autopay,
+                ])
                 ->lockForUpdate()
                 ->firstOrFail();
 
@@ -54,7 +60,7 @@ class PaystackContributionSettlementService
                     ->lockForUpdate()
                     ->firstOrFail();
 
-                if ($transaction->type !== TransactionType::Contribution) {
+                if (! in_array($transaction->type, [TransactionType::Contribution, TransactionType::Campaign, TransactionType::Autopay], true)) {
                     throw new RuntimeException('The Paystack transaction is not a contribution payment.');
                 }
 
@@ -96,21 +102,44 @@ class PaystackContributionSettlementService
                 $family = Family::query()->findOrFail($transaction->family_id);
                 $metadata = $transaction->metadata ?? [];
                 $paidAt = $providerData['paid_at'] ?? now()->toDateString();
+                $paidAtString = is_scalar($paidAt) ? (string) $paidAt : now()->toDateString();
 
-                $batch = $this->paymentAllocationService->createBatch(
-                    member: $member,
-                    amount: $transaction->amount,
-                    paidAt: is_scalar($paidAt) ? (string) $paidAt : now()->toDateString(),
-                    recordedBy: $member,
-                    notes: "Online payment via Paystack (Ref: {$transaction->reference})",
-                    targetYear: $this->nullableInteger($metadata['target_year'] ?? null),
-                    targetMonth: $this->nullableInteger($metadata['target_month'] ?? null),
-                    family: $family,
-                    method: PaymentMethod::Paystack,
-                    source: PaymentSource::Paystack,
-                    reference: $transaction->reference,
-                    idempotencyKey: "paystack:{$transaction->reference}",
-                );
+                if ($transaction->type === TransactionType::Campaign) {
+                    $obligationId = $this->integer($metadata['campaign_obligation_id'] ?? null);
+                    $obligation = CampaignObligation::query()
+                        ->where('family_id', $family->id)
+                        ->findOrFail($obligationId);
+
+                    $batch = $this->campaignAllocationService->record(
+                        obligation: $obligation,
+                        amount: $transaction->amount,
+                        paidAt: $paidAtString,
+                        recordedBy: $member,
+                        method: PaymentMethod::Paystack,
+                        source: PaymentSource::Paystack,
+                        reference: $transaction->reference,
+                        notes: "Online campaign payment via Paystack (Ref: {$transaction->reference})",
+                        idempotencyKey: "paystack:{$transaction->reference}",
+                        payingMembership: $member->membershipForFamily($family),
+                    );
+                } else {
+                    $batch = $this->paymentAllocationService->createBatch(
+                        member: $member,
+                        amount: $transaction->amount,
+                        paidAt: $paidAtString,
+                        recordedBy: $member,
+                        notes: $transaction->type === TransactionType::Autopay
+                            ? "Autopay via Paystack (Ref: {$transaction->reference})"
+                            : "Online payment via Paystack (Ref: {$transaction->reference})",
+                        targetYear: $this->nullableInteger($metadata['target_year'] ?? null),
+                        targetMonth: $this->nullableInteger($metadata['target_month'] ?? null),
+                        family: $family,
+                        method: PaymentMethod::Paystack,
+                        source: PaymentSource::Paystack,
+                        reference: $transaction->reference,
+                        idempotencyKey: "paystack:{$transaction->reference}",
+                    );
+                }
 
                 $feeExpense = $this->recordFeeShortfall($transaction, $providerData);
 

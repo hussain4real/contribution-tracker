@@ -34,6 +34,12 @@ final class PlatformPlanCatalog
 
     public const Campaigns = 'campaigns';
 
+    public const PaymentProofs = 'payment_proofs';
+
+    public const Disputes = 'disputes';
+
+    public const Autopay = 'autopay';
+
     public const ExpenseApprovals = 'expense_approvals';
 
     public const AiAssistant = 'ai_assistant';
@@ -61,6 +67,9 @@ final class PlatformPlanCatalog
         self::AiAssistant,
         self::Reconciliation,
         self::Campaigns,
+        self::PaymentProofs,
+        self::Disputes,
+        self::Autopay,
     ];
 
     /**
@@ -78,6 +87,9 @@ final class PlatformPlanCatalog
             self::Exports => 'CSV Exports',
             self::Reconciliation => 'Bank Reconciliation',
             self::Campaigns => 'Campaigns & Special Contributions',
+            self::PaymentProofs => 'Payment Proofs',
+            self::Disputes => 'Member Disputes',
+            self::Autopay => 'Paystack Autopay',
             self::ExpenseApprovals => 'Expense Approvals & Templates',
             self::AiAssistant => 'AI Agent & Report Summaries',
             self::WhatsappReminders => 'WhatsApp Reminders',
