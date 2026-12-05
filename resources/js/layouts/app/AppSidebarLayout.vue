@@ -70,6 +70,13 @@ const showWhatsAppPrompt = computed(
         !whatsappPromptDismissed.value,
 );
 
+const hasUnseenChangelog = computed(
+    () =>
+        page.component !== 'Changelog/Index' &&
+        !!page.props.changelogUpdate?.latest &&
+        page.props.changelogUpdate?.unseen === true,
+);
+
 onMounted(() => {
     const dismissedAt = localStorage.getItem(WHATSAPP_PROMPT_DISMISS_KEY);
     if (dismissedAt) {
@@ -105,7 +112,7 @@ function dismissWhatsAppPrompt(): void {
             <!-- Impersonation Banner -->
             <div
                 v-if="isImpersonating"
-                class="flex items-center justify-between bg-amber-500 px-4 py-2 text-sm font-medium text-white dark:bg-amber-600"
+                class="flex items-center justify-between border-b border-amber-300 bg-amber-100 px-4 py-2 text-sm font-medium text-amber-950 dark:border-amber-800 dark:bg-amber-950/90 dark:text-amber-100"
             >
                 <span
                     >You are currently impersonating
@@ -122,30 +129,29 @@ function dismissWhatsAppPrompt(): void {
                 </Button>
             </div>
 
-            <!-- WhatsApp verification prompt -->
+            <!-- Single-slot optional nudge (WhatsApp -> Changelog -> Web Push) -->
             <div
                 v-if="showWhatsAppPrompt"
-                class="flex items-center justify-between gap-3 border-b border-green-200 bg-green-50 px-4 py-2 text-sm dark:border-green-800 dark:bg-green-900/20"
+                class="flex items-center justify-between gap-3 border-b border-emerald-200 bg-emerald-50 px-4 py-2 text-sm dark:border-emerald-800/60 dark:bg-emerald-950/40"
             >
                 <div class="flex min-w-0 items-center gap-2">
                     <MessageCircle
-                        class="h-4 w-4 shrink-0 text-green-600 dark:text-green-400"
+                        class="h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-300"
+                        aria-hidden="true"
                     />
-                    <span class="truncate text-green-900 dark:text-green-100">
+                    <span class="truncate text-emerald-950 dark:text-emerald-100">
                         Get contribution reminders on WhatsApp.
                     </span>
                 </div>
                 <div class="flex shrink-0 items-center gap-2">
-                    <Link :href="editProfile().url">
-                        <Button size="sm" variant="default">
-                            Verify number
-                        </Button>
-                    </Link>
+                    <Button size="sm" variant="default" as-child>
+                        <Link :href="editProfile().url">Verify number</Link>
+                    </Button>
                     <Button
                         size="icon"
                         variant="ghost"
-                        class="h-7 w-7"
-                        aria-label="Dismiss"
+                        class="size-9"
+                        aria-label="Dismiss WhatsApp prompt"
                         @click="dismissWhatsAppPrompt"
                     >
                         <X class="h-4 w-4" />
@@ -153,8 +159,8 @@ function dismissWhatsAppPrompt(): void {
                 </div>
             </div>
 
-            <ChangelogUpdatePrompt />
-            <WebPushEnablePrompt />
+            <ChangelogUpdatePrompt v-else-if="hasUnseenChangelog" />
+            <WebPushEnablePrompt v-else />
 
             <div class="hidden md:block">
                 <AppSidebarHeader :breadcrumbs="breadcrumbs" />

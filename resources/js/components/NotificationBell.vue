@@ -64,11 +64,11 @@ function formatNotificationMessage(notification: AppNotification): string {
 <template>
     <DropdownMenu>
         <DropdownMenuTrigger as-child>
-            <Button variant="ghost" size="icon" class="relative h-8 w-8">
+            <Button variant="ghost" size="icon" class="relative size-10 md:size-9">
                 <Bell class="h-4 w-4" />
                 <span
                     v-if="unreadCount > 0"
-                    class="absolute -top-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-red-500 text-[10px] font-bold text-white"
+                    class="absolute top-0.5 right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-red-600 text-[10px] font-bold text-white"
                 >
                     {{ unreadCount > 9 ? '9+' : unreadCount }}
                 </span>

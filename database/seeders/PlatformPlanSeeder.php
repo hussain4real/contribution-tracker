@@ -68,6 +68,8 @@ class PlatformPlanSeeder extends Seeder
                     PlatformPlanCatalog::AiAssistant,
                     PlatformPlanCatalog::WhatsappMessaging,
                     PlatformPlanCatalog::PrioritySupport,
+                    PlatformPlanCatalog::Reconciliation,
+                    PlatformPlanCatalog::ExpenseApprovals,
                 ],
                 'is_active' => true,
                 'sort_order' => 3,

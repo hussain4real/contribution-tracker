@@ -5,12 +5,12 @@
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 
         {{-- PWA meta tags --}}
-        <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-        <meta name="theme-color" content="#1a1a1a" media="(prefers-color-scheme: dark)">
+        <meta name="theme-color" content="#f8f8f6" media="(prefers-color-scheme: light)">
+        <meta name="theme-color" content="#111312" media="(prefers-color-scheme: dark)">
         <meta name="mobile-web-app-capable" content="yes">
         <meta name="apple-mobile-web-app-capable" content="yes">
         <meta name="apple-mobile-web-app-status-bar-style" content="default">
-        <meta name="apple-mobile-web-app-name" content="FamilyFunds">
+        <meta name="apple-mobile-web-app-name" content="FamilyFund">
 
         {{-- Inline script to detect system dark mode preference and apply it immediately --}}
         <script>
@@ -30,11 +30,11 @@
         {{-- Inline style to set the HTML background color based on our theme in app.css --}}
         <style>
             html {
-                background-color: oklch(1 0 0);
+                background-color: #f8f8f6;
             }
 
             html.dark {
-                background-color: oklch(0.145 0 0);
+                background-color: #111312;
             }
         </style>
 
@@ -43,17 +43,17 @@
         {{-- Open Graph / Social sharing meta tags --}}
         <meta property="og:type" content="website">
         <meta property="og:url" content="{{ config('app.url') }}">
-        <meta property="og:title" content="{{ config('app.name', 'FamilyFunds') }}">
+        <meta property="og:title" content="{{ config('app.name', 'FamilyFund') }}">
         <meta property="og:description" content="Track family contributions with ease. Manage monthly contributions, record payments, and monitor your family fund — all in one place.">
         <meta property="og:image" content="{{ config('app.url') }}/og-image.png">
         <meta property="og:image:width" content="1200">
         <meta property="og:image:height" content="630">
-        <meta property="og:site_name" content="{{ config('app.name', 'FamilyFunds') }}">
+        <meta property="og:site_name" content="{{ config('app.name', 'FamilyFund') }}">
         <meta property="fb:app_id" content="{{ config('services.facebook.app_id', '') }}">
 
         {{-- Twitter Card --}}
         <meta name="twitter:card" content="summary_large_image">
-        <meta name="twitter:title" content="{{ config('app.name', 'FamilyFunds') }}">
+        <meta name="twitter:title" content="{{ config('app.name', 'FamilyFund') }}">
         <meta name="twitter:description" content="Track family contributions with ease. Manage monthly contributions, record payments, and monitor your family fund.">
         <meta name="twitter:image" content="{{ config('app.url') }}/og-image.png">
 

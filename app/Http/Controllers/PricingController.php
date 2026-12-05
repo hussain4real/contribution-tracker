@@ -6,13 +6,14 @@ namespace App\Http\Controllers;
 
 use App\Models\PlatformPlan;
 use App\Support\PlatformPlanCatalog;
+use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
 use Laravel\Fortify\Features;
 
 class PricingController extends Controller
 {
-    public function __invoke(): Response
+    public function __invoke(Request $request): Response
     {
         $plans = PlatformPlan::query()
             ->where('is_active', true)
@@ -20,10 +21,14 @@ class PricingController extends Controller
             ->get()
             ->map(fn (PlatformPlan $plan): array => PlatformPlanCatalog::subscriptionCard($plan));
 
+        $currentFamilySlug = $request->user()?->currentFamily?->slug
+            ?? $request->user()?->family?->slug;
+
         return Inertia::render('Pricing', [
             'plans' => $plans,
             'available_features' => PlatformPlanCatalog::featureLabels(),
             'canRegister' => Features::enabled(Features::registration()),
+            'current_family_slug' => $currentFamilySlug,
         ]);
     }
 }

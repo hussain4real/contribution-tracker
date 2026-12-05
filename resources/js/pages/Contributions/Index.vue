@@ -2,19 +2,24 @@
 import {
     generate,
     index,
+    show as showContribution,
 } from '@/actions/App/Http/Controllers/ContributionController';
+import { create as createPayment } from '@/actions/App/Http/Controllers/PaymentController';
 import { index as reportsIndex } from '@/actions/App/Http/Controllers/ReportController';
+import StatusBadge from '@/components/contributions/StatusBadge.vue';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { useCurrencyFormatter } from '@/lib/currency';
 import { type BreadcrumbItem } from '@/types';
+import type { PaymentStatus } from '@/types/dashboard';
 import { Deferred, Form, Head, Link, router } from '@inertiajs/vue3';
 import { ClipboardList, Download, Filter, Search } from '@lucide/vue';
 import { reactive } from 'vue';
 
 interface ContributionRow {
     id: number;
+    member_id: number;
     member_name: string;
     period: string;
     due_date: string;
@@ -22,7 +27,7 @@ interface ContributionRow {
     expected_amount: number;
     paid_amount: number;
     outstanding_amount: number;
-    status: string;
+    status: PaymentStatus;
     status_label: string;
 }
 
@@ -81,19 +86,6 @@ function applyFilters(): void {
 
 function resetFilters(): void {
     router.get(index().url);
-}
-
-function statusClass(status: string): string {
-    return (
-        {
-            paid: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200',
-            partial:
-                'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200',
-            unpaid: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200',
-            overdue:
-                'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200',
-        }[status] ?? 'bg-muted text-muted-foreground'
-    );
 }
 </script>
 
@@ -169,14 +161,14 @@ function statusClass(status: string): string {
                 >
                     <div class="rounded-xl border bg-card p-4">
                         <p class="text-xs text-muted-foreground">Expected</p>
-                        <p class="text-xl font-semibold">
+                        <p class="text-xl font-semibold tabular-nums">
                             {{ formatCurrency(summary.total_expected) }}
                         </p>
                     </div>
                     <div class="rounded-xl border bg-card p-4">
                         <p class="text-xs text-muted-foreground">Collected</p>
                         <p
-                            class="text-xl font-semibold text-emerald-700 dark:text-emerald-300"
+                            class="text-xl font-semibold tabular-nums text-emerald-700 dark:text-emerald-300"
                         >
                             {{ formatCurrency(summary.total_collected) }}
                         </p>
@@ -184,7 +176,7 @@ function statusClass(status: string): string {
                     <div class="rounded-xl border bg-card p-4">
                         <p class="text-xs text-muted-foreground">Outstanding</p>
                         <p
-                            class="text-xl font-semibold text-amber-700 dark:text-amber-300"
+                            class="text-xl font-semibold tabular-nums text-amber-700 dark:text-amber-300"
                         >
                             {{ formatCurrency(summary.total_outstanding) }}
                         </p>
@@ -193,10 +185,10 @@ function statusClass(status: string): string {
                         <p class="text-xs text-muted-foreground">
                             Collection rate
                         </p>
-                        <p class="text-xl font-semibold">
+                        <p class="text-xl font-semibold tabular-nums">
                             {{ summary.collection_rate }}%
                         </p>
-                        <p class="text-xs text-muted-foreground">
+                        <p class="text-xs tabular-nums text-muted-foreground">
                             {{ summary.record_count }} records
                         </p>
                     </div>
@@ -215,18 +207,18 @@ function statusClass(status: string): string {
                         >From<input
                             v-model="form.date_from"
                             type="date"
-                            class="rounded-md border bg-background px-3 py-2 text-sm text-foreground"
+                            class="min-h-10 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     /></label>
                     <label class="grid gap-1 text-xs text-muted-foreground"
                         >To<input
                             v-model="form.date_to"
                             type="date"
-                            class="rounded-md border bg-background px-3 py-2 text-sm text-foreground"
+                            class="min-h-10 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     /></label>
                     <label class="grid gap-1 text-xs text-muted-foreground"
                         >Member<select
                             v-model="form.member_id"
-                            class="rounded-md border bg-background px-3 py-2 text-sm text-foreground"
+                            class="min-h-10 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
                             <option value="">All members</option>
                             <option
@@ -241,7 +233,7 @@ function statusClass(status: string): string {
                     <label class="grid gap-1 text-xs text-muted-foreground"
                         >Category<select
                             v-model="form.category"
-                            class="rounded-md border bg-background px-3 py-2 text-sm text-foreground"
+                            class="min-h-10 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
                             <option value="">All categories</option>
                             <option
@@ -256,7 +248,7 @@ function statusClass(status: string): string {
                     <label class="grid gap-1 text-xs text-muted-foreground"
                         >Status<select
                             v-model="form.status"
-                            class="rounded-md border bg-background px-3 py-2 text-sm text-foreground"
+                            class="min-h-10 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
                             <option value="">All statuses</option>
                             <option
@@ -273,19 +265,19 @@ function statusClass(status: string): string {
                             v-model="form.min_outstanding"
                             min="0"
                             type="number"
-                            class="rounded-md border bg-background px-3 py-2 text-sm text-foreground"
+                            class="min-h-10 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     /></label>
                     <label
                         class="grid gap-1 text-xs text-muted-foreground xl:col-span-2"
                         >Search
                         <div class="relative">
                             <Search
-                                class="absolute top-2.5 left-3 h-4 w-4 text-muted-foreground"
+                                class="absolute top-3 left-3 h-4 w-4 text-muted-foreground"
                             /><input
                                 v-model="form.search"
                                 type="search"
                                 placeholder="Member, email, or category"
-                                class="w-full rounded-md border bg-background py-2 pr-3 pl-9 text-sm text-foreground"
+                                class="min-h-10 w-full rounded-md border border-input bg-background py-2 pr-3 pl-9 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             /></div
                     ></label>
                 </div>
@@ -295,7 +287,7 @@ function statusClass(status: string): string {
                     <label class="grid gap-1 text-xs text-muted-foreground"
                         >Rows<select
                             v-model="form.per_page"
-                            class="rounded-md border bg-background px-3 py-2 text-sm text-foreground"
+                            class="min-h-10 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
                             <option value="25">25</option>
                             <option value="50">50</option>
@@ -314,7 +306,101 @@ function statusClass(status: string): string {
             </form>
 
             <div class="overflow-hidden rounded-xl border bg-card">
-                <div class="overflow-x-auto">
+                <!-- Mobile Card Layout -->
+                <div class="divide-y md:hidden">
+                    <div
+                        v-if="contributions.data.length === 0"
+                        class="px-4 py-10 text-center text-sm text-muted-foreground"
+                    >
+                        No contributions match these filters.
+                    </div>
+                    <div
+                        v-for="row in contributions.data"
+                        :key="`card-${row.id}`"
+                        class="space-y-3 p-4"
+                    >
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="min-w-0">
+                                <Link
+                                    :href="
+                                        showContribution({
+                                            contribution: row.id,
+                                        }).url
+                                    "
+                                    class="font-semibold text-foreground hover:text-primary hover:underline"
+                                >
+                                    {{ row.member_name }}
+                                </Link>
+                                <p class="text-xs text-muted-foreground">
+                                    {{ row.period }} · {{ row.category_label }} ·
+                                    Due {{ row.due_date }}
+                                </p>
+                            </div>
+                            <StatusBadge :status="row.status" />
+                        </div>
+                        <div class="grid grid-cols-3 gap-2 text-xs">
+                            <div>
+                                <span class="text-muted-foreground"
+                                    >Expected</span
+                                >
+                                <p class="font-medium tabular-nums">
+                                    {{ formatCurrency(row.expected_amount) }}
+                                </p>
+                            </div>
+                            <div>
+                                <span class="text-muted-foreground">Paid</span>
+                                <p class="font-medium tabular-nums">
+                                    {{ formatCurrency(row.paid_amount) }}
+                                </p>
+                            </div>
+                            <div>
+                                <span class="text-muted-foreground"
+                                    >Outstanding</span
+                                >
+                                <p class="font-semibold tabular-nums">
+                                    {{ formatCurrency(row.outstanding_amount) }}
+                                </p>
+                            </div>
+                        </div>
+                        <div class="flex flex-wrap gap-2">
+                            <Button
+                                size="sm"
+                                variant="outline"
+                                as-child
+                                class="min-h-10 flex-1"
+                            >
+                                <Link
+                                    :href="
+                                        showContribution({
+                                            contribution: row.id,
+                                        }).url
+                                    "
+                                >
+                                    View / Remind
+                                </Link>
+                            </Button>
+                            <Button
+                                v-if="row.outstanding_amount > 0"
+                                size="sm"
+                                as-child
+                                class="min-h-10 flex-1"
+                            >
+                                <Link
+                                    :href="
+                                        createPayment({
+                                            member: row.member_id,
+                                        }).url
+                                    "
+                                >
+                                    Record Payment
+                                </Link>
+                            </Button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Desktop Table Layout -->
+                <div class="hidden overflow-x-auto md:block">
                     <table class="w-full min-w-[920px] text-sm">
                         <thead
                             class="bg-muted/60 text-left text-xs text-muted-foreground"
@@ -330,6 +416,7 @@ function statusClass(status: string): string {
                                 </th>
                                 <th class="px-4 py-3">Due</th>
                                 <th class="px-4 py-3">Status</th>
+                                <th class="px-4 py-3 text-right">Actions</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y">
@@ -339,33 +426,78 @@ function statusClass(status: string): string {
                                 class="hover:bg-muted/30"
                             >
                                 <td class="px-4 py-3 font-medium">
-                                    {{ row.member_name }}
+                                    <Link
+                                        :href="
+                                            showContribution({
+                                                contribution: row.id,
+                                            }).url
+                                        "
+                                        class="text-foreground hover:text-primary hover:underline"
+                                    >
+                                        {{ row.member_name }}
+                                    </Link>
                                 </td>
                                 <td class="px-4 py-3">{{ row.period }}</td>
                                 <td class="px-4 py-3">
                                     {{ row.category_label }}
                                 </td>
-                                <td class="px-4 py-3 text-right">
+                                <td class="px-4 py-3 text-right tabular-nums">
                                     {{ formatCurrency(row.expected_amount) }}
                                 </td>
-                                <td class="px-4 py-3 text-right">
+                                <td class="px-4 py-3 text-right tabular-nums">
                                     {{ formatCurrency(row.paid_amount) }}
                                 </td>
-                                <td class="px-4 py-3 text-right font-medium">
+                                <td
+                                    class="px-4 py-3 text-right font-medium tabular-nums"
+                                >
                                     {{ formatCurrency(row.outstanding_amount) }}
                                 </td>
-                                <td class="px-4 py-3">{{ row.due_date }}</td>
+                                <td class="px-4 py-3 tabular-nums">
+                                    {{ row.due_date }}
+                                </td>
                                 <td class="px-4 py-3">
-                                    <span
-                                        class="rounded-full px-2 py-1 text-xs font-medium"
-                                        :class="statusClass(row.status)"
-                                        >{{ row.status_label }}</span
+                                    <StatusBadge :status="row.status" />
+                                </td>
+                                <td class="px-4 py-3 text-right">
+                                    <div
+                                        class="inline-flex items-center justify-end gap-1.5"
                                     >
+                                        <Button
+                                            size="sm"
+                                            variant="ghost"
+                                            as-child
+                                        >
+                                            <Link
+                                                :href="
+                                                    showContribution({
+                                                        contribution: row.id,
+                                                    }).url
+                                                "
+                                            >
+                                                View
+                                            </Link>
+                                        </Button>
+                                        <Button
+                                            v-if="row.outstanding_amount > 0"
+                                            size="sm"
+                                            as-child
+                                        >
+                                            <Link
+                                                :href="
+                                                    createPayment({
+                                                        member: row.member_id,
+                                                    }).url
+                                                "
+                                            >
+                                                Pay
+                                            </Link>
+                                        </Button>
+                                    </div>
                                 </td>
                             </tr>
                             <tr v-if="contributions.data.length === 0">
                                 <td
-                                    colspan="8"
+                                    colspan="9"
                                     class="px-4 py-12 text-center text-muted-foreground"
                                 >
                                     No contributions match these filters.
@@ -377,28 +509,40 @@ function statusClass(status: string): string {
                 <div
                     class="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 text-sm text-muted-foreground"
                 >
-                    <span
+                    <span class="tabular-nums"
                         >Showing {{ contributions.from ?? 0 }}–{{
                             contributions.to ?? 0
                         }}
                         of {{ contributions.total }}</span
                     >
                     <div class="flex flex-wrap gap-1">
-                        <Button
+                        <template
                             v-for="link in contributions.links"
                             :key="link.label"
-                            as-child
-                            size="sm"
-                            :variant="link.active ? 'default' : 'outline'"
-                            :disabled="!link.url"
-                            ><Link
+                        >
+                            <Button
                                 v-if="link.url"
-                                :href="link.url"
-                                preserve-scroll
-                                preserve-state
-                                ><span v-html="link.label" /></Link
-                            ><span v-else v-html="link.label"
-                        /></Button>
+                                as-child
+                                size="sm"
+                                :variant="link.active ? 'default' : 'outline'"
+                            >
+                                <Link
+                                    :href="link.url"
+                                    preserve-scroll
+                                    preserve-state
+                                >
+                                    <span v-html="link.label" />
+                                </Link>
+                            </Button>
+                            <Button
+                                v-else
+                                size="sm"
+                                variant="outline"
+                                disabled
+                            >
+                                <span v-html="link.label" />
+                            </Button>
+                        </template>
                     </div>
                 </div>
             </div>

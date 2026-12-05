@@ -30,6 +30,10 @@ final class PlatformPlanCatalog
 
     public const Exports = 'exports';
 
+    public const Reconciliation = 'reconciliation';
+
+    public const ExpenseApprovals = 'expense_approvals';
+
     public const AiAssistant = 'ai_assistant';
 
     public const WhatsappReminders = 'whatsapp_reminders';
@@ -53,6 +57,7 @@ final class PlatformPlanCatalog
         self::Reports,
         self::Exports,
         self::AiAssistant,
+        self::Reconciliation,
     ];
 
     /**
@@ -68,6 +73,8 @@ final class PlatformPlanCatalog
             self::WebPushReminders => 'Browser Push Reminders',
             self::Reports => 'Financial Reports',
             self::Exports => 'CSV Exports',
+            self::Reconciliation => 'Bank Reconciliation',
+            self::ExpenseApprovals => 'Expense Approvals & Templates',
             self::AiAssistant => 'AI Agent & Report Summaries',
             self::WhatsappReminders => 'WhatsApp Reminders',
             self::WhatsappMessaging => 'WhatsApp Inbox & Replies',
@@ -93,12 +100,12 @@ final class PlatformPlanCatalog
             ],
             self::Growth => [
                 'audience' => 'Large families and small groups',
-                'summary' => 'Unlock exports, WhatsApp reminders, and AI-assisted answers when the AI feature flag is active.',
+                'summary' => 'Unlock CSV/PDF exports, bank reconciliation, WhatsApp reminders, and AI-assisted answers when the AI feature flag is active.',
                 'is_recommended' => false,
             ],
             self::Organization => [
                 'audience' => 'Associations, NGOs, churches, alumni groups, and workplace funds',
-                'summary' => 'Add WhatsApp inbox workflows, priority support, and assisted onboarding.',
+                'summary' => 'Add expense approval workflows, WhatsApp inbox workflows, priority support, and assisted onboarding.',
                 'is_recommended' => false,
             ],
         ];

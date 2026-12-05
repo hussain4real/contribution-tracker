@@ -89,18 +89,46 @@ function deliveryStatus(status: string, channel: string): string {
     }
 }
 
+const retryTarget = ref<{ id: number; status: string } | null>(null);
+const retryingDelivery = ref(false);
+const retryDialogOpen = computed({
+    get: () => retryTarget.value !== null,
+    set: (open: boolean) => {
+        if (!open) {
+            retryTarget.value = null;
+        }
+    },
+});
+
+const retryPromptMessage = computed(() =>
+    retryTarget.value?.status === 'unconfirmed'
+        ? 'The earlier delivery may have succeeded. Retry and possibly send another receipt?'
+        : 'Retry this receipt delivery?',
+);
+
 function retryDelivery(id: number, status: string): void {
-    const message =
-        status === 'unconfirmed'
-            ? 'The earlier delivery may have succeeded. Retry and possibly send another receipt?'
-            : 'Retry this receipt delivery?';
-    if (confirm(message)) {
-        router.post(
-            PaymentReceiptDeliveryRetryController({ delivery: id }).url,
-            {},
-            { preserveScroll: true },
-        );
+    retryTarget.value = { id, status };
+}
+
+function confirmRetryDelivery(): void {
+    if (!retryTarget.value || retryingDelivery.value) {
+        return;
     }
+
+    retryingDelivery.value = true;
+    router.post(
+        PaymentReceiptDeliveryRetryController({
+            delivery: retryTarget.value.id,
+        }).url,
+        {},
+        {
+            preserveScroll: true,
+            onFinish: () => {
+                retryingDelivery.value = false;
+                retryTarget.value = null;
+            },
+        },
+    );
 }
 
 const props = defineProps<Props>();
@@ -272,7 +300,7 @@ function reverseReceipt(): void {
                                     {{ member.category_label || 'No category' }}
                                 </p>
                                 <p
-                                    class="font-medium text-neutral-900 dark:text-neutral-100"
+                                    class="font-medium tabular-nums text-foreground"
                                 >
                                     {{
                                         formatCurrency(member.monthly_amount)
@@ -286,7 +314,7 @@ function reverseReceipt(): void {
             </div>
 
             <div
-                class="rounded-xl border border-sidebar-border/70 bg-white dark:border-sidebar-border dark:bg-neutral-900"
+                class="rounded-xl border border-border bg-card"
             >
                 <div class="border-b px-6 py-4">
                     <h2 class="text-lg font-medium">Recent receipts</h2>
@@ -301,7 +329,112 @@ function reverseReceipt(): void {
                 >
                     No receipts recorded yet.
                 </div>
-                <div v-else class="overflow-x-auto">
+                <template v-else>
+                    <!-- Mobile Receipt Cards -->
+                    <div class="divide-y md:hidden">
+                        <div
+                            v-for="receipt in receipts"
+                            :key="`mobile-${receipt.id}`"
+                            class="space-y-3 p-4"
+                            :class="{ 'opacity-60': receipt.is_reversed }"
+                        >
+                            <div class="flex items-start justify-between gap-2">
+                                <div>
+                                    <p class="font-medium">
+                                        #{{ receipt.receipt_number }} ·
+                                        {{ receipt.member_name }}
+                                        <span
+                                            v-if="receipt.is_reversed"
+                                            class="ml-1.5 text-xs text-amber-700 dark:text-amber-400"
+                                            >Reversed</span
+                                        >
+                                    </p>
+                                    <p class="text-xs text-muted-foreground">
+                                        {{ receipt.paid_at }} ·
+                                        {{ receipt.method }} ·
+                                        {{ receipt.allocations_count }}
+                                        allocation(s)
+                                    </p>
+                                </div>
+                                <span class="font-semibold tabular-nums">
+                                    {{ formatCurrency(receipt.total_amount) }}
+                                </span>
+                            </div>
+                            <div
+                                v-if="receipt.deliveries.length"
+                                class="space-y-1 text-xs"
+                            >
+                                <div
+                                    v-for="delivery in receipt.deliveries"
+                                    :key="`mobile-del-${delivery.id}`"
+                                    class="flex items-center justify-between gap-2"
+                                >
+                                    <span>
+                                        {{
+                                            delivery.channel === 'mail'
+                                                ? 'Email'
+                                                : 'WhatsApp'
+                                        }}:
+                                        {{
+                                            deliveryStatus(
+                                                delivery.status,
+                                                delivery.channel,
+                                            )
+                                        }}
+                                    </span>
+                                    <Button
+                                        v-if="delivery.can_retry"
+                                        size="sm"
+                                        variant="outline"
+                                        @click="
+                                            retryDelivery(
+                                                delivery.id,
+                                                delivery.status,
+                                            )
+                                        "
+                                    >
+                                        Retry
+                                    </Button>
+                                </div>
+                            </div>
+                            <div class="flex flex-wrap gap-2">
+                                <Button
+                                    size="sm"
+                                    variant="outline"
+                                    as-child
+                                    class="min-h-10 flex-1"
+                                >
+                                    <a
+                                        :href="
+                                            PaymentReceiptController({
+                                                payment_batch: receipt.id,
+                                            }).url
+                                        "
+                                    >
+                                        <Download class="mr-2 h-4 w-4" />
+                                        Receipt
+                                    </a>
+                                </Button>
+                                <Button
+                                    v-if="receipt.can_reverse"
+                                    size="sm"
+                                    variant="outline"
+                                    class="min-h-10 flex-1 text-red-700 dark:text-red-400"
+                                    @click="
+                                        reversalTarget = receipt;
+                                        reversalReason = '';
+                                        reversalError = '';
+                                    "
+                                >
+                                    <RotateCcw class="mr-2 h-4 w-4" />
+                                    Reverse
+                                </Button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Desktop Table -->
+                    <div class="hidden overflow-x-auto md:block">
                     <table class="w-full text-left text-sm">
                         <thead class="border-b text-muted-foreground">
                             <tr>
@@ -319,11 +452,11 @@ function reverseReceipt(): void {
                                 :key="receipt.id"
                                 :class="{ 'opacity-60': receipt.is_reversed }"
                             >
-                                <td class="px-6 py-4 font-medium">
+                                <td class="px-6 py-4 font-medium tabular-nums">
                                     #{{ receipt.receipt_number }}
                                     <span
                                         v-if="receipt.is_reversed"
-                                        class="ml-2 text-xs text-amber-600"
+                                        class="ml-2 text-xs text-amber-700 dark:text-amber-400"
                                         >Reversed</span
                                     >
                                 </td>
@@ -352,7 +485,7 @@ function reverseReceipt(): void {
                                     </p>
                                     <p
                                         v-for="delivery in receipt.deliveries"
-                                        :key="delivery.channel"
+                                        :key="delivery.id"
                                     >
                                         {{
                                             delivery.channel === 'mail'
@@ -384,7 +517,7 @@ function reverseReceipt(): void {
                                         >
                                     </p>
                                 </td>
-                                <td class="px-6 py-4 text-right font-semibold">
+                                <td class="px-6 py-4 text-right font-semibold tabular-nums">
                                     {{ formatCurrency(receipt.total_amount) }}
                                 </td>
                                 <td class="px-6 py-4 text-right">
@@ -404,7 +537,7 @@ function reverseReceipt(): void {
                                         v-if="receipt.can_reverse"
                                         size="sm"
                                         variant="ghost"
-                                        class="text-red-600"
+                                        class="text-red-700 dark:text-red-400"
                                         @click="
                                             reversalTarget = receipt;
                                             reversalReason = '';
@@ -418,8 +551,41 @@ function reverseReceipt(): void {
                             </tr>
                         </tbody>
                     </table>
-                </div>
+                    </div>
+                </template>
             </div>
+
+            <Dialog v-model:open="retryDialogOpen">
+                <DialogContent class="sm:max-w-md">
+                    <DialogHeader>
+                        <DialogTitle>Retry receipt delivery</DialogTitle>
+                        <DialogDescription>
+                            {{ retryPromptMessage }}
+                        </DialogDescription>
+                    </DialogHeader>
+                    <DialogFooter class="gap-2">
+                        <Button
+                            type="button"
+                            variant="outline"
+                            :disabled="retryingDelivery"
+                            @click="retryDialogOpen = false"
+                        >
+                            Cancel
+                        </Button>
+                        <Button
+                            type="button"
+                            :disabled="retryingDelivery"
+                            @click="confirmRetryDelivery"
+                        >
+                            {{
+                                retryingDelivery
+                                    ? 'Retrying...'
+                                    : 'Retry delivery'
+                            }}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
 
             <Dialog
                 :open="reversalTarget !== null"

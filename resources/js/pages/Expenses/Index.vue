@@ -1,12 +1,11 @@
 <script setup lang="ts">
-import { index as budgets } from '@/actions/App/Http/Controllers/ExpenseBudgetController';
 import {
     create as createExpense,
     index,
 } from '@/actions/App/Http/Controllers/ExpenseController';
-import { index as requests } from '@/actions/App/Http/Controllers/ExpenseRequestController';
 import ExpenseReversalController from '@/actions/App/Http/Controllers/ExpenseReversalController';
 import ExpenseDocuments from '@/components/ExpenseDocuments.vue';
+import ExpenseSubNav from '@/components/expenses/ExpenseSubNav.vue';
 import InputError from '@/components/InputError.vue';
 import { Button } from '@/components/ui/button';
 import {
@@ -115,66 +114,34 @@ function reverseExpense(): void {
                 class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
             >
                 <div class="flex items-center gap-3">
-                    <Receipt class="h-6 w-6 text-neutral-500" />
+                    <Receipt class="h-6 w-6 text-muted-foreground" />
                     <h1
-                        class="text-xl font-semibold text-neutral-900 sm:text-2xl dark:text-neutral-100"
+                        class="text-xl font-semibold text-foreground sm:text-2xl"
                     >
                         Expenses
                     </h1>
                 </div>
-                <Link v-if="can_create" :href="createExpense().url">
-                    <Button size="sm">
+                <Button v-if="can_create" size="sm" as-child>
+                    <Link :href="createExpense().url">
                         <Plus class="mr-2 h-4 w-4" />
                         Record Expense
-                    </Button>
-                </Link>
+                    </Link>
+                </Button>
             </div>
 
-            <Link
-                v-if="can_create"
-                :href="requests().url"
-                class="inline-flex min-h-11 items-center underline"
-                >Expense requests and approvals</Link
-            >
+            <ExpenseSubNav v-if="can_create" current="index" />
 
-            <details
-                v-for="expense in expenses?.data.filter(
-                    (item) => item.can_upload,
-                )"
-                :key="'documents-' + expense.id"
-                class="rounded-md border p-3"
-            >
-                <summary class="cursor-pointer py-2">
-                    Documents for {{ expense.description }} ·
-                    {{ expense.category }} ·
-                    {{ formatDate(expense.spent_at) }}
-                </summary>
-                <ExpenseDocuments
-                    :expense-id="expense.id"
-                    :documents="expense.documents"
-                    :can-upload="expense.can_upload"
-                />
-            </details>
-
-            <Link
-                v-if="can_create"
-                :href="budgets().url"
-                class="inline-flex min-h-11 items-center underline"
-                >Monthly expense budgets</Link
-            >
             <!-- Expenses Table -->
-            <div
-                class="rounded-xl border border-sidebar-border/70 bg-white dark:border-sidebar-border dark:bg-neutral-900"
-            >
+            <div class="rounded-xl border border-border bg-card">
                 <div v-if="!expenses?.data?.length" class="p-6 text-center">
-                    <p class="text-neutral-600 dark:text-neutral-400">
+                    <p class="text-muted-foreground">
                         No expenses recorded yet.
                     </p>
                 </div>
 
                 <div
                     v-if="expenses?.data?.length"
-                    class="divide-y divide-neutral-100 md:hidden dark:divide-neutral-800"
+                    class="divide-y divide-border md:hidden"
                 >
                     <div
                         v-for="expense in expenses.data"
@@ -184,9 +151,7 @@ function reverseExpense(): void {
                     >
                         <div class="flex items-start justify-between gap-3">
                             <div class="min-w-0">
-                                <p
-                                    class="font-medium text-neutral-900 dark:text-neutral-100"
-                                >
+                                <p class="font-medium text-foreground">
                                     {{ expense.description }} ·
                                     {{ expense.category }}
                                 </p>
@@ -198,13 +163,13 @@ function reverseExpense(): void {
                                 </p>
                                 <p
                                     v-if="expense.is_reversed"
-                                    class="mt-1 text-xs font-medium text-amber-600"
+                                    class="mt-1 text-xs font-medium text-amber-700 dark:text-amber-400"
                                 >
                                     Reversed — {{ expense.reversal_reason }}
                                 </p>
                             </div>
                             <p
-                                class="shrink-0 font-semibold text-red-600 dark:text-red-400"
+                                class="shrink-0 font-semibold tabular-nums text-red-700 dark:text-red-400"
                             >
                                 -{{ formatCurrency(expense.amount) }}
                             </p>
@@ -217,7 +182,7 @@ function reverseExpense(): void {
                                 variant="ghost"
                                 size="sm"
                                 @click="openReversal(expense)"
-                                class="text-red-500 hover:text-red-700"
+                                class="text-red-700 hover:text-red-800 dark:text-red-400 dark:hover:text-red-300"
                             >
                                 <RotateCcw class="mr-2 h-4 w-4" />
                                 Reverse
@@ -232,66 +197,62 @@ function reverseExpense(): void {
                 >
                     <table class="w-full text-left text-sm">
                         <thead>
-                            <tr
-                                class="border-b border-neutral-200 dark:border-neutral-700"
-                            >
+                            <tr class="border-b border-border">
                                 <th
-                                    class="px-4 py-3 font-medium text-neutral-600 sm:px-6 dark:text-neutral-400"
+                                    class="px-4 py-3 font-medium text-muted-foreground sm:px-6"
                                 >
                                     Date
                                 </th>
                                 <th
-                                    class="px-4 py-3 font-medium text-neutral-600 sm:px-6 dark:text-neutral-400"
+                                    class="px-4 py-3 font-medium text-muted-foreground sm:px-6"
                                 >
                                     Description
                                 </th>
                                 <th
-                                    class="px-4 py-3 text-right font-medium text-neutral-600 sm:px-6 dark:text-neutral-400"
+                                    class="px-4 py-3 text-right font-medium text-muted-foreground sm:px-6"
                                 >
                                     Amount
                                 </th>
                                 <th
-                                    class="hidden px-6 py-3 font-medium text-neutral-600 md:table-cell dark:text-neutral-400"
+                                    class="hidden px-6 py-3 font-medium text-muted-foreground md:table-cell"
                                 >
                                     Recorded By
                                 </th>
                                 <th
-                                    class="px-4 py-3 font-medium text-neutral-600 sm:px-6 dark:text-neutral-400"
+                                    class="px-4 py-3 font-medium text-muted-foreground sm:px-6"
                                 ></th>
                             </tr>
                         </thead>
-                        <tbody
-                            class="divide-y divide-neutral-100 dark:divide-neutral-800"
-                        >
+                        <tbody class="divide-y divide-border">
                             <tr
                                 v-for="expense in expenses.data"
                                 :key="expense.id"
-                                class="hover:bg-neutral-50 dark:hover:bg-neutral-800/50"
+                                class="hover:bg-muted/40"
                                 :class="{ 'opacity-60': expense.is_reversed }"
                             >
-                                <td
-                                    class="px-4 py-4 text-neutral-900 sm:px-6 dark:text-neutral-100"
-                                >
+                                <td class="px-4 py-4 text-foreground sm:px-6">
                                     {{ formatDate(expense.spent_at) }}
                                 </td>
                                 <td
-                                    class="max-w-[120px] truncate px-4 py-4 text-neutral-700 sm:max-w-xs sm:px-6 dark:text-neutral-300"
+                                    class="max-w-[120px] truncate px-4 py-4 text-muted-foreground sm:max-w-xs sm:px-6"
                                 >
-                                    {{ expense.description }} ·
-                                    {{ expense.category }}
+                                    <span class="text-foreground">{{
+                                        expense.description
+                                    }}</span>
+                                    · {{ expense.category }}
                                     <span
                                         v-if="expense.is_reversed"
-                                        class="ml-2 text-xs font-medium text-amber-600"
+                                        class="ml-2 text-xs font-medium text-amber-700 dark:text-amber-400"
                                         >Reversed</span
                                     >
                                 </td>
                                 <td
-                                    class="px-4 py-4 text-right font-medium text-red-600 sm:px-6 dark:text-red-400"
+                                    class="px-4 py-4 text-right font-medium tabular-nums text-red-700 sm:px-6 dark:text-red-400"
                                 >
                                     -{{ formatCurrency(expense.amount) }}
                                 </td>
                                 <td
-                                    class="hidden px-6 py-4 text-neutral-500 md:table-cell dark:text-neutral-400"
+                                    class="hidden px-6 py-4 text-muted-foreground md:table-cell"
                                 >
                                     {{ expense.recorded_by ?? 'System' }}
                                 </td>
@@ -300,8 +261,9 @@ function reverseExpense(): void {
                                         v-if="expense.can_reverse"
                                         variant="ghost"
                                         size="sm"
+                                        aria-label="Reverse expense"
                                         @click="openReversal(expense)"
-                                        class="text-red-500 hover:text-red-700"
+                                        class="text-red-700 hover:text-red-800 dark:text-red-400 dark:hover:text-red-300"
                                     >
                                         <RotateCcw class="h-4 w-4" />
                                     </Button>
@@ -314,7 +276,7 @@ function reverseExpense(): void {
                 <!-- Pagination -->
                 <div
                     v-if="expenses && expenses.last_page > 1"
-                    class="flex items-center justify-center gap-2 border-t border-neutral-200 px-6 py-4 dark:border-neutral-700"
+                    class="flex items-center justify-center gap-2 border-t border-border px-6 py-4"
                 >
                     <template v-for="link in expenses.links" :key="link.label">
                         <Link
@@ -324,19 +286,47 @@ function reverseExpense(): void {
                             :class="
                                 link.active
                                     ? 'bg-primary text-primary-foreground'
-                                    : 'text-neutral-600 hover:bg-neutral-100 dark:text-neutral-400 dark:hover:bg-neutral-800'
+                                    : 'text-muted-foreground hover:bg-muted'
                             "
                         >
                             <span v-html="link.label" />
                         </Link>
                         <span
                             v-else
-                            class="px-3 py-1 text-sm text-neutral-400 dark:text-neutral-600"
+                            class="px-3 py-1 text-sm text-muted-foreground/60"
                             v-html="link.label"
                         />
                     </template>
                 </div>
             </div>
+
+            <!-- Supporting Receipts & Documents (moved below table) -->
+            <section
+                v-if="expenses?.data.some((item) => item.can_upload)"
+                class="space-y-2 rounded-xl border border-border bg-card p-4"
+            >
+                <h2 class="text-sm font-semibold text-foreground">
+                    Supporting documents
+                </h2>
+                <details
+                    v-for="expense in expenses?.data.filter(
+                        (item) => item.can_upload,
+                    )"
+                    :key="'documents-' + expense.id"
+                    class="rounded-lg border border-border p-3"
+                >
+                    <summary class="cursor-pointer py-1.5 text-sm font-medium">
+                        Documents for {{ expense.description }} ·
+                        {{ expense.category }} ·
+                        {{ formatDate(expense.spent_at) }}
+                    </summary>
+                    <ExpenseDocuments
+                        :expense-id="expense.id"
+                        :documents="expense.documents"
+                        :can-upload="expense.can_upload"
+                    />
+                </details>
+            </section>
 
             <Dialog
                 :open="reversalTarget !== null"

@@ -8,6 +8,14 @@ import StatusBadge from '@/components/contributions/StatusBadge.vue';
 import HeadingSmall from '@/components/HeadingSmall.vue';
 import InputError from '@/components/InputError.vue';
 import { Button } from '@/components/ui/button';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -89,7 +97,7 @@ const amount = ref<string>(props.aiDraft?.amount.toString() ?? '');
 const selectedMonth = ref<string>(
     props.aiDraft?.target_year && props.aiDraft.target_month
         ? `${props.aiDraft.target_year}-${String(props.aiDraft.target_month).padStart(2, '0')}`
-        : '',
+        : '__auto__',
 );
 const paidAt = ref<string>(
     props.aiDraft?.paid_at ?? new Date().toISOString().split('T')[0],
@@ -112,13 +120,13 @@ const setQuickAmount = (value: number) => {
 
 // Parse selected month
 const targetYear = computed(() => {
-    if (!selectedMonth.value) return null;
+    if (!selectedMonth.value || selectedMonth.value === '__auto__') return null;
     const [year] = selectedMonth.value.split('-');
     return parseInt(year);
 });
 
 const targetMonth = computed(() => {
-    if (!selectedMonth.value) return null;
+    if (!selectedMonth.value || selectedMonth.value === '__auto__') return null;
     const [, month] = selectedMonth.value.split('-');
     return parseInt(month);
 });
@@ -220,17 +228,18 @@ function paymentRejected(): void {
     storageReady.value = saveRequestKey(paymentUnconfirmed.value);
 }
 
+const confirmNewPaymentOpen = ref(false);
+
 function startNewPayment(): void {
     if (props.aiDraft) {
         window.location.assign(paymentsIndex().url);
         return;
     }
-    if (
-        !window.confirm(
-            'Have you checked Payments for the earlier receipt? Starting a new payment can create another receipt.',
-        )
-    )
-        return;
+    confirmNewPaymentOpen.value = true;
+}
+
+function confirmStartNewPayment(): void {
+    confirmNewPaymentOpen.value = false;
     requestKey.value = crypto.randomUUID();
     paymentUnconfirmed.value = false;
     reviewed.value = null;
@@ -448,12 +457,15 @@ async function reviewPayment(): Promise<void> {
                 <div v-if="pending_contributions.length > 0" class="grid gap-2">
                     <Label for="target_month">Target Month (Optional)</Label>
                     <Select v-model="selectedMonth">
-                        <SelectTrigger>
+                        <SelectTrigger id="target_month">
                             <SelectValue
                                 placeholder="Auto-allocate to oldest unpaid month"
                             />
                         </SelectTrigger>
                         <SelectContent>
+                            <SelectItem value="__auto__">
+                                Auto-allocate to oldest unpaid month
+                            </SelectItem>
                             <SelectItem
                                 v-for="contribution in pending_contributions"
                                 :key="`${contribution.year}-${contribution.month}`"
@@ -492,7 +504,7 @@ async function reviewPayment(): Promise<void> {
                             v-model="method"
                             name="method"
                             required
-                            class="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm"
+                            class="flex min-h-10 w-full rounded-md border border-input bg-background px-3 py-1.5 text-sm text-foreground shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
                             <option
                                 v-for="paymentMethod in paymentMethods"
@@ -554,7 +566,7 @@ async function reviewPayment(): Promise<void> {
                     >
                         Review payment
                     </h2>
-                    <p class="mt-2 text-sm">
+                    <p class="mt-2 text-sm tabular-nums">
                         {{ member.name }} · {{ formatAmount(Number(amount)) }} ·
                         {{
                             paymentMethods.find((item) => item.value === method)
@@ -562,7 +574,7 @@ async function reviewPayment(): Promise<void> {
                         }}
                         · {{ paidAt }}
                     </p>
-                    <ul class="mt-3 space-y-1 text-sm">
+                    <ul class="mt-3 space-y-1 text-sm tabular-nums">
                         <li
                             v-for="allocation in reviewed.allocations"
                             :key="`${allocation.year}-${allocation.month}`"
@@ -573,7 +585,7 @@ async function reviewPayment(): Promise<void> {
                     </ul>
                     <p
                         v-if="reviewed.advance > 0"
-                        class="mt-3 text-sm text-amber-700 dark:text-amber-300"
+                        class="mt-3 text-sm tabular-nums text-amber-700 dark:text-amber-300"
                     >
                         {{ formatAmount(reviewed.advance) }} exceeds recorded
                         outstanding contributions and will be applied in
@@ -587,21 +599,25 @@ async function reviewPayment(): Promise<void> {
                         for a duplicate before recording.
                     </p>
                 </section>
-                <p v-if="reviewError" role="alert" class="text-sm text-red-600">
+                <p
+                    v-if="reviewError"
+                    role="alert"
+                    class="text-sm text-red-700 dark:text-red-400"
+                >
                     {{ reviewError }}
                 </p>
                 <InputError :message="errors.review" />
                 <p
                     v-if="storageError"
                     role="alert"
-                    class="text-sm text-red-600"
+                    class="text-sm text-red-700 dark:text-red-400"
                 >
                     {{ storageError }}
                 </p>
                 <p
                     v-if="paymentUnconfirmed"
                     role="alert"
-                    class="text-sm text-red-600"
+                    class="text-sm text-red-700 dark:text-red-400"
                 >
                     We couldn't confirm whether this payment was recorded.
                     <Link :href="paymentsIndex().url" class="underline">
@@ -646,13 +662,37 @@ async function reviewPayment(): Promise<void> {
                     >
                         <p
                             v-show="recentlySuccessful"
-                            class="text-sm text-green-600"
+                            class="text-sm text-emerald-700 dark:text-emerald-400"
                         >
                             Payment recorded successfully.
                         </p>
                     </Transition>
                 </div>
             </Form>
+
+            <Dialog v-model:open="confirmNewPaymentOpen">
+                <DialogContent class="sm:max-w-md">
+                    <DialogHeader>
+                        <DialogTitle>Start a new payment?</DialogTitle>
+                        <DialogDescription>
+                            Have you checked Payments for the earlier receipt?
+                            Starting a new payment can create another receipt.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <DialogFooter class="gap-2">
+                        <Button
+                            type="button"
+                            variant="outline"
+                            @click="confirmNewPaymentOpen = false"
+                        >
+                            Cancel
+                        </Button>
+                        <Button type="button" @click="confirmStartNewPayment">
+                            Confirm new payment
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
         </div>
     </AppLayout>
 </template>

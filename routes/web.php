@@ -270,7 +270,7 @@ Route::prefix('{current_family}')
         // Money-in and money-out reconciliation (family officers only)
         Route::prefix('reconciliation')->name('reconciliation.')->middleware([
             'can:reconcile-family-funds',
-            'subscription:'.PlatformPlanCatalog::Reports,
+            'subscription:'.PlatformPlanCatalog::Reconciliation,
         ])->group(function () {
             Route::get('/', [ReconciliationController::class, 'index'])->name('index');
             Route::post('imports', [ReconciliationImportController::class, 'store'])->name('imports.store');
@@ -295,7 +295,8 @@ Route::prefix('{current_family}')
             Route::get('/', [ReportController::class, 'index'])->name('index');
             Route::get('monthly', [ReportController::class, 'monthly'])->name('monthly');
             Route::get('annual', [ReportController::class, 'annual'])->name('annual');
-            Route::get('export', ReportExportController::class)->name('export');
+            Route::get('export', ReportExportController::class)->name('export')
+                ->middleware('subscription:'.PlatformPlanCatalog::Exports);
             Route::get('artifacts/{reportArtifact}', [ReportArtifactController::class, 'show'])->name('artifacts.show');
             Route::post('schedules', [ReportScheduleController::class, 'store'])->name('schedules.store');
             Route::delete('schedules/{reportSchedule}', [ReportScheduleController::class, 'destroy'])->name('schedules.destroy');

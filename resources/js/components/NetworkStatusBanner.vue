@@ -58,10 +58,10 @@ const visible = computed(
         <div
             v-if="visible"
             :class="[
-                'flex items-center justify-center gap-2 px-4 py-1.5 text-xs font-medium text-white',
+                'flex items-center justify-center gap-2 border-b px-4 py-1.5 text-xs font-medium',
                 isOnline
-                    ? 'bg-green-600 dark:bg-green-700'
-                    : 'bg-amber-500 dark:bg-amber-600',
+                    ? 'border-emerald-800 bg-emerald-700 text-white dark:bg-emerald-800'
+                    : 'border-amber-300 bg-amber-100 text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100',
             ]"
             role="status"
             aria-live="polite"

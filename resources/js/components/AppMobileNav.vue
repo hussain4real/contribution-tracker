@@ -86,29 +86,29 @@ function handleLogout(): void {
                 prefetch
                 :cache-for="['30s', '2m']"
                 view-transition
-                class="app-tap relative mx-0.5 flex min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 text-[11px] font-medium text-muted-foreground"
+                class="app-tap relative mx-0.5 flex min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 text-[11px] font-medium"
                 :class="
                     isActive(item)
-                        ? 'bg-neutral-950 text-white shadow-sm dark:bg-neutral-50 dark:text-neutral-950'
-                        : 'hover:bg-accent/70'
+                        ? 'bg-primary/10 font-semibold text-primary'
+                        : 'text-muted-foreground hover:bg-muted/70'
                 "
                 :aria-current="isActive(item) ? 'page' : undefined"
             >
                 <span
                     v-if="isActive(item)"
-                    class="absolute top-1 h-1 w-7 rounded-full bg-red-500 dark:bg-red-500"
+                    class="absolute top-1 h-1 w-7 rounded-full bg-primary"
                 />
                 <component
                     :is="item.icon"
                     class="mt-1 size-5"
-                    :class="{ 'stroke-[2.75]': isActive(item) }"
+                    :class="{ 'stroke-[2.5]': isActive(item) }"
                 />
                 <span class="w-full truncate text-center">{{
                     item.title
                 }}</span>
                 <span
                     v-if="badgeCount(item) > 0"
-                    class="absolute top-1.5 right-3 flex min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] leading-4 font-bold text-white"
+                    class="absolute top-1.5 right-3 flex min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] leading-4 font-bold text-white"
                 >
                     {{ badgeCount(item) > 9 ? '9+' : badgeCount(item) }}
                 </span>
@@ -117,26 +117,26 @@ function handleLogout(): void {
             <Sheet v-model:open="moreOpen">
                 <SheetTrigger as-child>
                     <button
-                        class="app-tap relative mx-0.5 flex min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 text-[11px] font-medium text-muted-foreground"
+                        class="app-tap relative mx-0.5 flex min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 text-[11px] font-medium"
                         :class="
                             moreIsActive
-                                ? 'bg-neutral-950 text-white shadow-sm dark:bg-neutral-50 dark:text-neutral-950'
-                                : 'hover:bg-accent/70'
+                                ? 'bg-primary/10 font-semibold text-primary'
+                                : 'text-muted-foreground hover:bg-muted/70'
                         "
                         :aria-current="moreIsActive ? 'page' : undefined"
                     >
                         <span
                             v-if="moreIsActive"
-                            class="absolute top-1 h-1 w-7 rounded-full bg-red-500 dark:bg-red-500"
+                            class="absolute top-1 h-1 w-7 rounded-full bg-primary"
                         />
                         <Menu
                             class="mt-1 size-5"
-                            :class="{ 'stroke-[2.75]': moreIsActive }"
+                            :class="{ 'stroke-[2.5]': moreIsActive }"
                         />
                         <span class="w-full truncate text-center">More</span>
                         <span
                             v-if="hasMoreBadge"
-                            class="absolute top-1.5 right-3 size-2 rounded-full bg-red-500"
+                            class="absolute top-1.5 right-3 size-2 rounded-full bg-red-600"
                         />
                     </button>
                 </SheetTrigger>
@@ -147,7 +147,7 @@ function handleLogout(): void {
                     <SheetHeader class="mb-2 text-left">
                         <SheetTitle>More</SheetTitle>
                         <SheetDescription>
-                            FamilyFunds tools and settings
+                            FamilyFund tools and settings
                         </SheetDescription>
                     </SheetHeader>
 
@@ -170,8 +170,8 @@ function handleLogout(): void {
                                     class="app-tap flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-medium"
                                     :class="
                                         isActive(settingsItem)
-                                            ? 'bg-neutral-950 text-white dark:bg-neutral-50 dark:text-neutral-950'
-                                            : 'text-foreground hover:bg-accent/70'
+                                            ? 'bg-primary/10 font-semibold text-primary'
+                                            : 'text-foreground hover:bg-muted/70'
                                     "
                                     @click="closeMoreSheet"
                                 >
@@ -210,74 +210,83 @@ function handleLogout(): void {
                                 {{ group.label }}
                             </p>
                             <div class="grid gap-1">
-                                <a
-                                    v-for="item in group.items.filter(
-                                        (item) => item.fullPageLoad,
-                                    )"
+                                <template
+                                    v-for="item in group.items"
                                     :key="`${group.label ?? 'main'}-${item.title}`"
-                                    :href="toUrl(item.href)"
-                                    class="app-tap flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-medium"
-                                    :class="
-                                        isActive(item)
-                                            ? 'bg-neutral-950 text-white dark:bg-neutral-50 dark:text-neutral-950'
-                                            : 'text-foreground hover:bg-accent/70'
-                                    "
-                                    @click="moreOpen = false"
                                 >
-                                    <component
-                                        v-if="item.icon"
-                                        :is="item.icon"
-                                        class="size-5 text-muted-foreground"
-                                    />
-                                    <span class="min-w-0 flex-1 truncate">
-                                        {{ item.title }}
-                                    </span>
-                                    <span
-                                        v-if="badgeCount(item) > 0"
-                                        class="flex min-w-5 items-center justify-center rounded-full bg-red-500 px-1.5 text-xs leading-5 font-bold text-white"
+                                    <a
+                                        v-if="item.fullPageLoad"
+                                        :href="toUrl(item.href)"
+                                        class="app-tap flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-medium"
+                                        :class="
+                                            isActive(item)
+                                                ? 'bg-primary/10 font-semibold text-primary'
+                                                : 'text-foreground hover:bg-muted/70'
+                                        "
+                                        @click="moreOpen = false"
                                     >
-                                        {{
-                                            badgeCount(item) > 99
-                                                ? '99+'
-                                                : badgeCount(item)
-                                        }}
-                                    </span>
-                                </a>
-                                <Link
-                                    v-for="item in group.items.filter(
-                                        (item) => !item.fullPageLoad,
-                                    )"
-                                    :key="`${group.label ?? 'main'}-${item.title}`"
-                                    :href="item.href"
-                                    prefetch
-                                    view-transition
-                                    class="app-tap flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-medium"
-                                    :class="
-                                        isActive(item)
-                                            ? 'bg-neutral-950 text-white dark:bg-neutral-50 dark:text-neutral-950'
-                                            : 'text-foreground hover:bg-accent/70'
-                                    "
-                                    @click="moreOpen = false"
-                                >
-                                    <component
-                                        v-if="item.icon"
-                                        :is="item.icon"
-                                        class="size-5 text-muted-foreground"
-                                    />
-                                    <span class="min-w-0 flex-1 truncate">
-                                        {{ item.title }}
-                                    </span>
-                                    <span
-                                        v-if="badgeCount(item) > 0"
-                                        class="flex min-w-5 items-center justify-center rounded-full bg-red-500 px-1.5 text-xs leading-5 font-bold text-white"
+                                        <component
+                                            v-if="item.icon"
+                                            :is="item.icon"
+                                            class="size-5"
+                                            :class="
+                                                isActive(item)
+                                                    ? 'text-primary'
+                                                    : 'text-muted-foreground'
+                                            "
+                                        />
+                                        <span class="min-w-0 flex-1 truncate">
+                                            {{ item.title }}
+                                        </span>
+                                        <span
+                                            v-if="badgeCount(item) > 0"
+                                            class="flex min-w-5 items-center justify-center rounded-full bg-red-600 px-1.5 text-xs leading-5 font-bold text-white"
+                                        >
+                                            {{
+                                                badgeCount(item) > 99
+                                                    ? '99+'
+                                                    : badgeCount(item)
+                                            }}
+                                        </span>
+                                    </a>
+                                    <Link
+                                        v-else
+                                        :href="item.href"
+                                        prefetch
+                                        view-transition
+                                        class="app-tap flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-medium"
+                                        :class="
+                                            isActive(item)
+                                                ? 'bg-primary/10 font-semibold text-primary'
+                                                : 'text-foreground hover:bg-muted/70'
+                                        "
+                                        @click="moreOpen = false"
                                     >
-                                        {{
-                                            badgeCount(item) > 99
-                                                ? '99+'
-                                                : badgeCount(item)
-                                        }}
-                                    </span>
-                                </Link>
+                                        <component
+                                            v-if="item.icon"
+                                            :is="item.icon"
+                                            class="size-5"
+                                            :class="
+                                                isActive(item)
+                                                    ? 'text-primary'
+                                                    : 'text-muted-foreground'
+                                            "
+                                        />
+                                        <span class="min-w-0 flex-1 truncate">
+                                            {{ item.title }}
+                                        </span>
+                                        <span
+                                            v-if="badgeCount(item) > 0"
+                                            class="flex min-w-5 items-center justify-center rounded-full bg-red-600 px-1.5 text-xs leading-5 font-bold text-white"
+                                        >
+                                            {{
+                                                badgeCount(item) > 99
+                                                    ? '99+'
+                                                    : badgeCount(item)
+                                            }}
+                                        </span>
+                                    </Link>
+                                </template>
                             </div>
                         </section>
 

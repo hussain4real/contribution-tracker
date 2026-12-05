@@ -4,7 +4,16 @@ import ReconciliationImportController from '@/actions/App/Http/Controllers/Recon
 import ReconciliationLinkController from '@/actions/App/Http/Controllers/ReconciliationLinkController';
 import ReconciliationPeriodController from '@/actions/App/Http/Controllers/ReconciliationPeriodController';
 import ReconciliationTransactionStatusController from '@/actions/App/Http/Controllers/ReconciliationTransactionStatusController';
+import InputError from '@/components/InputError.vue';
 import { Button } from '@/components/ui/button';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import AppLayout from '@/layouts/AppLayout.vue';
@@ -159,6 +168,21 @@ const breadcrumbs: BreadcrumbItem[] = [
 const selectedTargets = reactive<Record<number, string>>({});
 const selectedAmounts = reactive<Record<number, number>>({});
 const linking = reactive<Record<number, boolean>>({});
+const unlinking = reactive<Record<number, boolean>>({});
+const updatingStatus = reactive<Record<number, boolean>>({});
+const closingPeriod = reactive<Record<number, boolean>>({});
+const reopeningPeriod = reactive<Record<number, boolean>>({});
+const actionError = ref('');
+const statusDialog = ref<{
+    transaction: TransactionItem;
+    status: 'ignored' | 'disputed';
+} | null>(null);
+const statusReason = ref('');
+const statusReasonError = ref('');
+const closePeriodTarget = ref<PeriodItem | null>(null);
+const reopenPeriodTarget = ref<PeriodItem | null>(null);
+const reopenReason = ref('');
+const reopenReasonError = ref('');
 const filterStatus = ref(props.filters.status ?? '');
 const filterDirection = ref(props.filters.direction ?? '');
 const filterSearch = ref(props.filters.search ?? '');
@@ -231,10 +255,26 @@ function linkTarget(
 }
 
 function unlink(linkId: number): void {
+    if (unlinking[linkId]) {
+        return;
+    }
+
+    unlinking[linkId] = true;
+    actionError.value = '';
     router.delete(
         ReconciliationLinkController.destroy({ reconciliation_link: linkId })
             .url,
-        { preserveScroll: true },
+        {
+            preserveScroll: true,
+            onError: (errors) => {
+                actionError.value =
+                    Object.values(errors).flat().find(Boolean) ??
+                    'Could not remove reconciliation link.';
+            },
+            onFinish: () => {
+                unlinking[linkId] = false;
+            },
+        },
     );
 }
 
@@ -242,45 +282,147 @@ function updateStatus(
     transaction: TransactionItem,
     status: 'unmatched' | 'ignored' | 'disputed',
 ): void {
-    const reason =
-        status === 'unmatched'
-            ? null
-            : window.prompt(`Why should this transaction be ${status}?`);
-    if (status !== 'unmatched' && !reason) return;
+    if (status === 'unmatched') {
+        if (updatingStatus[transaction.id]) {
+            return;
+        }
+        updatingStatus[transaction.id] = true;
+        actionError.value = '';
+        router.patch(
+            ReconciliationTransactionStatusController.update({
+                bank_transaction: transaction.id,
+            }).url,
+            { status, reason: null },
+            {
+                preserveScroll: true,
+                onError: (errors) => {
+                    actionError.value =
+                        Object.values(errors).flat().find(Boolean) ??
+                        'Could not update transaction status.';
+                },
+                onFinish: () => {
+                    updatingStatus[transaction.id] = false;
+                },
+            },
+        );
+        return;
+    }
+
+    statusDialog.value = { transaction, status };
+    statusReason.value = '';
+    statusReasonError.value = '';
+}
+
+function submitStatusUpdate(): void {
+    if (!statusDialog.value) {
+        return;
+    }
+
+    const { transaction, status } = statusDialog.value;
+    if (updatingStatus[transaction.id]) {
+        return;
+    }
+
+    updatingStatus[transaction.id] = true;
+    statusReasonError.value = '';
     router.patch(
         ReconciliationTransactionStatusController.update({
             bank_transaction: transaction.id,
         }).url,
-        { status, reason },
-        { preserveScroll: true },
+        { status, reason: statusReason.value.trim() },
+        {
+            preserveScroll: true,
+            onSuccess: () => {
+                statusDialog.value = null;
+            },
+            onError: (errors) => {
+                statusReasonError.value =
+                    errors.reason ??
+                    Object.values(errors).flat().find(Boolean) ??
+                    'Please enter a valid reason.';
+            },
+            onFinish: () => {
+                updatingStatus[transaction.id] = false;
+            },
+        },
     );
 }
 
 function closePeriod(period: PeriodItem): void {
+    closePeriodTarget.value = period;
+}
+
+function confirmClosePeriod(): void {
     if (
-        window.confirm(
-            'Close this period and freeze its opening, closing, and variance snapshot?',
-        )
+        !closePeriodTarget.value ||
+        closingPeriod[closePeriodTarget.value.id]
     ) {
-        router.post(
-            ReconciliationPeriodController.close({
-                reconciliation_period: period.id,
-            }).url,
-            {},
-            { preserveScroll: true },
-        );
+        return;
     }
+
+    const periodId = closePeriodTarget.value.id;
+    closingPeriod[periodId] = true;
+    actionError.value = '';
+    router.post(
+        ReconciliationPeriodController.close({
+            reconciliation_period: periodId,
+        }).url,
+        {},
+        {
+            preserveScroll: true,
+            onSuccess: () => {
+                closePeriodTarget.value = null;
+            },
+            onError: (errors) => {
+                actionError.value =
+                    Object.values(errors).flat().find(Boolean) ??
+                    'Could not close reconciliation period.';
+                closePeriodTarget.value = null;
+            },
+            onFinish: () => {
+                closingPeriod[periodId] = false;
+            },
+        },
+    );
 }
 
 function reopenPeriod(period: PeriodItem): void {
-    const reason = window.prompt('Enter the required reopening reason:');
-    if (!reason) return;
+    reopenPeriodTarget.value = period;
+    reopenReason.value = '';
+    reopenReasonError.value = '';
+}
+
+function confirmReopenPeriod(): void {
+    if (
+        !reopenPeriodTarget.value ||
+        reopeningPeriod[reopenPeriodTarget.value.id]
+    ) {
+        return;
+    }
+
+    const periodId = reopenPeriodTarget.value.id;
+    reopeningPeriod[periodId] = true;
+    reopenReasonError.value = '';
     router.post(
         ReconciliationPeriodController.reopen({
-            reconciliation_period: period.id,
+            reconciliation_period: periodId,
         }).url,
-        { reason },
-        { preserveScroll: true },
+        { reason: reopenReason.value.trim() },
+        {
+            preserveScroll: true,
+            onSuccess: () => {
+                reopenPeriodTarget.value = null;
+            },
+            onError: (errors) => {
+                reopenReasonError.value =
+                    errors.reason ??
+                    Object.values(errors).flat().find(Boolean) ??
+                    'Please enter a valid reopening reason.';
+            },
+            onFinish: () => {
+                reopeningPeriod[periodId] = false;
+            },
+        },
     );
 }
 
@@ -313,55 +455,83 @@ function paginationLabel(label: string): string {
             >
                 <div>
                     <div class="flex items-center gap-3">
-                        <Scale class="h-6 w-6 text-emerald-600" />
-                        <h1
-                            class="text-2xl font-semibold text-neutral-950 dark:text-white"
-                        >
+                        <Scale class="h-6 w-6 text-primary" />
+                        <h1 class="text-2xl font-semibold text-foreground">
                             Bank reconciliation
                         </h1>
                     </div>
-                    <p
-                        class="mt-1 text-sm text-neutral-600 dark:text-neutral-400"
-                    >
+                    <p class="mt-1 text-sm text-muted-foreground">
                         Match bank money-in and money-out to the immutable
                         family ledger.
                     </p>
                 </div>
+                <nav
+                    aria-label="Reconciliation sections"
+                    class="flex flex-wrap gap-1.5"
+                >
+                    <a
+                        href="#recon-import"
+                        class="inline-flex min-h-9 items-center rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted"
+                        >Import</a
+                    >
+                    <a
+                        href="#recon-queue"
+                        class="inline-flex min-h-9 items-center rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted"
+                        >Match Queue</a
+                    >
+                    <a
+                        href="#recon-periods"
+                        class="inline-flex min-h-9 items-center rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted"
+                        >Periods</a
+                    >
+                    <a
+                        href="#recon-settlements"
+                        class="inline-flex min-h-9 items-center rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted"
+                        >Settlements</a
+                    >
+                </nav>
             </div>
+
+            <p
+                v-if="actionError"
+                role="alert"
+                class="rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-800 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
+            >
+                {{ actionError }}
+            </p>
 
             <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
                 <button
                     v-for="status in statuses"
                     :key="status.value"
                     type="button"
-                    class="rounded-xl border border-sidebar-border/70 bg-white p-4 text-left transition hover:border-emerald-400 dark:bg-neutral-900"
+                    class="rounded-xl border border-border bg-card p-4 text-left transition hover:border-primary/50"
                     @click="
                         filterStatus = status.value;
                         applyFilters();
                     "
                 >
                     <span
-                        class="text-xs font-medium tracking-wide text-neutral-500 uppercase"
+                        class="text-xs font-medium tracking-wide text-muted-foreground uppercase"
                         >{{ status.label }}</span
                     >
                     <strong
-                        class="mt-2 block text-2xl text-neutral-950 dark:text-white"
+                        class="mt-2 block text-2xl tabular-nums text-foreground"
                         >{{ summary[status.value] ?? 0 }}</strong
                     >
                 </button>
             </div>
 
             <section
+                id="recon-import"
                 class="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(22rem,0.7fr)]"
             >
-                <div
-                    class="rounded-xl border border-sidebar-border/70 bg-white p-5 dark:bg-neutral-900"
-                >
+                <div class="rounded-xl border border-border bg-card p-5">
                     <div class="flex items-center gap-2">
-                        <Upload class="h-5 w-5 text-emerald-600" />
+                        <Upload class="h-5 w-5 text-primary" />
                         <h2 class="font-semibold">Import a bank statement</h2>
                     </div>
-                    <p class="mt-1 text-sm text-neutral-500">
+                    <p class="mt-1 text-sm text-muted-foreground">
                         CSV and TXT files up to 10 MB are stored privately.
                         Uploading the same statement again is harmless.
                     </p>
@@ -381,7 +551,7 @@ function paginationLabel(label: string): string {
                             />
                             <p
                                 v-if="errors.statement"
-                                class="text-sm text-red-600"
+                                class="text-sm text-red-700 dark:text-red-400"
                             >
                                 {{ errors.statement }}
                             </p>
@@ -471,7 +641,7 @@ function paginationLabel(label: string): string {
                             }}<select
                                 :name="`mapping[${field}]`"
                                 :required="field === 'date'"
-                                class="h-9 rounded-md border border-input bg-background px-3 text-sm"
+                                class="h-10 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             >
                                 <option value="">Not mapped</option>
                                 <option
@@ -483,7 +653,7 @@ function paginationLabel(label: string): string {
                                 </option></select
                             ><span
                                 v-if="errors[`mapping.${field}`]"
-                                class="text-xs text-red-600"
+                                class="text-xs text-red-700 dark:text-red-400"
                                 >{{ errors[`mapping.${field}`] }}</span
                             ></label
                         >
@@ -533,7 +703,8 @@ function paginationLabel(label: string): string {
             </section>
 
             <section
-                class="rounded-xl border border-sidebar-border/70 bg-white dark:bg-neutral-900"
+                id="recon-queue"
+                class="rounded-xl border border-border bg-card"
             >
                 <div
                     class="flex flex-col gap-3 border-b p-4 lg:flex-row lg:items-end"
@@ -542,7 +713,7 @@ function paginationLabel(label: string): string {
                         <Label for="search">Search</Label>
                         <div class="relative">
                             <Search
-                                class="absolute top-2.5 left-3 h-4 w-4 text-neutral-400"
+                                class="absolute top-2.5 left-3 h-4 w-4 text-muted-foreground"
                             /><Input
                                 id="search"
                                 v-model="filterSearch"
@@ -553,10 +724,11 @@ function paginationLabel(label: string): string {
                         </div>
                     </div>
                     <div class="grid gap-1">
-                        <Label>Status</Label
+                        <Label for="recon-status">Status</Label
                         ><select
+                            id="recon-status"
                             v-model="filterStatus"
-                            class="h-9 rounded-md border border-input bg-background px-3 text-sm"
+                            class="h-10 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
                             <option value="">All queues</option>
                             <option
@@ -569,10 +741,11 @@ function paginationLabel(label: string): string {
                         </select>
                     </div>
                     <div class="grid gap-1">
-                        <Label>Direction</Label
+                        <Label for="recon-direction">Direction</Label
                         ><select
+                            id="recon-direction"
                             v-model="filterDirection"
-                            class="h-9 rounded-md border border-input bg-background px-3 text-sm"
+                            class="h-10 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
                             <option value="">Money in and out</option>
                             <option value="credit">Money in</option>
@@ -598,14 +771,14 @@ function paginationLabel(label: string): string {
                                     v-else
                                     class="h-5 w-5 text-red-600"
                                 />
-                                <strong class="text-lg">{{
+                                <strong class="text-lg tabular-nums">{{
                                     formatCurrency(transaction.amount)
                                 }}</strong
                                 ><span
                                     class="rounded-full px-2 py-1 text-xs"
                                     :class="statusClasses(transaction.status)"
                                     >{{ transaction.status_label }}</span
-                                ><span class="text-sm text-neutral-500">{{
+                                ><span class="text-sm text-muted-foreground">{{
                                     transaction.date
                                 }}</span>
                             </div>
@@ -614,23 +787,39 @@ function paginationLabel(label: string): string {
                                     transaction.description || 'No description'
                                 }}
                             </p>
-                            <p class="text-sm text-neutral-500">
+                            <p class="text-sm text-muted-foreground">
                                 {{ transaction.reference || 'No reference'
                                 }}<span v-if="transaction.source_account">
                                     · {{ transaction.source_account }}</span
                                 >
                             </p>
                             <div
-                                class="mt-3 h-2 overflow-hidden rounded-full bg-neutral-100 dark:bg-neutral-800"
+                                role="progressbar"
+                                aria-label="Reconciliation progress"
+                                :aria-valuenow="
+                                    Math.round(
+                                        Math.min(
+                                            100,
+                                            (transaction.linked_amount /
+                                                transaction.amount) *
+                                                100,
+                                        ),
+                                    )
+                                "
+                                aria-valuemin="0"
+                                aria-valuemax="100"
+                                class="mt-3 h-2 overflow-hidden rounded-full bg-muted"
                             >
                                 <div
-                                    class="h-full bg-emerald-500"
+                                    class="h-full bg-emerald-600 dark:bg-emerald-400"
                                     :style="{
                                         width: `${Math.min(100, (transaction.linked_amount / transaction.amount) * 100)}%`,
                                     }"
                                 />
                             </div>
-                            <p class="mt-1 text-xs text-neutral-500">
+                            <p
+                                class="mt-1 text-xs tabular-nums text-muted-foreground"
+                            >
                                 {{ formatCurrency(transaction.linked_amount) }}
                                 linked ·
                                 {{
@@ -645,9 +834,9 @@ function paginationLabel(label: string): string {
                                 <div
                                     v-for="link in transaction.links"
                                     :key="link.id"
-                                    class="flex items-center justify-between gap-2 rounded-lg bg-neutral-50 p-2 text-sm dark:bg-neutral-800"
+                                    class="flex items-center justify-between gap-2 rounded-lg bg-muted/60 p-2 text-sm"
                                 >
-                                    <span
+                                    <span class="tabular-nums"
                                         ><Link2 class="mr-1 inline h-4 w-4" />{{
                                             link.label
                                         }}
@@ -655,7 +844,9 @@ function paginationLabel(label: string): string {
                                         {{ formatCurrency(link.amount) }}</span
                                     ><button
                                         type="button"
-                                        class="text-red-600"
+                                        :disabled="unlinking[link.id]"
+                                        aria-label="Remove link"
+                                        class="inline-flex min-h-9 min-w-9 items-center justify-center rounded-md text-red-700 hover:bg-red-50 disabled:opacity-50 dark:text-red-400 dark:hover:bg-red-950/40"
                                         title="Remove link"
                                         @click="unlink(link.id)"
                                     >
@@ -668,6 +859,7 @@ function paginationLabel(label: string): string {
                                     v-if="transaction.status !== 'ignored'"
                                     size="sm"
                                     variant="outline"
+                                    :disabled="updatingStatus[transaction.id]"
                                     @click="
                                         updateStatus(transaction, 'ignored')
                                     "
@@ -676,6 +868,7 @@ function paginationLabel(label: string): string {
                                     v-if="transaction.status !== 'disputed'"
                                     size="sm"
                                     variant="outline"
+                                    :disabled="updatingStatus[transaction.id]"
                                     @click="
                                         updateStatus(transaction, 'disputed')
                                     "
@@ -688,6 +881,7 @@ function paginationLabel(label: string): string {
                                     "
                                     size="sm"
                                     variant="ghost"
+                                    :disabled="updatingStatus[transaction.id]"
                                     @click="
                                         updateStatus(transaction, 'unmatched')
                                     "
@@ -718,16 +912,17 @@ function paginationLabel(label: string): string {
                                     v-for="suggestion in transaction.suggestions"
                                     :key="`${suggestion.type}:${suggestion.id}`"
                                     type="button"
-                                    class="flex w-full items-center justify-between gap-2 rounded-md border border-amber-200 p-2 text-left text-sm hover:bg-amber-50 dark:border-amber-900 dark:hover:bg-amber-950/30"
+                                    :disabled="linking[transaction.id]"
+                                    class="flex w-full items-center justify-between gap-2 rounded-md border border-amber-200 p-2 text-left text-sm hover:bg-amber-50 disabled:opacity-50 dark:border-amber-900 dark:hover:bg-amber-950/30"
                                     @click="linkTarget(transaction, suggestion)"
                                 >
                                     <span
                                         >{{ suggestion.label
                                         }}<small
-                                            class="block text-neutral-500"
+                                            class="block text-muted-foreground"
                                             >{{ suggestion.date }}</small
                                         ></span
-                                    ><span>{{
+                                    ><span class="tabular-nums">{{
                                         formatCurrency(suggestion.amount)
                                     }}</span>
                                 </button>
@@ -736,7 +931,7 @@ function paginationLabel(label: string): string {
                                 <select
                                     v-model="selectedTargets[transaction.id]"
                                     :data-test="`link-target-${transaction.id}`"
-                                    class="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+                                    class="h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                 >
                                     <option value="">
                                         Choose a ledger entry
@@ -783,45 +978,70 @@ function paginationLabel(label: string): string {
                     </div>
                 </div>
                 <div class="flex flex-wrap gap-2 border-t p-4">
-                    <Button
+                    <template
                         v-for="link in transactions.links"
                         :key="link.label"
-                        as-child
-                        size="sm"
-                        :variant="link.active ? 'default' : 'outline'"
-                        :disabled="!link.url"
-                        ><Link
-                            v-if="link.url"
-                            :href="link.url"
-                            preserve-state
-                            preserve-scroll
-                            >{{ paginationLabel(link.label) }}</Link
-                        ><span v-else>{{
-                            paginationLabel(link.label)
-                        }}</span></Button
                     >
+                        <Button
+                            v-if="link.url"
+                            as-child
+                            size="sm"
+                            :variant="link.active ? 'default' : 'outline'"
+                        >
+                            <Link
+                                :href="link.url"
+                                preserve-state
+                                preserve-scroll
+                            >
+                                {{ paginationLabel(link.label) }}
+                            </Link>
+                        </Button>
+                        <Button
+                            v-else
+                            size="sm"
+                            variant="outline"
+                            disabled
+                        >
+                            {{ paginationLabel(link.label) }}
+                        </Button>
+                    </template>
                 </div>
             </section>
 
             <section class="grid gap-4 xl:grid-cols-2">
                 <div
-                    class="rounded-xl border border-sidebar-border/70 bg-white p-5 dark:bg-neutral-900"
+                    id="recon-periods"
+                    class="rounded-xl border border-border bg-card p-5"
                 >
                     <div class="flex items-center gap-2">
-                        <Landmark class="h-5 w-5 text-violet-600" />
+                        <Landmark
+                            class="h-5 w-5 text-violet-600 dark:text-violet-400"
+                        />
                         <h2 class="font-semibold">Reconciliation periods</h2>
                     </div>
                     <Form
                         :action="ReconciliationPeriodController.store()"
                         class="mt-4 grid gap-3 sm:grid-cols-[1fr_1fr_auto]"
-                        #default="{ processing }"
+                        #default="{ processing, errors }"
                         ><div class="grid gap-1">
-                            <Label>Start</Label
-                            ><Input name="starts_at" type="date" required />
+                            <Label for="period-starts-at">Start</Label
+                            ><Input
+                                id="period-starts-at"
+                                name="starts_at"
+                                type="date"
+                                required
+                            />
+                            <InputError :message="errors.starts_at" />
                         </div>
                         <div class="grid gap-1">
-                            <Label>End</Label
-                            ><Input name="ends_at" type="date" required />
+                            <Label for="period-ends-at">End</Label
+                            ><Input
+                                id="period-ends-at"
+                                name="ends_at"
+                                type="date"
+                                required
+                            />
+                            <InputError :message="errors.ends_at" />
                         </div>
                         <Button
                             class="self-end"
@@ -840,11 +1060,11 @@ function paginationLabel(label: string): string {
                                 class="flex flex-wrap items-center justify-between gap-2"
                             >
                                 <div>
-                                    <strong
+                                    <strong class="tabular-nums"
                                         >{{ period.starts_at }} –
                                         {{ period.ends_at }}</strong
                                     ><span
-                                        class="ml-2 rounded-full bg-neutral-100 px-2 py-1 text-xs capitalize dark:bg-neutral-800"
+                                        class="ml-2 rounded-full bg-muted px-2 py-1 text-xs capitalize"
                                         >{{ period.status }}</span
                                     >
                                 </div>
@@ -855,6 +1075,7 @@ function paginationLabel(label: string): string {
                                         )
                                     "
                                     size="sm"
+                                    :disabled="closingPeriod[period.id]"
                                     @click="closePeriod(period)"
                                     >Close and snapshot</Button
                                 ><Button
@@ -863,6 +1084,7 @@ function paginationLabel(label: string): string {
                                     "
                                     size="sm"
                                     variant="outline"
+                                    :disabled="reopeningPeriod[period.id]"
                                     @click="reopenPeriod(period)"
                                     >Reopen</Button
                                 >
@@ -872,8 +1094,10 @@ function paginationLabel(label: string): string {
                                 class="mt-3 grid grid-cols-2 gap-2 text-sm sm:grid-cols-5"
                             >
                                 <div>
-                                    <dt class="text-neutral-500">Opening</dt>
-                                    <dd>
+                                    <dt class="text-muted-foreground">
+                                        Opening
+                                    </dt>
+                                    <dd class="tabular-nums">
                                         {{
                                             formatCurrency(
                                                 period.opening_balance ?? 0,
@@ -882,8 +1106,10 @@ function paginationLabel(label: string): string {
                                     </dd>
                                 </div>
                                 <div>
-                                    <dt class="text-neutral-500">Closing</dt>
-                                    <dd>
+                                    <dt class="text-muted-foreground">
+                                        Closing
+                                    </dt>
+                                    <dd class="tabular-nums">
                                         {{
                                             formatCurrency(
                                                 period.closing_balance,
@@ -892,16 +1118,20 @@ function paginationLabel(label: string): string {
                                     </dd>
                                 </div>
                                 <div>
-                                    <dt class="text-neutral-500">Bank net</dt>
-                                    <dd>
+                                    <dt class="text-muted-foreground">
+                                        Bank net
+                                    </dt>
+                                    <dd class="tabular-nums">
                                         {{
                                             formatCurrency(period.bank_net ?? 0)
                                         }}
                                     </dd>
                                 </div>
                                 <div>
-                                    <dt class="text-neutral-500">Ledger net</dt>
-                                    <dd>
+                                    <dt class="text-muted-foreground">
+                                        Ledger net
+                                    </dt>
+                                    <dd class="tabular-nums">
                                         {{
                                             formatCurrency(
                                                 period.ledger_net ?? 0,
@@ -910,12 +1140,15 @@ function paginationLabel(label: string): string {
                                     </dd>
                                 </div>
                                 <div>
-                                    <dt class="text-neutral-500">Variance</dt>
+                                    <dt class="text-muted-foreground">
+                                        Variance
+                                    </dt>
                                     <dd
+                                        class="tabular-nums"
                                         :class="
                                             period.variance === 0
-                                                ? 'text-emerald-600'
-                                                : 'text-red-600'
+                                                ? 'text-emerald-700 dark:text-emerald-400'
+                                                : 'text-red-700 dark:text-red-400'
                                         "
                                     >
                                         {{
@@ -933,7 +1166,7 @@ function paginationLabel(label: string): string {
                         </div>
                         <p
                             v-if="periods.length === 0"
-                            class="text-sm text-neutral-500"
+                            class="text-sm text-muted-foreground"
                         >
                             No periods created yet.
                         </p>
@@ -941,15 +1174,18 @@ function paginationLabel(label: string): string {
                 </div>
 
                 <div
-                    class="rounded-xl border border-sidebar-border/70 bg-white p-5 dark:bg-neutral-900"
+                    id="recon-settlements"
+                    class="rounded-xl border border-border bg-card p-5"
                 >
                     <div class="flex items-center gap-2">
-                        <Landmark class="h-5 w-5 text-blue-600" />
+                        <Landmark
+                            class="h-5 w-5 text-blue-600 dark:text-blue-400"
+                        />
                         <h2 class="font-semibold">
                             Paystack settlement groups
                         </h2>
                     </div>
-                    <p class="mt-1 text-sm text-neutral-500">
+                    <p class="mt-1 text-sm text-muted-foreground">
                         Aggregate provider transactions and fees against one
                         bank credit; differences stay visible.
                     </p>
@@ -960,23 +1196,34 @@ function paginationLabel(label: string): string {
                         #default="{ processing, errors }"
                         ><div class="grid gap-3 sm:grid-cols-2">
                             <div class="grid gap-1">
-                                <Label>Settlement reference</Label
-                                ><Input name="reference" required />
+                                <Label for="settlement-reference"
+                                    >Settlement reference</Label
+                                ><Input
+                                    id="settlement-reference"
+                                    name="reference"
+                                    required
+                                />
+                                <InputError :message="errors.reference" />
                             </div>
                             <div class="grid gap-1">
-                                <Label>Settlement date</Label
+                                <Label for="settlement-date"
+                                    >Settlement date</Label
                                 ><Input
+                                    id="settlement-date"
                                     name="settled_at"
                                     type="date"
                                     required
                                 />
+                                <InputError :message="errors.settled_at" />
                             </div>
                         </div>
                         <div class="grid gap-1">
-                            <Label>Bank credit (optional)</Label
+                            <Label for="settlement-bank-tx"
+                                >Bank credit (optional)</Label
                             ><select
+                                id="settlement-bank-tx"
                                 name="bank_transaction_id"
-                                class="h-9 rounded-md border border-input bg-background px-3 text-sm"
+                                class="h-10 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             >
                                 <option value="">
                                     Record difference without linking
@@ -999,6 +1246,7 @@ function paginationLabel(label: string): string {
                                     }}
                                 </option>
                             </select>
+                            <InputError :message="errors.bank_transaction_id" />
                         </div>
                         <div
                             class="max-h-48 space-y-2 overflow-y-auto rounded-lg border p-3"
@@ -1015,23 +1263,20 @@ function paginationLabel(label: string): string {
                                         :value="transaction.id"
                                         class="mr-2"
                                     />{{ transaction.reference }}</span
-                                ><span>{{
+                                ><span class="tabular-nums">{{
                                     formatCurrency(transaction.settled_amount)
                                 }}</span></label
                             >
                             <p
                                 v-if="paystack_transactions.length === 0"
-                                class="text-sm text-neutral-500"
+                                class="text-sm text-muted-foreground"
                             >
                                 No ungrouped allocated Paystack transactions.
                             </p>
                         </div>
-                        <p
-                            v-if="errors.paystack_transaction_ids"
-                            class="text-sm text-red-600"
-                        >
-                            {{ errors.paystack_transaction_ids }}
-                        </p>
+                        <InputError
+                            :message="errors.paystack_transaction_ids"
+                        />
                         <Button
                             type="submit"
                             :disabled="
@@ -1044,17 +1289,18 @@ function paginationLabel(label: string): string {
                         <div
                             v-for="settlement in settlements"
                             :key="settlement.id"
-                            class="rounded-lg bg-neutral-50 p-3 text-sm dark:bg-neutral-800/60"
+                            class="rounded-lg bg-muted/60 p-3 text-sm"
                         >
                             <div
                                 class="flex items-center justify-between gap-2"
                             >
                                 <strong>{{ settlement.reference }}</strong
                                 ><span
+                                    class="tabular-nums"
                                     :class="
                                         settlement.difference === 0
-                                            ? 'text-emerald-600'
-                                            : 'text-red-600'
+                                            ? 'text-emerald-700 dark:text-emerald-400'
+                                            : 'text-red-700 dark:text-red-400'
                                     "
                                     >Difference
                                     {{
@@ -1062,7 +1308,7 @@ function paginationLabel(label: string): string {
                                     }}</span
                                 >
                             </div>
-                            <p class="mt-1 text-neutral-500">
+                            <p class="mt-1 tabular-nums text-muted-foreground">
                                 {{ settlement.transactions_count }} transactions
                                 · Gross
                                 {{ formatCurrency(settlement.gross_amount) }} ·
@@ -1074,6 +1320,138 @@ function paginationLabel(label: string): string {
                     </div>
                 </div>
             </section>
+
+            <!-- Status Reason Dialog -->
+            <Dialog
+                :open="statusDialog !== null"
+                @update:open="(open) => !open && (statusDialog = null)"
+            >
+                <DialogContent class="sm:max-w-md">
+                    <DialogHeader>
+                        <DialogTitle class="capitalize">
+                            Mark transaction {{ statusDialog?.status }}
+                        </DialogTitle>
+                        <DialogDescription>
+                            Provide a brief reason for marking this bank
+                            transaction as {{ statusDialog?.status }}.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div class="grid gap-2">
+                        <Label for="recon-status-reason">Reason</Label>
+                        <Input
+                            id="recon-status-reason"
+                            v-model="statusReason"
+                            maxlength="500"
+                            placeholder="Minimum 5 characters"
+                        />
+                        <InputError :message="statusReasonError" />
+                    </div>
+                    <DialogFooter class="gap-2">
+                        <Button
+                            type="button"
+                            variant="outline"
+                            @click="statusDialog = null"
+                        >
+                            Cancel
+                        </Button>
+                        <Button
+                            type="button"
+                            :disabled="
+                                statusDialog
+                                    ? updatingStatus[
+                                          statusDialog.transaction.id
+                                      ]
+                                    : false
+                            "
+                            @click="submitStatusUpdate"
+                        >
+                            Confirm
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            <!-- Close Period Dialog -->
+            <Dialog
+                :open="closePeriodTarget !== null"
+                @update:open="(open) => !open && (closePeriodTarget = null)"
+            >
+                <DialogContent class="sm:max-w-md">
+                    <DialogHeader>
+                        <DialogTitle>Close reconciliation period</DialogTitle>
+                        <DialogDescription>
+                            Close this period and freeze its opening, closing,
+                            and variance snapshot?
+                        </DialogDescription>
+                    </DialogHeader>
+                    <DialogFooter class="gap-2">
+                        <Button
+                            type="button"
+                            variant="outline"
+                            @click="closePeriodTarget = null"
+                        >
+                            Cancel
+                        </Button>
+                        <Button
+                            type="button"
+                            :disabled="
+                                closePeriodTarget
+                                    ? closingPeriod[closePeriodTarget.id]
+                                    : false
+                            "
+                            @click="confirmClosePeriod"
+                        >
+                            Close and snapshot
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            <!-- Reopen Period Dialog -->
+            <Dialog
+                :open="reopenPeriodTarget !== null"
+                @update:open="(open) => !open && (reopenPeriodTarget = null)"
+            >
+                <DialogContent class="sm:max-w-md">
+                    <DialogHeader>
+                        <DialogTitle>Reopen reconciliation period</DialogTitle>
+                        <DialogDescription>
+                            Enter the required reason to reopen this closed
+                            period for edits.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div class="grid gap-2">
+                        <Label for="recon-reopen-reason">Reason</Label>
+                        <Input
+                            id="recon-reopen-reason"
+                            v-model="reopenReason"
+                            maxlength="500"
+                            placeholder="Minimum 5 characters"
+                        />
+                        <InputError :message="reopenReasonError" />
+                    </div>
+                    <DialogFooter class="gap-2">
+                        <Button
+                            type="button"
+                            variant="outline"
+                            @click="reopenPeriodTarget = null"
+                        >
+                            Cancel
+                        </Button>
+                        <Button
+                            type="button"
+                            :disabled="
+                                reopenPeriodTarget
+                                    ? reopeningPeriod[reopenPeriodTarget.id]
+                                    : false
+                            "
+                            @click="confirmReopenPeriod"
+                        >
+                            Reopen period
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
         </div>
     </AppLayout>
 </template>

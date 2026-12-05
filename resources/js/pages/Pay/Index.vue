@@ -222,10 +222,16 @@ const payWithPaystack = async () => {
             }),
         });
 
-        const data = await response.json();
+        const contentType = response.headers.get('content-type') ?? '';
+        const data = contentType.includes('application/json')
+            ? await response.json()
+            : {};
 
-        if (!response.ok) {
-            toast.error(data.message || 'Failed to initialize payment.');
+        if (!response.ok || !data.access_code) {
+            toast.error(
+                data.message ||
+                    'Failed to initialize payment. Please refresh and try again.',
+            );
             processing.value = false;
             return;
         }
@@ -258,11 +264,16 @@ const payWithPaystack = async () => {
         };
         popup.resumeTransaction(data.access_code, {
             onSuccess: verifyPayment,
-            onCancel: verifyPayment,
+            onCancel: () => {
+                processing.value = false;
+                toast.info('Payment cancelled.');
+            },
             onError: verifyPayment,
         });
     } catch {
-        paymentUnconfirmed.value = true;
+        toast.error(
+            'Could not reach payment service. Please check your connection and try again.',
+        );
         processing.value = false;
     }
 };
@@ -425,7 +436,7 @@ const payWithPaystack = async () => {
                 </div>
 
                 <!-- Pay Button -->
-                <div class="sticky bottom-4 pt-4">
+                <div class="sticky bottom-20 pt-4 md:bottom-4">
                     <Button
                         class="w-full"
                         size="lg"

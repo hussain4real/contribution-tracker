@@ -308,7 +308,9 @@ class AiFamilyWorkflows
     private function allowsFeature(string $route, array $access): bool
     {
         $feature = match (true) {
-            str_starts_with($route, 'reports.'), str_starts_with($route, 'reconciliation.') => PlatformPlanCatalog::Reports,
+            str_starts_with($route, 'reconciliation.') => PlatformPlanCatalog::Reconciliation,
+            $route === 'reports.export' => PlatformPlanCatalog::Exports,
+            str_starts_with($route, 'reports.') => PlatformPlanCatalog::Reports,
             str_starts_with($route, 'inbox.whatsapp.') => PlatformPlanCatalog::WhatsappMessaging,
             $route === 'contributions.email-reminder' => PlatformPlanCatalog::EmailReminders,
             $route === 'contributions.whatsapp-reminder' => PlatformPlanCatalog::WhatsappReminders,

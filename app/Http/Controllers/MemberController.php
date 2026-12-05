@@ -16,6 +16,7 @@ use App\Models\FamilyMembership;
 use App\Models\Payment;
 use App\Models\User;
 use App\Services\FamilyEntitlements;
+use App\Support\PlatformPlanCatalog;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\RedirectResponse;
@@ -182,6 +183,8 @@ class MemberController extends Controller
             $totalPaid = (int) $contributionModels->sum(fn (Contribution $contribution): int => $contribution->total_paid);
         }
 
+        $entitlements = app(FamilyEntitlements::class);
+
         return Inertia::render('Members/Show', [
             'member' => [
                 'id' => $member->id,
@@ -208,9 +211,12 @@ class MemberController extends Controller
             ],
             'canManageMembers' => $currentUser->canManageMembers(),
             'canViewContributions' => $canViewContributions,
-            'canSendEmailReminder' => $currentUser->canRecordPayments(),
-            'canSendWhatsAppReminder' => $currentUser->canRecordPayments(),
-            'canSendWebPushReminder' => $currentUser->canRecordPayments(),
+            'canSendEmailReminder' => $currentUser->canRecordPayments()
+                && $entitlements->allows($family, PlatformPlanCatalog::EmailReminders),
+            'canSendWhatsAppReminder' => $currentUser->canRecordPayments()
+                && $entitlements->allows($family, PlatformPlanCatalog::WhatsappReminders),
+            'canSendWebPushReminder' => $currentUser->canRecordPayments()
+                && $entitlements->allows($family, PlatformPlanCatalog::WebPushReminders),
         ]);
     }
 

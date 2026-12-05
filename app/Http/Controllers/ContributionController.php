@@ -209,9 +209,20 @@ class ContributionController extends Controller
         $contributionUser = $contribution->user;
         $membership = $contributionUser?->membershipForFamilyId($contribution->family_id);
         $canRecord = $this->user($request)->canRecordPayments();
+        $family = $contribution->family;
+        $entitlements = app(FamilyEntitlements::class);
+        $canSendEmailReminder = $canRecord
+            && $family instanceof Family
+            && $entitlements->allows($family, PlatformPlanCatalog::EmailReminders);
+        $canSendWhatsAppReminder = $canRecord
+            && $family instanceof Family
+            && $entitlements->allows($family, PlatformPlanCatalog::WhatsappReminders);
+        $canSendWebPushReminder = $canRecord
+            && $family instanceof Family
+            && $entitlements->allows($family, PlatformPlanCatalog::WebPushReminders);
+
         $reminderDeliveries = collect();
         if ($canRecord) {
-            $family = $contribution->family;
             $deliveries = ContributionReminderDelivery::query()->where('contribution_id', $contribution->id)
                 ->with('whatsappMessage')->latest('id')->limit(30)->get();
             $retryChannels = [];
@@ -254,9 +265,14 @@ class ContributionController extends Controller
                     'name' => $contributionUser?->name,
                     'email' => $contributionUser?->email,
                     'category' => $membership?->categoryLabel(),
+                    'whatsapp_verified' => $contributionUser?->whatsapp_verified_at !== null,
+                    'web_push_subscribed' => $contributionUser?->pushSubscriptions()->exists() ?? false,
                 ],
             ],
             'can_record_payment' => $canRecord,
+            'can_send_email_reminder' => $canSendEmailReminder,
+            'can_send_whatsapp_reminder' => $canSendWhatsAppReminder,
+            'can_send_web_push_reminder' => $canSendWebPushReminder,
             'reminder_deliveries' => $reminderDeliveries,
         ]);
     }

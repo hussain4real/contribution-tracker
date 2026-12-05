@@ -11,10 +11,9 @@ import {
 } from '@/components/ui/dialog';
 import { usePwaInstall } from '@/composables/usePwaInstall';
 import { Download } from '@lucide/vue';
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 
-const { isInstallable, isInstalled, dismissed, init, install, dismiss } =
-    usePwaInstall();
+const { isInstallable, isInstalled, init, install, dismiss } = usePwaInstall();
 
 const open = ref(false);
 const installing = ref(false);
@@ -27,30 +26,6 @@ const isIos = computed(() => {
 onMounted(() => {
     init();
 });
-
-const shouldShow = computed(
-    () => isInstallable.value && !isInstalled.value && !dismissed.value,
-);
-
-// Show the dialog 3 seconds after the app becomes installable
-let showTimer: ReturnType<typeof setTimeout> | undefined;
-
-watch(
-    shouldShow,
-    (canShow) => {
-        clearTimeout(showTimer);
-        if (canShow) {
-            showTimer = setTimeout(() => {
-                if (shouldShow.value) {
-                    open.value = true;
-                }
-            }, 3000);
-        }
-    },
-    { immediate: true },
-);
-
-onUnmounted(() => clearTimeout(showTimer));
 
 async function handleInstall(): Promise<void> {
     installing.value = true;
@@ -73,7 +48,7 @@ function handleDismiss(): void {
         v-model:open="open"
         @update:open="
             (val: boolean) => {
-                if (!val && !dismissed && !isInstalled) handleDismiss();
+                if (!val && !isInstalled) handleDismiss();
             }
         "
     >
@@ -86,7 +61,7 @@ function handleDismiss(): void {
                         <AppLogoIcon class="size-8 fill-current text-primary" />
                     </div>
                     <div>
-                        <DialogTitle>Install FamilyFunds</DialogTitle>
+                        <DialogTitle>Install FamilyFund</DialogTitle>
                         <DialogDescription>
                             Get a faster, app-like experience
                         </DialogDescription>

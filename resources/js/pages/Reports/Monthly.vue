@@ -182,13 +182,15 @@ function getStatusColor(status: string): string {
                     <Button
                         variant="outline"
                         size="icon"
+                        aria-label="Previous month"
                         @click="previousMonth"
                     >
                         <ChevronLeft class="h-4 w-4" />
                     </Button>
                     <select
                         v-model="selectedMonth"
-                        class="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm dark:border-neutral-600 dark:bg-neutral-800"
+                        aria-label="Month"
+                        class="min-h-10 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                         <option
                             v-for="(name, idx) in monthNames"
@@ -200,7 +202,8 @@ function getStatusColor(status: string): string {
                     </select>
                     <select
                         v-model="selectedYear"
-                        class="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm dark:border-neutral-600 dark:bg-neutral-800"
+                        aria-label="Year"
+                        class="min-h-10 rounded-md border border-input bg-background px-3 py-2 text-sm tabular-nums text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                         <option
                             v-for="y in [year - 2, year - 1, year, year + 1]"
@@ -210,7 +213,12 @@ function getStatusColor(status: string): string {
                             {{ y }}
                         </option>
                     </select>
-                    <Button variant="outline" size="icon" @click="nextMonth">
+                    <Button
+                        variant="outline"
+                        size="icon"
+                        aria-label="Next month"
+                        @click="nextMonth"
+                    >
                         <ChevronRight class="h-4 w-4" />
                     </Button>
                 </div>
@@ -236,7 +244,7 @@ function getStatusColor(status: string): string {
                                 Expected
                             </p>
                             <p
-                                class="text-xl font-semibold text-neutral-900 dark:text-neutral-100"
+                                class="text-xl font-semibold tabular-nums text-neutral-900 dark:text-neutral-100"
                             >
                                 {{ formatCurrency(summary.total_expected) }}
                             </p>
@@ -262,7 +270,7 @@ function getStatusColor(status: string): string {
                                 Collected
                             </p>
                             <p
-                                class="text-xl font-semibold text-green-600 dark:text-green-400"
+                                class="text-xl font-semibold tabular-nums text-emerald-700 dark:text-emerald-400"
                             >
                                 {{ formatCurrency(summary.total_collected) }}
                             </p>
@@ -288,7 +296,7 @@ function getStatusColor(status: string): string {
                                 Outstanding
                             </p>
                             <p
-                                class="text-xl font-semibold text-amber-600 dark:text-amber-400"
+                                class="text-xl font-semibold tabular-nums text-amber-700 dark:text-amber-400"
                             >
                                 {{ formatCurrency(summary.total_outstanding) }}
                             </p>
@@ -523,20 +531,20 @@ function getStatusColor(status: string): string {
                                     {{ member.category_label }}
                                 </td>
                                 <td
-                                    class="hidden px-6 py-4 text-right text-neutral-600 sm:table-cell dark:text-neutral-400"
+                                    class="hidden px-6 py-4 text-right tabular-nums text-neutral-600 sm:table-cell dark:text-neutral-400"
                                 >
                                     {{ formatCurrency(member.expected_amount) }}
                                 </td>
                                 <td
-                                    class="px-4 py-4 text-right text-green-600 sm:px-6 dark:text-green-400"
+                                    class="px-4 py-4 text-right tabular-nums text-emerald-700 sm:px-6 dark:text-emerald-400"
                                 >
                                     {{ formatCurrency(member.paid_amount) }}
                                 </td>
                                 <td
-                                    class="hidden px-6 py-4 text-right lg:table-cell"
+                                    class="hidden px-6 py-4 text-right tabular-nums lg:table-cell"
                                     :class="
                                         member.balance > 0
-                                            ? 'text-amber-600 dark:text-amber-400'
+                                            ? 'text-amber-700 dark:text-amber-400'
                                             : 'text-neutral-600 dark:text-neutral-400'
                                     "
                                 >
