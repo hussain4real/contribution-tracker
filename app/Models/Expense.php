@@ -71,6 +71,7 @@ class Expense extends Model
      */
     protected $fillable = [
         'family_id',
+        'branch_id',
         'amount',
         'description',
         'spent_at',
@@ -111,6 +112,12 @@ class Expense extends Model
     public function family(): BelongsTo
     {
         return $this->belongsTo(Family::class);
+    }
+
+    /** @return BelongsTo<FamilyBranch, $this> */
+    public function branch(): BelongsTo
+    {
+        return $this->belongsTo(FamilyBranch::class, 'branch_id');
     }
 
     /**

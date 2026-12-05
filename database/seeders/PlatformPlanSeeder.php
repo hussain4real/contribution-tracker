@@ -76,6 +76,8 @@ class PlatformPlanSeeder extends Seeder
                     PlatformPlanCatalog::PaymentProofs,
                     PlatformPlanCatalog::Disputes,
                     PlatformPlanCatalog::Autopay,
+                    PlatformPlanCatalog::Branches,
+                    PlatformPlanCatalog::CustomRoles,
                 ],
                 'is_active' => true,
                 'sort_order' => 3,

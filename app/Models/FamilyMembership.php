@@ -21,8 +21,10 @@ use Illuminate\Support\Carbon;
  * @property int $user_id
  * @property string|null $display_name
  * @property Role $role
+ * @property int|null $family_role_id
  * @property MemberCategory|null $category
  * @property int|null $family_category_id
+ * @property int|null $primary_branch_id
  * @property list<string>|null $reminder_channels
  * @property array<string, mixed>|null $notification_preferences
  * @property Carbon|null $archived_at
@@ -33,6 +35,9 @@ use Illuminate\Support\Carbon;
  * @property-read Family $family
  * @property-read User $user
  * @property-read FamilyCategory|null $familyCategory
+ * @property-read FamilyRole|null $familyRole
+ * @property-read FamilyBranch|null $primaryBranch
+ * @property-read Collection<int, BranchMembership> $branchMemberships
  * @property-read Collection<int, FamilyMembershipCategoryAssignment> $categoryAssignments
  * @property-read HouseholdMembership|null $householdMembership
  */
@@ -41,8 +46,10 @@ use Illuminate\Support\Carbon;
     'user_id',
     'display_name',
     'role',
+    'family_role_id',
     'category',
     'family_category_id',
+    'primary_branch_id',
     'reminder_channels',
     'notification_preferences',
     'archived_at',
@@ -77,6 +84,30 @@ class FamilyMembership extends Pivot
     public function familyCategory(): BelongsTo
     {
         return $this->belongsTo(FamilyCategory::class);
+    }
+
+    /**
+     * @return BelongsTo<FamilyRole, $this>
+     */
+    public function familyRole(): BelongsTo
+    {
+        return $this->belongsTo(FamilyRole::class, 'family_role_id');
+    }
+
+    /**
+     * @return BelongsTo<FamilyBranch, $this>
+     */
+    public function primaryBranch(): BelongsTo
+    {
+        return $this->belongsTo(FamilyBranch::class, 'primary_branch_id');
+    }
+
+    /**
+     * @return HasMany<BranchMembership, $this>
+     */
+    public function branchMemberships(): HasMany
+    {
+        return $this->hasMany(BranchMembership::class, 'family_membership_id', 'id');
     }
 
     /** @return HasMany<FamilyMembershipCategoryAssignment, $this> */

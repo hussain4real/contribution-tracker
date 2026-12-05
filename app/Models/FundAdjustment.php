@@ -42,6 +42,7 @@ class FundAdjustment extends Model
      */
     protected $fillable = [
         'family_id',
+        'branch_id',
         'amount',
         'description',
         'recorded_at',
@@ -74,6 +75,12 @@ class FundAdjustment extends Model
     public function family(): BelongsTo
     {
         return $this->belongsTo(Family::class);
+    }
+
+    /** @return BelongsTo<FamilyBranch, $this> */
+    public function branch(): BelongsTo
+    {
+        return $this->belongsTo(FamilyBranch::class, 'branch_id');
     }
 
     /**

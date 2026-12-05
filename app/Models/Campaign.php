@@ -49,6 +49,7 @@ class Campaign extends Model
     /** @var list<string> */
     protected $fillable = [
         'family_id',
+        'branch_id',
         'created_by',
         'name',
         'description',
@@ -92,6 +93,12 @@ class Campaign extends Model
     public function family(): BelongsTo
     {
         return $this->belongsTo(Family::class);
+    }
+
+    /** @return BelongsTo<FamilyBranch, $this> */
+    public function branch(): BelongsTo
+    {
+        return $this->belongsTo(FamilyBranch::class, 'branch_id');
     }
 
     /** @return BelongsTo<User, $this> */

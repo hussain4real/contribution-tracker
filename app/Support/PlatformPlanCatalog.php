@@ -50,6 +50,10 @@ final class PlatformPlanCatalog
 
     public const PrioritySupport = 'priority_support';
 
+    public const Branches = 'branches';
+
+    public const CustomRoles = 'custom_roles';
+
     public const FreeMemberLimit = 5;
 
     public const GrowthMemberLimit = 75;
@@ -95,6 +99,8 @@ final class PlatformPlanCatalog
             self::WhatsappReminders => 'WhatsApp Reminders',
             self::WhatsappMessaging => 'WhatsApp Inbox & Replies',
             self::PrioritySupport => 'Priority Support',
+            self::Branches => 'Branches & Multi-Site Scoping',
+            self::CustomRoles => 'Custom Roles & Permissions',
         ];
     }
 

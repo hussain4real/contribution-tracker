@@ -16,6 +16,7 @@ use LogicException;
 
 /**
  * @property string $member_financial_visibility
+ * @property bool $branches_enabled
  * @property array<string, mixed>|null $expense_approval_settings
  * @property int|null $created_by
  * @property int $id
@@ -58,6 +59,8 @@ use LogicException;
  * @property Collection<int, FamilyCategory> $categories
  * @property Collection<int, Household> $households
  * @property Collection<int, Campaign> $campaigns
+ * @property Collection<int, FamilyBranch> $branches
+ * @property Collection<int, FamilyRole> $familyRoles
  * @property int $members_count
  */
 class Family extends Model
@@ -79,6 +82,7 @@ class Family extends Model
         'due_day',
         'reminder_settings',
         'member_financial_visibility',
+        'branches_enabled',
         'expense_approval_settings',
         'bank_name',
         'account_name',
@@ -117,6 +121,7 @@ class Family extends Model
     {
         return [
             'due_day' => 'integer',
+            'branches_enabled' => 'boolean',
             'reminder_settings' => 'array',
             'expense_approval_settings' => 'array',
             'trial_ends_at' => 'datetime',
@@ -303,6 +308,18 @@ class Family extends Model
     public function goals(): HasMany
     {
         return $this->hasMany(FamilyGoal::class);
+    }
+
+    /** @return HasMany<FamilyBranch, $this> */
+    public function branches(): HasMany
+    {
+        return $this->hasMany(FamilyBranch::class);
+    }
+
+    /** @return HasMany<FamilyRole, $this> */
+    public function familyRoles(): HasMany
+    {
+        return $this->hasMany(FamilyRole::class);
     }
 
     /**

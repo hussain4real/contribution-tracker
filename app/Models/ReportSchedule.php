@@ -39,7 +39,7 @@ class ReportSchedule extends Model
 
     /** @var list<string> */
     protected $fillable = [
-        'family_id', 'created_by', 'name', 'report_type', 'format', 'filters',
+        'family_id', 'branch_id', 'created_by', 'name', 'report_type', 'format', 'filters',
         'channels', 'recipients', 'frequency', 'timezone', 'next_run_at',
         'last_run_at', 'is_active',
     ];
@@ -64,6 +64,12 @@ class ReportSchedule extends Model
     public function family(): BelongsTo
     {
         return $this->belongsTo(Family::class);
+    }
+
+    /** @return BelongsTo<FamilyBranch, $this> */
+    public function branch(): BelongsTo
+    {
+        return $this->belongsTo(FamilyBranch::class, 'branch_id');
     }
 
     /** @return BelongsTo<User, $this> */

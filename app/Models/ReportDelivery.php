@@ -36,7 +36,7 @@ class ReportDelivery extends Model
 
     /** @var list<string> */
     protected $fillable = [
-        'uuid', 'report_schedule_id', 'report_artifact_id', 'period_start', 'period_end',
+        'uuid', 'report_schedule_id', 'report_artifact_id', 'branch_id', 'period_start', 'period_end',
         'channel', 'recipient', 'status', 'idempotency_key', 'attempted_at',
         'sent_at', 'failed_at', 'error',
     ];
@@ -57,6 +57,12 @@ class ReportDelivery extends Model
     public function getRouteKeyName(): string
     {
         return 'uuid';
+    }
+
+    /** @return BelongsTo<FamilyBranch, $this> */
+    public function branch(): BelongsTo
+    {
+        return $this->belongsTo(FamilyBranch::class, 'branch_id');
     }
 
     /** @return BelongsTo<ReportSchedule, $this> */

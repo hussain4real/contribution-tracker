@@ -68,6 +68,7 @@ class Contribution extends Model
      */
     protected $fillable = [
         'family_id',
+        'branch_id',
         'family_category_id',
         'category_name',
         'category_slug',
@@ -111,6 +112,16 @@ class Contribution extends Model
     public function family(): BelongsTo
     {
         return $this->belongsTo(Family::class);
+    }
+
+    /**
+     * The branch this contribution belongs to.
+     *
+     * @return BelongsTo<FamilyBranch, $this>
+     */
+    public function branch(): BelongsTo
+    {
+        return $this->belongsTo(FamilyBranch::class, 'branch_id');
     }
 
     /**

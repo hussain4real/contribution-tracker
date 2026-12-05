@@ -52,6 +52,7 @@ class PaymentBatch extends Model
     /** @var list<string> */
     protected $fillable = [
         'family_id',
+        'branch_id',
         'family_membership_id',
         'member_name',
         'total_amount',
@@ -81,6 +82,12 @@ class PaymentBatch extends Model
     public function family(): BelongsTo
     {
         return $this->belongsTo(Family::class);
+    }
+
+    /** @return BelongsTo<FamilyBranch, $this> */
+    public function branch(): BelongsTo
+    {
+        return $this->belongsTo(FamilyBranch::class, 'branch_id');
     }
 
     /** @return BelongsTo<FamilyMembership, $this> */
