@@ -31,13 +31,17 @@ class ReconciliationWorkspaceService
      */
     public function data(Family $family, User $actor, array $filters, ?ReconciliationImport $previewImport = null): array
     {
+        $status = $filters['status'] ?? null;
+        $direction = $filters['direction'] ?? null;
+        $searchFilter = $filters['search'] ?? null;
+
         $transactions = BankTransaction::query()
             ->where('family_id', $family->id)
             ->with(['links.reconcilable'])
-            ->when(filled($filters['status'] ?? null), fn (Builder $query) => $query->where('status', $filters['status']))
-            ->when(filled($filters['direction'] ?? null), fn (Builder $query) => $query->where('direction', $filters['direction']))
-            ->when(filled($filters['search'] ?? null), function (Builder $query) use ($filters): void {
-                $search = '%'.strtolower((string) $filters['search']).'%';
+            ->when(filled($status), fn (Builder $query) => $query->where('status', $status))
+            ->when(filled($direction), fn (Builder $query) => $query->where('direction', $direction))
+            ->when(filled($searchFilter), function (Builder $query) use ($searchFilter): void {
+                $search = '%'.strtolower((string) $searchFilter).'%';
                 $query->where(function (Builder $query) use ($search): void {
                     $query->whereRaw('LOWER(COALESCE(reference, \'\')) LIKE ?', [$search])
                         ->orWhereRaw('LOWER(COALESCE(description, \'\')) LIKE ?', [$search]);

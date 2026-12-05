@@ -85,6 +85,19 @@ trait HasFamilies
 
     public function membershipForFamilyId(int $familyId): ?FamilyMembership
     {
+        if ($this->relationLoaded('familyMemberships')) {
+            $membership = $this->familyMemberships->first(
+                fn (FamilyMembership $membership): bool => $membership->family_id === $familyId
+                    && ! $membership->isArchived(),
+            );
+
+            if ($membership instanceof FamilyMembership) {
+                $membership->loadMissing('familyCategory');
+            }
+
+            return $membership;
+        }
+
         return $this->familyMemberships()
             ->with('familyCategory')
             ->where('family_id', $familyId)
@@ -187,11 +200,13 @@ trait HasFamilies
             }
         }
 
+        $this->unsetRelation('familyMemberships');
+
         return $membership;
     }
 
     /**
-     * @return Collection<int, array{id: int, name: string, slug: string, role: 'admin'|'financial_secretary'|'member', role_label: string, category_label: string|null, is_current: bool}>
+     * @return Collection<int, array{id: int, name: string, slug: string, role: string, role_label: string, category_label: string|null, is_current: bool}>
      */
     public function toUserFamilies(bool $includeCurrent = true): Collection
     {
@@ -207,11 +222,7 @@ trait HasFamilies
         return $memberships
             ->loadMissing(['family:id,name,slug', 'familyCategory:id,name'])
             ->sortBy(fn (FamilyMembership $membership): string => strtolower($membership->family->name))
-            ->filter(function (FamilyMembership $membership) use ($currentFamilyId, $includeCurrent): bool {
-                $family = $membership->family;
-
-                return $includeCurrent || $family->id !== $currentFamilyId;
-            })
+            ->filter(fn (FamilyMembership $membership): bool => $includeCurrent || $membership->family->id !== $currentFamilyId)
             ->map(function (FamilyMembership $membership) use ($currentFamilyId): array {
                 $family = $membership->family;
                 $categoryLabel = $membership->category?->label();

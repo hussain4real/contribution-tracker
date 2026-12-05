@@ -42,14 +42,14 @@ class ProductionSeeder extends Seeder
         $familyName = is_string($configuredFamilyName) && $configuredFamilyName !== '' ? $configuredFamilyName : 'My Family';
 
         if (! $email || ! $password) {
-            $this->command->error('ADMIN_EMAIL and ADMIN_PASSWORD environment variables are required.');
-            $this->command->info('Set them via: ADMIN_EMAIL=you@example.com ADMIN_PASSWORD=secret php artisan db:seed --class=ProductionSeeder');
+            $this->command?->error('ADMIN_EMAIL and ADMIN_PASSWORD environment variables are required.');
+            $this->command?->info('Set them via: ADMIN_EMAIL=you@example.com ADMIN_PASSWORD=secret php artisan db:seed --class=ProductionSeeder');
 
             return;
         }
 
         if (User::query()->where('email', $email)->exists()) {
-            $this->command->warn("User with email {$email} already exists. Skipping.");
+            $this->command?->warn("User with email {$email} already exists. Skipping.");
 
             return;
         }
@@ -85,7 +85,7 @@ class ProductionSeeder extends Seeder
         // Set family owner
         $family->update(['created_by' => $admin->id]);
 
-        $this->command->info("Admin account created for {$email}.");
-        $this->command->info("Family '{$familyName}' created with default categories.");
+        $this->command?->info("Admin account created for {$email}.");
+        $this->command?->info("Family '{$familyName}' created with default categories.");
     }
 }

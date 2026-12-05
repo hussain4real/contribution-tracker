@@ -275,7 +275,7 @@ class MemberController extends Controller
 
         // Check if removing last Financial Secretary (FR-019)
         $warning = null;
-        if ($roleChanged && $oldRole === Role::FinancialSecretary && $newRole !== Role::FinancialSecretary) {
+        if ($roleChanged && $oldRole === Role::FinancialSecretary) {
             $activeFinancialSecretaryCount = FamilyMembership::query()
                 ->where('family_id', $family->id)
                 ->where('role', Role::FinancialSecretary)

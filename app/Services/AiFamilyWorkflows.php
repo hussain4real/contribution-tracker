@@ -139,7 +139,11 @@ class AiFamilyWorkflows
         foreach ($definitions as $operation => [$route, $fields, $third, $fourth]) {
             $role = $mode === 'read' ? $fourth : $third;
             if (is_string($role) && $this->allowsRole($membership->role, $role) && $this->allowsFeature($route, $access)) {
-                $result[$operation] = $fields;
+                $normalizedFields = [];
+                foreach ($fields as $field) {
+                    $normalizedFields[] = $field;
+                }
+                $result[$operation] = $normalizedFields;
             }
         }
 

@@ -247,6 +247,7 @@ abstract class TestCase extends BaseTestCase
     }
 
     /**
+     * @param  view-string  $view
      * @param  array<string, mixed>  $data
      */
     public function renderTestViewWithoutVite(string $view, array $data = []): string
