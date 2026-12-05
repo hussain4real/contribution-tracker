@@ -15,10 +15,13 @@ import ExpenseSubNav from '@/components/expenses/ExpenseSubNav.vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useFinancialRequestKey } from '@/composables/useFinancialRequestKey';
+import { useNetworkStatus } from '@/composables/useNetworkStatus';
+import { useOfflineQueue } from '@/composables/useOfflineQueue';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { useCurrencyFormatter } from '@/lib/currency';
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import { ref } from 'vue';
+import { toast } from 'vue-sonner';
 interface ExpenseRequest {
     category: string;
     budget_advisory: BudgetAdvisory | null;
@@ -50,7 +53,12 @@ const props = defineProps<{
     idempotencyKey: string;
     idempotencyScope: string;
 }>();
-const { formatCurrency } = useCurrencyFormatter();
+const { currency, formatCurrency } = useCurrencyFormatter();
+const { isOnline } = useNetworkStatus();
+const { enqueue: enqueueOffline, drawerOpen: offlineDrawerOpen } =
+    useOfflineQueue();
+const offlineError = ref('');
+const queuingOffline = ref(false);
 const key = useFinancialRequestKey(
     props.idempotencyKey,
     props.idempotencyScope,
@@ -66,7 +74,62 @@ const form = useForm({
 const reasons = ref<Record<number, string>>({});
 const error = ref('');
 const processing = ref(false);
-function submit() {
+async function submit() {
+    offlineError.value = '';
+
+    if (!isOnline.value) {
+        const parsedAmount = Number.parseInt(String(form.amount), 10);
+        const trimmedDescription = form.description.trim();
+
+        if (
+            Number.isNaN(parsedAmount) ||
+            parsedAmount < 1 ||
+            trimmedDescription === '' ||
+            !form.spent_at
+        ) {
+            offlineError.value =
+                'Enter a valid whole-number amount, description, and date before queueing offline.';
+
+            return;
+        }
+
+        const categoryName =
+            props.categories.find(
+                (category) =>
+                    String(category.id) === String(form.expense_category_id),
+            )?.name ?? 'Uncategorized';
+
+        queuingOffline.value = true;
+
+        try {
+            await enqueueOffline(
+                'expense_request',
+                {
+                    expense_category_id: form.expense_category_id
+                        ? Number.parseInt(String(form.expense_category_id), 10)
+                        : null,
+                    amount: parsedAmount,
+                    description: trimmedDescription,
+                    spent_at: form.spent_at,
+                },
+                {
+                    title: trimmedDescription,
+                    subtitle: categoryName,
+                    amount: parsedAmount,
+                    date: form.spent_at,
+                    currency: currency.value,
+                },
+            );
+            toast.success('Expense request queued for offline sync.');
+            form.reset();
+            offlineDrawerOpen.value = true;
+        } finally {
+            queuingOffline.value = false;
+        }
+
+        return;
+    }
+
     if (!key.begin()) return;
     form.idempotency_key = key.requestKey.value;
     form.post(store().url, {
@@ -207,13 +270,41 @@ function requestStatusClass(status: string): string {
                     A submission may already have succeeded. Check the requests
                     below before retrying.
                 </p>
+                <div
+                    v-if="!isOnline"
+                    class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100"
+                    role="status"
+                >
+                    You're offline. New expense requests can be queued below;
+                    approvals and payouts remain online-only.
+                </div>
+                <p
+                    v-if="offlineError"
+                    role="alert"
+                    class="text-sm text-destructive"
+                >
+                    {{ offlineError }}
+                </p>
                 <div class="flex flex-wrap gap-2">
                     <Button
                         type="submit"
-                        :disabled="form.processing || !key.storageReady.value"
+                        :disabled="
+                            isOnline
+                                ? form.processing || !key.storageReady.value
+                                : queuingOffline
+                        "
                         class="min-h-11"
+                        data-test="submit-expense-request-btn"
                     >
-                        {{ form.processing ? 'Submitting…' : 'Submit request' }}
+                        {{
+                            !isOnline
+                                ? queuingOffline
+                                    ? 'Queueing…'
+                                    : 'Queue Offline Request'
+                                : form.processing
+                                  ? 'Submitting…'
+                                  : 'Submit request'
+                        }}
                     </Button>
                     <Button
                         v-if="
@@ -288,7 +379,7 @@ function requestStatusClass(status: string): string {
                     type="button"
                     variant="outline"
                     class="min-h-11"
-                    :disabled="processing"
+                    :disabled="processing || !isOnline"
                     :aria-label="`Submit expense draft ${request.id}`"
                     @click="
                         requestAction(
@@ -312,7 +403,7 @@ function requestStatusClass(status: string): string {
                         <Button
                             type="button"
                             class="min-h-11"
-                            :disabled="processing"
+                            :disabled="processing || !isOnline"
                             :aria-label="
                                 'Approve expense request ' + request.id
                             "
@@ -331,7 +422,11 @@ function requestStatusClass(status: string): string {
                         type="button"
                         variant="destructive"
                         class="min-h-11"
-                        :disabled="processing || !reasons[request.id]?.trim()"
+                        :disabled="
+                            processing ||
+                            !isOnline ||
+                            !reasons[request.id]?.trim()
+                        "
                         @click="decision(request, 'rejected')"
                     >
                         Reject request #{{ request.id }}
@@ -341,7 +436,7 @@ function requestStatusClass(status: string): string {
                     v-if="request.can_pay"
                     type="button"
                     class="min-h-11"
-                    :disabled="processing"
+                    :disabled="processing || !isOnline"
                     :aria-label="
                         'Record payment for expense request ' + request.id
                     "

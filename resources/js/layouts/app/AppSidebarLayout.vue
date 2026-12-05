@@ -10,19 +10,21 @@ import AppSidebarHeader from '@/components/AppSidebarHeader.vue';
 import ChangelogUpdatePrompt from '@/components/ChangelogUpdatePrompt.vue';
 import FloatingAiAssistant from '@/components/FloatingAiAssistant.vue';
 import NetworkStatusBanner from '@/components/NetworkStatusBanner.vue';
+import OfflineQueueDrawer from '@/components/OfflineQueueDrawer.vue';
 import PullToRefreshIndicator from '@/components/PullToRefreshIndicator.vue';
 import PwaInstallPrompt from '@/components/PwaInstallPrompt.vue';
 import SwUpdateToast from '@/components/SwUpdateToast.vue';
 import WebPushEnablePrompt from '@/components/WebPushEnablePrompt.vue';
 import { Button } from '@/components/ui/button';
 import { Toaster } from '@/components/ui/sonner';
+import { useOfflineQueue } from '@/composables/useOfflineQueue';
 import { usePullToRefresh } from '@/composables/usePullToRefresh';
 import { usePwaCacheWarmer } from '@/composables/usePwaCacheWarmer';
 import { edit as editProfile } from '@/routes/profile';
 import type { BreadcrumbItemType } from '@/types';
 import { Link, router, usePage } from '@inertiajs/vue3';
 import { MessageCircle, X } from '@lucide/vue';
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 
 usePwaCacheWarmer();
 
@@ -41,6 +43,16 @@ withDefaults(defineProps<Props>(), {
 });
 
 const page = usePage();
+const { activatePartition } = useOfflineQueue();
+
+watch(
+    () => [page.props.auth?.user?.id, page.props.family?.id] as const,
+    ([userId, familyId]) => {
+        void activatePartition(userId, familyId);
+    },
+    { immediate: true },
+);
+
 const isImpersonating = computed(() => page.props.impersonating);
 const impersonatedName = computed(
     () => page.props.auth?.user?.name ?? 'a user',
@@ -170,6 +182,7 @@ function dismissWhatsAppPrompt(): void {
         </AppContent>
         <AppMobileNav />
         <FloatingAiAssistant />
+        <OfflineQueueDrawer />
         <Toaster />
         <PwaInstallPrompt />
         <SwUpdateToast />

@@ -18,12 +18,15 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useFinancialRequestKey } from '@/composables/useFinancialRequestKey';
+import { useNetworkStatus } from '@/composables/useNetworkStatus';
+import { useOfflineQueue } from '@/composables/useOfflineQueue';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { useCurrencyFormatter } from '@/lib/currency';
 import { type BreadcrumbItem } from '@/types';
 import { Form, Head, Link, router } from '@inertiajs/vue3';
 import { Landmark, Plus, RotateCcw } from '@lucide/vue';
 import { ref } from 'vue';
+import { toast } from 'vue-sonner';
 
 interface AdjustmentItem {
     id: number;
@@ -89,6 +92,56 @@ const recordedAt = ref<string>(
     props.aiDraft?.recorded_at ?? new Date().toISOString().split('T')[0],
 );
 const { currency, formatCurrency } = useCurrencyFormatter();
+const { isOnline } = useNetworkStatus();
+const { enqueue: enqueueOffline, drawerOpen: offlineDrawerOpen } =
+    useOfflineQueue();
+const offlineError = ref('');
+const queuingOffline = ref(false);
+
+async function queueOfflineAdjustment(): Promise<void> {
+    offlineError.value = '';
+    const parsedAmount = Number.parseInt(amount.value, 10);
+    const trimmedDescription = description.value.trim();
+
+    if (
+        Number.isNaN(parsedAmount) ||
+        parsedAmount === 0 ||
+        trimmedDescription === '' ||
+        !recordedAt.value
+    ) {
+        offlineError.value =
+            'Enter a non-zero whole-number amount, description, and date before queueing offline.';
+
+        return;
+    }
+
+    queuingOffline.value = true;
+
+    try {
+        await enqueueOffline(
+            'fund_adjustment',
+            {
+                amount: parsedAmount,
+                description: trimmedDescription,
+                recorded_at: recordedAt.value,
+            },
+            {
+                title: trimmedDescription,
+                amount: parsedAmount,
+                date: recordedAt.value,
+                currency: currency.value,
+            },
+        );
+        toast.success('Fund adjustment queued for offline sync.');
+        amount.value = '';
+        description.value = '';
+        recordedAt.value = new Date().toISOString().split('T')[0];
+        showForm.value = false;
+        offlineDrawerOpen.value = true;
+    } finally {
+        queuingOffline.value = false;
+    }
+}
 
 function formatDate(date: string): string {
     return new Date(date).toLocaleDateString('en-NG', {
@@ -290,8 +343,37 @@ function resetForm(): void {
                         <InputError :message="errors.description" />
                     </div>
 
+                    <div
+                        v-if="!isOnline"
+                        class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100"
+                        role="status"
+                    >
+                        You're offline. Fund adjustments queued here will sync
+                        sequentially once connected; reversals stay online-only.
+                    </div>
+                    <p
+                        v-if="offlineError"
+                        role="alert"
+                        class="text-sm text-destructive"
+                    >
+                        {{ offlineError }}
+                    </p>
                     <div class="flex items-center gap-4">
                         <Button
+                            v-if="!isOnline"
+                            type="button"
+                            :disabled="queuingOffline"
+                            data-test="queue-offline-adjustment-btn"
+                            @click="queueOfflineAdjustment"
+                        >
+                            {{
+                                queuingOffline
+                                    ? 'Queueing...'
+                                    : 'Queue Offline Adjustment'
+                            }}
+                        </Button>
+                        <Button
+                            v-else
                             type="submit"
                             :disabled="processing || !storageReady"
                         >

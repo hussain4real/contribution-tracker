@@ -13,6 +13,7 @@ import {
     SidebarMenuItem,
     useSidebar,
 } from '@/components/ui/sidebar';
+import { clearOfflineState } from '@/lib/offlineStorage';
 import { switchMethod as switchFamilyRoute } from '@/routes/families';
 import type { AppPageProps, UserFamily } from '@/types';
 import { router, usePage } from '@inertiajs/vue3';
@@ -45,11 +46,12 @@ function familyInitials(name: string): string {
         .join('');
 }
 
-function switchToFamily(family: UserFamily): void {
+async function switchToFamily(family: UserFamily): Promise<void> {
     if (family.is_current) {
         return;
     }
 
+    await clearOfflineState();
     router.post(switchFamilyRoute({ family: family.slug }).url);
 }
 </script>

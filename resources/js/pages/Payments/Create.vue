@@ -25,6 +25,8 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
+import { useNetworkStatus } from '@/composables/useNetworkStatus';
+import { useOfflineQueue } from '@/composables/useOfflineQueue';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { useCurrencyFormatter } from '@/lib/currency';
 import { dashboard } from '@/routes';
@@ -32,6 +34,7 @@ import type { AppPageProps, BreadcrumbItem } from '@/types';
 import type { FormComponentOptions, VisitOptions } from '@inertiajs/core';
 import { Form, Head, Link, useHttp, usePage } from '@inertiajs/vue3';
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
+import { toast } from 'vue-sonner';
 
 interface Member {
     id: number;
@@ -106,6 +109,56 @@ const notes = ref<string>(props.aiDraft?.notes ?? '');
 const method = ref<string>(props.paymentMethods[0]?.value ?? 'cash');
 const reference = ref<string>('');
 const { currency, formatCurrency: formatAmount } = useCurrencyFormatter();
+const { isOnline } = useNetworkStatus();
+const { enqueue: enqueueOffline, drawerOpen: offlineDrawerOpen } =
+    useOfflineQueue();
+const offlineQueueError = ref('');
+const queuingOffline = ref(false);
+
+async function queueOfflinePayment(): Promise<void> {
+    offlineQueueError.value = '';
+    const parsedAmount = Number.parseInt(amount.value, 10);
+
+    if (Number.isNaN(parsedAmount) || parsedAmount < 1 || !paidAt.value) {
+        offlineQueueError.value =
+            'Enter a valid whole-number amount and payment date before queueing offline.';
+
+        return;
+    }
+
+    queuingOffline.value = true;
+
+    try {
+        await enqueueOffline(
+            'manual_payment',
+            {
+                member_id: props.member.id,
+                amount: parsedAmount,
+                paid_at: paidAt.value,
+                method: method.value,
+                reference: reference.value.trim() || null,
+                notes: notes.value.trim() || null,
+                target_year: targetYear.value,
+                target_month: targetMonth.value,
+            },
+            {
+                title: props.member.name,
+                subtitle: method.value,
+                amount: parsedAmount,
+                date: paidAt.value,
+                currency: currency.value,
+            },
+        );
+        toast.success('Manual payment queued for offline sync.');
+        amount.value = '';
+        reference.value = '';
+        notes.value = '';
+        selectedMonth.value = '__auto__';
+        offlineDrawerOpen.value = true;
+    } finally {
+        queuingOffline.value = false;
+    }
+}
 
 const quickAmounts = computed(() => [
     { label: '1 Month', value: props.category_amount },
@@ -634,9 +687,38 @@ async function reviewPayment(): Promise<void> {
                 >
                     Start a new payment
                 </Button>
+                <div
+                    v-if="!isOnline"
+                    class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100"
+                    role="status"
+                >
+                    You're offline. Manual payments queued here will sync
+                    sequentially once connected — canonical balances update only
+                    after server verification.
+                </div>
+                <p
+                    v-if="offlineQueueError"
+                    role="alert"
+                    class="text-sm text-red-700 dark:text-red-400"
+                >
+                    {{ offlineQueueError }}
+                </p>
                 <div class="flex items-center gap-4">
                     <Button
-                        v-if="!reviewed"
+                        v-if="!isOnline"
+                        type="button"
+                        :disabled="queuingOffline"
+                        data-test="queue-offline-payment-btn"
+                        @click="queueOfflinePayment"
+                    >
+                        {{
+                            queuingOffline
+                                ? 'Queueing...'
+                                : 'Queue Offline Payment'
+                        }}
+                    </Button>
+                    <Button
+                        v-else-if="!reviewed"
                         type="button"
                         :disabled="reviewRequest.processing || !storageReady"
                         @click="reviewPayment"

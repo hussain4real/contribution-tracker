@@ -6,6 +6,7 @@ import {
     DropdownMenuLabel,
     DropdownMenuSeparator,
 } from '@/components/ui/dropdown-menu';
+import { clearOfflineState } from '@/lib/offlineStorage';
 import { logout } from '@/routes';
 import { edit } from '@/routes/profile';
 import type { User } from '@/types';
@@ -16,7 +17,8 @@ interface Props {
     user: User;
 }
 
-const handleLogout = () => {
+const handleLogout = async () => {
+    await clearOfflineState();
     router.flushAll();
 };
 
