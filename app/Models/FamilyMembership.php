@@ -24,6 +24,7 @@ use Illuminate\Support\Carbon;
  * @property MemberCategory|null $category
  * @property int|null $family_category_id
  * @property list<string>|null $reminder_channels
+ * @property array<string, mixed>|null $notification_preferences
  * @property Carbon|null $archived_at
  * @property int|null $archived_by
  * @property string|null $archive_reason
@@ -43,6 +44,7 @@ use Illuminate\Support\Carbon;
     'category',
     'family_category_id',
     'reminder_channels',
+    'notification_preferences',
     'archived_at',
     'archived_by',
     'archive_reason',
@@ -220,6 +222,7 @@ class FamilyMembership extends Pivot
             'category' => MemberCategory::class,
             'archived_at' => 'datetime',
             'reminder_channels' => 'array',
+            'notification_preferences' => 'array',
         ];
     }
 }

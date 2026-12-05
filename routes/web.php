@@ -36,6 +36,7 @@ use App\Http\Controllers\MemberPaymentController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\PaymentBatchReversalController;
 use App\Http\Controllers\PaymentController;
+use App\Http\Controllers\PaymentDisputeController;
 use App\Http\Controllers\PaymentProofController;
 use App\Http\Controllers\PaymentReceiptController;
 use App\Http\Controllers\PaymentReceiptDeliveryRetryController;
@@ -240,6 +241,16 @@ Route::prefix('{current_family}')
             Route::get('{payment_proof}/download', [PaymentProofController::class, 'download'])->name('download');
             Route::post('{payment_proof}/approve', [PaymentProofController::class, 'approve'])->name('approve');
             Route::post('{payment_proof}/reject', [PaymentProofController::class, 'reject'])->name('reject');
+        });
+
+        // Member Disputes (Family plan and above)
+        Route::prefix('disputes')->name('disputes.')->middleware('subscription:'.PlatformPlanCatalog::Disputes)->group(function () {
+            Route::get('/', [PaymentDisputeController::class, 'index'])->name('index');
+            Route::post('/', [PaymentDisputeController::class, 'store'])->name('store');
+            Route::get('{payment_dispute}', [PaymentDisputeController::class, 'show'])->name('show');
+            Route::post('{payment_dispute}/messages', [PaymentDisputeController::class, 'reply'])->name('messages.store');
+            Route::post('{payment_dispute}/resolve', [PaymentDisputeController::class, 'resolve'])->name('resolve');
+            Route::post('{payment_dispute}/reject', [PaymentDisputeController::class, 'reject'])->name('reject');
         });
 
         // Subscription Management

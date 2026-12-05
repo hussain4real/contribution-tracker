@@ -16,6 +16,7 @@ import { index as membersIndex } from '@/actions/App/Http/Controllers/MemberCont
 import { show as payContributions } from '@/actions/App/Http/Controllers/MemberPaymentController';
 import { index as notificationsIndex } from '@/actions/App/Http/Controllers/NotificationController';
 import { index as paymentsIndex } from '@/actions/App/Http/Controllers/PaymentController';
+import { index as disputesIndex } from '@/actions/App/Http/Controllers/PaymentDisputeController';
 import { index as paymentProofsIndex } from '@/actions/App/Http/Controllers/PaymentProofController';
 import { index as reconciliationIndex } from '@/actions/App/Http/Controllers/ReconciliationController';
 import { index as reportsIndex } from '@/actions/App/Http/Controllers/ReportController';
@@ -150,6 +151,14 @@ export function useAppNavigation() {
         section: 'Collections',
     }));
 
+    const disputesItem = computed<NavItem>(() => ({
+        title: 'Disputes',
+        href: disputesIndex(),
+        icon: MessageSquare,
+        component: 'Disputes',
+        section: 'Collections',
+    }));
+
     const membersItem = computed<NavItem>(() => ({
         title: 'Members',
         href: membersIndex(),
@@ -215,6 +224,9 @@ export function useAppNavigation() {
         }
         if (hasSubscriptionFeature('payment_proofs')) {
             collectionItems.push(paymentProofsItem.value);
+        }
+        if (hasSubscriptionFeature('disputes')) {
+            collectionItems.push(disputesItem.value);
         }
         collectionItems.push(membersItem.value);
         collectionItems.push(householdsItem.value);

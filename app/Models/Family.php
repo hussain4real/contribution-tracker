@@ -429,6 +429,12 @@ class Family extends Model
         return $this->hasMany(PaymentProof::class);
     }
 
+    /** @return HasMany<PaymentDispute, $this> */
+    public function paymentDisputes(): HasMany
+    {
+        return $this->hasMany(PaymentDispute::class);
+    }
+
     protected static function booted(): void
     {
         static::deleting(function (Family $family): void {
