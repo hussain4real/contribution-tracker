@@ -24,11 +24,17 @@ interface BudgetRow {
     actual_url: string;
     committed_url: string;
 }
-const props = defineProps<{
-    month: string;
-    rows: BudgetRow[];
-    can_manage: boolean;
-}>();
+const props = withDefaults(
+    defineProps<{
+        month: string;
+        rows: BudgetRow[];
+        can_manage: boolean;
+        can_manage_templates?: boolean;
+    }>(),
+    {
+        can_manage_templates: false,
+    },
+);
 const { formatCurrency, currency } = useCurrencyFormatter();
 const selectedMonth = ref(props.month);
 const budget = useForm({
@@ -71,7 +77,10 @@ function editBudget(row: BudgetRow) {
                     do not change the family balance.
                 </p>
             </header>
-            <ExpenseSubNav current="budgets" />
+            <ExpenseSubNav
+                current="budgets"
+                :show-templates="props.can_manage_templates"
+            />
             <form
                 class="flex flex-wrap items-end gap-3"
                 @submit.prevent="changeMonth"

@@ -49,9 +49,12 @@ interface PaginatedExpenses {
 interface Props {
     expenses?: PaginatedExpenses;
     can_create?: boolean;
+    can_manage_templates?: boolean;
 }
 
-defineProps<Props>();
+const props = withDefaults(defineProps<Props>(), {
+    can_manage_templates: false,
+});
 
 const breadcrumbs: BreadcrumbItem[] = [
     {
@@ -129,7 +132,11 @@ function reverseExpense(): void {
                 </Button>
             </div>
 
-            <ExpenseSubNav v-if="can_create" current="index" />
+            <ExpenseSubNav
+                v-if="can_create"
+                current="index"
+                :show-templates="props.can_manage_templates"
+            />
 
             <!-- Expenses Table -->
             <div class="rounded-xl border border-border bg-card">
@@ -234,17 +241,21 @@ function reverseExpense(): void {
                                     {{ formatDate(expense.spent_at) }}
                                 </td>
                                 <td
-                                    class="max-w-[120px] truncate px-4 py-4 text-muted-foreground sm:max-w-xs sm:px-6"
+                                    class="max-w-[160px] px-4 py-4 text-muted-foreground sm:max-w-xs sm:px-6"
                                 >
-                                    <span class="text-foreground">{{
-                                        expense.description
-                                    }}</span>
-                                    · {{ expense.category }}
-                                    <span
-                                        v-if="expense.is_reversed"
-                                        class="ml-2 text-xs font-medium text-amber-700 dark:text-amber-400"
-                                        >Reversed</span
-                                    >
+                                    <div class="flex items-center gap-2">
+                                        <span class="min-w-0 truncate">
+                                            <span class="text-foreground">{{
+                                                expense.description
+                                            }}</span>
+                                            · {{ expense.category }}
+                                        </span>
+                                        <span
+                                            v-if="expense.is_reversed"
+                                            class="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                                            >Reversed</span
+                                        >
+                                    </div>
                                 </td>
                                 <td
                                     class="px-4 py-4 text-right font-medium text-red-700 tabular-nums sm:px-6 dark:text-red-400"

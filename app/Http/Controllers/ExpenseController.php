@@ -11,6 +11,7 @@ use App\Models\ExpenseCategory;
 use App\Models\ExpenseDocument;
 use App\Models\Family;
 use App\Services\AiActionDrafts;
+use App\Services\ExpenseGovernance;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -24,7 +25,7 @@ class ExpenseController extends Controller
     /**
      * Display a listing of all expenses.
      */
-    public function index(Request $request): Response
+    public function index(Request $request, ExpenseGovernance $governance): Response
     {
         $this->authorize('viewAny', Expense::class);
 
@@ -59,6 +60,7 @@ class ExpenseController extends Controller
         return Inertia::render('Expenses/Index', [
             'expenses' => $expenses,
             'can_create' => $user->canRecordPayments(),
+            'can_manage_templates' => $governance->supportsApprovals($family) && $user->isAdmin(),
         ]);
     }
 

@@ -86,7 +86,7 @@ function handleLogout(): void {
                 prefetch
                 :cache-for="['30s', '2m']"
                 view-transition
-                class="app-tap relative mx-0.5 flex min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 text-[11px] font-medium"
+                class="app-tap relative mx-0.5 flex min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-0.5 text-[10px] leading-tight font-medium"
                 :class="
                     isActive(item)
                         ? 'bg-primary/10 font-semibold text-primary'
@@ -117,7 +117,7 @@ function handleLogout(): void {
             <Sheet v-model:open="moreOpen">
                 <SheetTrigger as-child>
                     <button
-                        class="app-tap relative mx-0.5 flex min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 text-[11px] font-medium"
+                        class="app-tap relative mx-0.5 flex min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-0.5 text-[10px] leading-tight font-medium"
                         :class="
                             moreIsActive
                                 ? 'bg-primary/10 font-semibold text-primary'
