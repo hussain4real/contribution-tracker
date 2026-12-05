@@ -28,7 +28,7 @@
         "entry": "production-hostname-redirects.mjs"
       }
     ],
-    "accepted_migrations_sha256": "778003f594edf5949eecc4c7d3278f0b908fbd7ed1eee2f550821916ce35591d"
+    "accepted_migrations_sha256": "2b5fa6c32bb77ab14a68b44151a40eb0aa29b565853fce464104194534572dbd"
   },
   "staging": {
     "branch": "cloudflare-staging",
@@ -41,6 +41,6 @@
     "dockerfile": "Dockerfile.slim",
     "url": "https://d1-staging.familyfunds.app",
     "companions": [],
-    "accepted_migrations_sha256": "778003f594edf5949eecc4c7d3278f0b908fbd7ed1eee2f550821916ce35591d"
+    "accepted_migrations_sha256": "2b5fa6c32bb77ab14a68b44151a40eb0aa29b565853fce464104194534572dbd"
   }
 }
