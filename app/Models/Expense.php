@@ -24,6 +24,7 @@ use LogicException;
  * @property-read ExpenseCategory|null $category
  * @property int $id
  * @property int $family_id
+ * @property int|null $branch_id
  * @property int $amount
  * @property Carbon|null $created_at
  * @property string $description

@@ -9,12 +9,15 @@ use App\Enums\MemberCategory;
 use App\Enums\Role;
 use App\Http\Requests\StoreMemberRequest;
 use App\Http\Requests\UpdateMemberRequest;
+use App\Models\BranchMembership;
 use App\Models\Contribution;
 use App\Models\Family;
+use App\Models\FamilyBranch;
 use App\Models\FamilyCategory;
 use App\Models\FamilyMembership;
 use App\Models\Payment;
 use App\Models\User;
+use App\Services\BranchScope;
 use App\Services\FamilyEntitlements;
 use App\Support\PlatformPlanCatalog;
 use Illuminate\Database\Eloquent\Builder;
@@ -33,17 +36,20 @@ class MemberController extends Controller
      * Display a listing of family members.
      * All authenticated users can view the member list.
      */
-    public function index(): Response
+    public function index(Request $request, BranchScope $branchScope): Response
     {
-        $currentUser = $this->authUser();
+        $currentUser = $this->user($request);
         $family = $currentUser->currentFamily ?? $currentUser->family;
 
         abort_unless($family instanceof Family, 403);
 
-        $members = $this->familyMemberships($family)
+        $requestedBranchId = $request->filled('branch_id') ? $request->integer('branch_id') : null;
+        $branchIds = $branchScope->resolveForRequest($currentUser, $family, $requestedBranchId);
+
+        $members = $this->familyMemberships($family, branchIds: $branchIds)
             ->map(fn (FamilyMembership $membership): array => $this->memberIndexPayload($membership));
 
-        $archivedMembers = $this->familyMemberships($family, archived: true)
+        $archivedMembers = $this->familyMemberships($family, archived: true, branchIds: $branchIds)
             ->map(fn (FamilyMembership $membership): array => $this->memberIndexPayload($membership, archived: true));
 
         return Inertia::render('Members/Index', [
@@ -76,11 +82,18 @@ class MemberController extends Controller
      * Store a newly created family member.
      * Admin and Financial Secretary can create ordinary members.
      */
-    public function store(StoreMemberRequest $request, AssignFamilyCategory $assignFamilyCategory): RedirectResponse
+    public function store(StoreMemberRequest $request, AssignFamilyCategory $assignFamilyCategory, BranchScope $branchScope): RedirectResponse
     {
         $request->validated();
         $currentUser = $this->user($request);
         $family = $this->currentFamilyFor($currentUser);
+        $branchId = $family->branches_enabled
+            ? $branchScope->resolveWriteBranchId(
+                $currentUser,
+                $family,
+                $request->filled('branch_id') ? $request->integer('branch_id') : null,
+            )
+            : null;
         $category = $family->categories()->findOrFail($request->integer('family_category_id'));
         $role = Role::from($request->string('role')->toString());
         $name = $request->string('name')->toString();
@@ -89,6 +102,7 @@ class MemberController extends Controller
 
         DB::transaction(function () use (
             $family,
+            $branchId,
             $category,
             $role,
             $name,
@@ -116,7 +130,25 @@ class MemberController extends Controller
                 role: $role,
                 familyCategoryId: $category->id,
             );
-            $membership->forceFill(['display_name' => $name])->save();
+            $membership->forceFill([
+                'display_name' => $name,
+                'primary_branch_id' => $branchId,
+            ])->save();
+
+            if ($branchId !== null && FamilyBranch::query()->where('family_id', $family->id)->whereKey($branchId)->exists()) {
+                BranchMembership::query()->firstOrCreate(
+                    [
+                        'branch_id' => $branchId,
+                        'family_membership_id' => $membership->id,
+                    ],
+                    [
+                        'family_id' => $family->id,
+                        'is_primary' => true,
+                        'is_branch_officer' => $role->canRecordPayments(),
+                    ],
+                );
+            }
+
             $assignFamilyCategory->handle($membership, $category, $currentUser, effectiveImmediately: true);
         });
 
@@ -131,11 +163,15 @@ class MemberController extends Controller
      * Contribution history is only visible to the member themselves,
      * Admin, or Financial Secretary.
      */
-    public function show(User $member): Response
+    public function show(User $member, BranchScope $branchScope): Response
     {
         $currentUser = $this->authUser();
         $family = $this->authorizeMemberInCurrentFamily($currentUser, $member, includeArchived: true);
         $membership = $this->membershipForMember($member, $family, includeArchived: true);
+
+        if ($currentUser->id !== $member->id) {
+            $branchScope->ensureBranchAccessible($currentUser, $family, $membership->primary_branch_id);
+        }
 
         // Determine if user can view contribution history
         // (own profile OR has elevated permissions)
@@ -224,7 +260,7 @@ class MemberController extends Controller
      * Show the form for editing the specified family member.
      * Only Admin can access.
      */
-    public function edit(User $member): Response
+    public function edit(User $member, BranchScope $branchScope): Response
     {
         $user = $this->authUser();
         $family = $this->authorizeMemberInCurrentFamily($user, $member);
@@ -232,6 +268,10 @@ class MemberController extends Controller
 
         if (! $user->canManageMembers()) {
             abort(403);
+        }
+
+        if ($user->id !== $member->id) {
+            $branchScope->ensureBranchAccessible($user, $family, $membership->primary_branch_id);
         }
 
         return Inertia::render('Members/Edit', [
@@ -394,14 +434,16 @@ class MemberController extends Controller
     }
 
     /**
+     * @param  list<int>|null  $branchIds
      * @return EloquentCollection<int, FamilyMembership>
      */
-    private function familyMemberships(Family $family, bool $archived = false): EloquentCollection
+    private function familyMemberships(Family $family, bool $archived = false, ?array $branchIds = null): EloquentCollection
     {
         return $family->memberships()
             ->with(['user', 'familyCategory'])
             ->when($archived, fn (Builder $query): Builder => $query->archived())
             ->when(! $archived, fn (Builder $query): Builder => $query->active())
+            ->when($branchIds !== null, fn (Builder $query): Builder => $query->whereIntegerInRaw('primary_branch_id', $branchIds ?? []))
             ->join('users', 'users.id', '=', 'family_members.user_id')
             ->orderBy('users.name')
             ->select('family_members.*')

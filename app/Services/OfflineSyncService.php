@@ -46,6 +46,7 @@ class OfflineSyncService
         private ExpenseGovernance $governance,
         private ReconciliationPeriodGuard $periodGuard,
         private AuditEventRecorder $auditRecorder,
+        private BranchScope $branchScope,
     ) {}
 
     /**
@@ -218,6 +219,14 @@ class OfflineSyncService
             );
         }
 
+        if ($family->branches_enabled) {
+            $allowedBranches = $user->accessibleBranchIds($family);
+
+            if ($allowedBranches !== null && ($membership->primary_branch_id === null || ! in_array($membership->primary_branch_id, $allowedBranches, true))) {
+                throw new AuthorizationException('You do not have permission to record payments for members in this branch.');
+            }
+        }
+
         if ($membership->monthlyAmount() === null) {
             return $this->conflict(
                 httpStatus: 422,
@@ -332,12 +341,15 @@ class OfflineSyncService
             );
         }
 
+        $branchId = $this->branchScope->resolveWriteBranchId($user, $family);
+
         /** @var Expense $expense */
-        $expense = DB::transaction(function () use ($family, $categoryId, $amount, $description, $spentAt, $user, $clientRequestId): Expense {
+        $expense = DB::transaction(function () use ($family, $branchId, $categoryId, $amount, $description, $spentAt, $user, $clientRequestId): Expense {
             Family::query()->lockForUpdate()->findOrFail($family->id);
 
             return Expense::query()->create([
                 'family_id' => $family->id,
+                'branch_id' => $branchId,
                 'expense_category_id' => $categoryId,
                 'amount' => $amount,
                 'description' => $description,
@@ -526,12 +538,15 @@ class OfflineSyncService
 
         $this->periodGuard->ensureDateIsWritable($family->id, $recordedAt);
 
+        $branchId = $this->branchScope->resolveWriteBranchId($user, $family);
+
         /** @var FundAdjustment $adjustment */
-        $adjustment = DB::transaction(function () use ($family, $amount, $description, $recordedAt, $user, $clientRequestId): FundAdjustment {
+        $adjustment = DB::transaction(function () use ($family, $branchId, $amount, $description, $recordedAt, $user, $clientRequestId): FundAdjustment {
             Family::query()->lockForUpdate()->findOrFail($family->id);
 
             return FundAdjustment::query()->create([
                 'family_id' => $family->id,
+                'branch_id' => $branchId,
                 'amount' => $amount,
                 'description' => $description,
                 'recorded_at' => $recordedAt,

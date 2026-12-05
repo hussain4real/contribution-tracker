@@ -17,6 +17,7 @@ use Illuminate\Support\Carbon;
  * @property int $id
  * @property string $uuid
  * @property int $family_id
+ * @property int|null $branch_id
  * @property int|null $requested_by
  * @property ReportType $type
  * @property ReportFormat $format

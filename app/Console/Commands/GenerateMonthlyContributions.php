@@ -6,6 +6,7 @@ namespace App\Console\Commands;
 
 use App\Models\Contribution;
 use App\Models\Family;
+use App\Models\FamilyBranch;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
@@ -48,6 +49,14 @@ class GenerateMonthlyContributions extends Command
         $totalSkipped = 0;
 
         foreach ($families as $family) {
+            $defaultBranchId = $family->branches_enabled
+                ? FamilyBranch::query()
+                    ->where('family_id', $family->id)
+                    ->orderByDesc('is_head_office')
+                    ->orderBy('id')
+                    ->value('id')
+                : null;
+
             $memberships = $family->memberships()
                 ->with(['familyCategory', 'categoryAssignments.category', 'user'])
                 ->active()
@@ -76,6 +85,7 @@ class GenerateMonthlyContributions extends Command
                     'year' => $year,
                     'month' => $month,
                 ], [
+                    'branch_id' => $family->branches_enabled ? ($membership->primary_branch_id ?? $defaultBranchId) : null,
                     'expected_amount' => $expectedAmount,
                     'due_date' => Contribution::dueDateForMonth($year, $month, $dueDay),
                     ...$snapshot,

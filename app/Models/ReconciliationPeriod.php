@@ -15,6 +15,7 @@ use LogicException;
 /**
  * @property int $id
  * @property int $family_id
+ * @property int|null $branch_id
  * @property Carbon $starts_at
  * @property Carbon $ends_at
  * @property ReconciliationPeriodStatus $status

@@ -16,6 +16,7 @@ use Illuminate\Support\Carbon;
  * @property string $uuid
  * @property int $report_schedule_id
  * @property int|null $report_artifact_id
+ * @property int|null $branch_id
  * @property Carbon $period_start
  * @property Carbon $period_end
  * @property string $channel

@@ -17,7 +17,7 @@ class FamilyBranchFactory extends Factory
     protected $model = FamilyBranch::class;
 
     /**
-     * @return array<string, mixed>
+     * @return array<model-property<FamilyBranch>, mixed>
      */
     public function definition(): array
     {

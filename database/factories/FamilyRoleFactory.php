@@ -18,7 +18,7 @@ class FamilyRoleFactory extends Factory
     protected $model = FamilyRole::class;
 
     /**
-     * @return array<string, mixed>
+     * @return array<model-property<FamilyRole>, mixed>
      */
     public function definition(): array
     {

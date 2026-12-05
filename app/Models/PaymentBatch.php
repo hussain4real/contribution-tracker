@@ -22,6 +22,7 @@ use LogicException;
 /**
  * @property int $id
  * @property int $family_id
+ * @property int|null $branch_id
  * @property int|null $family_membership_id
  * @property string $member_name
  * @property int $total_amount

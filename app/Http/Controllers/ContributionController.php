@@ -17,6 +17,7 @@ use App\Models\PaymentBatch;
 use App\Models\User;
 use App\Notifications\ContributionReminderNotification;
 use App\Services\AiActionDrafts;
+use App\Services\BranchScope;
 use App\Services\FamilyContributionReviewService;
 use App\Services\FamilyEntitlements;
 use App\Services\FamilyFinancialVisibility;
@@ -39,6 +40,7 @@ class ContributionController extends Controller
     public function index(
         ContributionRegisterRequest $request,
         FamilyContributionReviewService $reviewService,
+        BranchScope $branchScope,
     ): Response {
         $user = $this->user($request);
         $family = $user->currentFamily ?? $user->family;
@@ -46,6 +48,13 @@ class ContributionController extends Controller
         abort_unless($family instanceof Family, 403);
 
         $filters = $request->filters();
+        $requestedBranchId = is_numeric($filters['branch_id'] ?? null) ? (int) $filters['branch_id'] : null;
+        $branchIds = $branchScope->resolveForRequest($user, $family, $requestedBranchId);
+
+        if ($branchIds !== null) {
+            $filters['branch_ids'] = $branchIds;
+        }
+
         $draft = app(AiActionDrafts::class)->read($request, $user, $family, AiActionKind::Contributions);
 
         return Inertia::render('Contributions/Index', [
@@ -53,7 +62,10 @@ class ContributionController extends Controller
             'contributions' => $reviewService->register($family, $filters),
             'filters' => $filters,
             'summary' => Inertia::defer(fn (): array => $reviewService->registerSummary($family, $filters)),
-            'members' => $family->memberships()->active()->with('user:id,name')->get()
+            'members' => $family->memberships()
+                ->active()
+                ->when($branchIds !== null, fn ($query) => $query->whereIntegerInRaw('primary_branch_id', $branchIds ?? []))
+                ->with('user:id,name')->get()
                 ->map(fn (FamilyMembership $membership): array => [
                     'id' => $membership->user_id,
                     'name' => $membership->displayName(),
@@ -201,9 +213,16 @@ class ContributionController extends Controller
     /**
      * Display the specified contribution with payment details.
      */
-    public function show(Request $request, Contribution $contribution): Response
+    public function show(Request $request, Contribution $contribution, BranchScope $branchScope): Response
     {
         $this->authorize('view', $contribution);
+
+        $actor = $this->user($request);
+        $contributionFamily = $contribution->family;
+
+        if ($contributionFamily instanceof Family && $actor->id !== $contribution->user_id) {
+            $branchScope->ensureBranchAccessible($actor, $contributionFamily, $contribution->branch_id);
+        }
 
         $contribution->load(['user.familyMemberships.familyCategory:id,name,monthly_amount', 'payments.recorder']);
         $contributionUser = $contribution->user;

@@ -20,10 +20,12 @@ use App\Models\CampaignObligation;
 use App\Models\CampaignPaymentAllocation;
 use App\Models\Family;
 use App\Models\FamilyMembership;
+use App\Services\BranchScope;
 use App\Services\CampaignReportService;
 use App\Support\AuditEventRecorder;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
@@ -31,17 +33,26 @@ use Inertia\Response;
 
 class CampaignController extends Controller
 {
-    public function __construct(private readonly AuditEventRecorder $audit) {}
+    public function __construct(
+        private readonly AuditEventRecorder $audit,
+        private readonly BranchScope $branchScope,
+    ) {}
 
-    public function index(): Response
+    public function index(Request $request): Response
     {
         $this->authorize('viewAny', Campaign::class);
 
         $user = $this->authUser();
         $family = $this->currentFamily();
+        $requestedBranchId = $request->filled('branch_id') ? $request->integer('branch_id') : null;
+        $branchIds = $this->branchScope->resolveForRequest($user, $family, $requestedBranchId);
 
         $campaigns = Campaign::query()
             ->where('family_id', $family->id)
+            ->when(
+                $branchIds !== null,
+                fn (Builder $query): Builder => $query->whereIntegerInRaw('branch_id', $branchIds ?? []),
+            )
             ->withCount('obligations')
             ->withSum('obligations as expected_total', 'expected_amount')
             ->withSum([
@@ -114,6 +125,11 @@ class CampaignController extends Controller
 
         $user = $this->authUser();
         $family = $this->currentFamily();
+        $branchId = $this->branchScope->resolveWriteBranchId(
+            $user,
+            $family,
+            $request->filled('branch_id') ? $request->integer('branch_id') : null,
+        );
         $idempotencyKey = $request->string('idempotency_key')->toString() ?: (string) Str::uuid();
         $scheduleType = CampaignScheduleType::from($request->string('schedule_type')->toString());
         $assignmentScope = CampaignAssignmentScope::from($request->string('assignment_scope')->toString());
@@ -130,7 +146,7 @@ class CampaignController extends Controller
                 : null,
         ], fn (mixed $value): bool => is_array($value) && $value !== []);
 
-        $campaign = DB::transaction(function () use ($family, $user, $request, $scheduleType, $assignmentScope, $config, $idempotencyKey): Campaign {
+        $campaign = DB::transaction(function () use ($family, $user, $request, $scheduleType, $assignmentScope, $config, $idempotencyKey, $branchId): Campaign {
             Family::query()->lockForUpdate()->findOrFail($family->id);
 
             $existing = Campaign::query()
@@ -144,6 +160,7 @@ class CampaignController extends Controller
 
             $created = Campaign::query()->create([
                 'family_id' => $family->id,
+                'branch_id' => $branchId,
                 'created_by' => $user->id,
                 'name' => trim($request->string('name')->toString()),
                 'description' => $request->filled('description') ? $request->string('description')->toString() : null,
@@ -185,6 +202,9 @@ class CampaignController extends Controller
 
         $user = $this->authUser();
         $family = $this->currentFamily();
+        if ($campaign->branch_id !== null) {
+            $this->branchScope->ensureBranchAccessible($user, $family, $campaign->branch_id);
+        }
         $membership = $user->membershipForFamily($family);
         $isOfficer = $user->canRecordPayments();
         $householdId = $membership?->householdMembership?->household_id;

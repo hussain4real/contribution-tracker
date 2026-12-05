@@ -56,6 +56,9 @@ class GenerateScheduledReport implements ShouldBeUnique, ShouldQueue
         }
 
         $filters = [...$schedule->filters, 'date_from' => $this->periodStart, 'date_to' => $this->periodEnd];
+        if ($schedule->branch_id !== null && ! isset($filters['branch_id'])) {
+            $filters['branch_id'] = $schedule->branch_id;
+        }
         $expectedDeliveries = $this->expectedDeliveries($schedule);
         $existingDeliveries = ReportDelivery::query()
             ->where('report_schedule_id', $schedule->id)
@@ -95,6 +98,7 @@ class GenerateScheduledReport implements ShouldBeUnique, ShouldQueue
             'uuid' => (string) Str::uuid(),
             'report_schedule_id' => $schedule->id,
             'report_artifact_id' => $artifact->id,
+            'branch_id' => $schedule->branch_id ?? $artifact->branch_id,
             'period_start' => $this->periodStart,
             'period_end' => $this->periodEnd,
             'channel' => $channel,
