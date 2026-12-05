@@ -41,8 +41,9 @@ export class FamilyFundsManagedProductionContainer extends FamilyFundsProduction
 
     async waitForReady() {
         const paystack = livePaystackCredentials(this.env);
-        const generation = paystack
-            ? MANAGED_RELEASE + ':' + createHash('sha256').update(JSON.stringify(paystack)).digest('hex')
+        const ai = this.env.AI_ENV;
+        const generation = paystack || ai !== undefined
+            ? MANAGED_RELEASE + ':' + createHash('sha256').update(JSON.stringify([paystack, ai])).digest('hex')
             : MANAGED_RELEASE;
         const previous = await this.ctx.storage.get('managed-runtime-generation');
         if (previous !== generation) {

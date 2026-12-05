@@ -99,7 +99,7 @@ test('stale cached live configuration is rejected and the VM is stopped instead 
     assert.throws(() => new Container({}, {RUNTIME_REVISION: release, PRODUCTION_CUTOVER_STAGE: 'live'}), /release mismatch/);
 });
 
-test('live Paystack credential changes restart the deployed container under the same release', async () => {
+test('live Paystack or AI secret changes restart the deployed container under the same release', async () => {
     const {Container, release, image} = managedClass(class {
         constructor(ctx, env) { this.ctx = ctx; this.env = env; }
         async waitForReady() { this.ctx.container.running = true; this.ready = true; }
@@ -113,13 +113,17 @@ test('live Paystack credential changes restart the deployed container under the 
         storage: {async get() { return generation; }, async put(_key, value) { generation = value; }},
     };
 
-    for (const [api_key, webhook_signing_secret, expectedRestarts] of [
-        ['rk_live_first', 'whsec_first', 1], ['rk_live_first', 'whsec_first', 1],
-        ['rk_live_second', 'whsec_first', 2], ['rk_live_second', 'whsec_second', 3],
+    for (const [api_key, webhook_signing_secret, ai, expectedRestarts] of [
+        ['rk_live_first', 'whsec_first', undefined, 1], ['rk_live_first', 'whsec_first', undefined, 1],
+        ['rk_live_second', 'whsec_first', undefined, 2], ['rk_live_second', 'whsec_second', undefined, 3],
+        ['rk_live_second', 'whsec_second', {GEMINI_API_KEY: 'fixture-gemini-key'}, 4],
+        ['rk_live_second', 'whsec_second', {GEMINI_API_KEY: 'fixture-gemini-key'}, 4],
+        ['rk_live_second', 'whsec_second', undefined, 5],
     ]) {
         const env = {RUNTIME_REVISION: release, PRODUCTION_CUTOVER_STAGE: 'live',
             TRAFFIC_ENABLED: 'true', BUSINESS_WRITES_ENABLED: 'true', WEBHOOKS_ENABLED: 'true',
-            PAYSTACK_LIVE_CREDENTIALS: JSON.stringify({api_key, public_key: 'pk_live_fixture', webhook_signing_secret})};
+            PAYSTACK_LIVE_CREDENTIALS: JSON.stringify({api_key, public_key: 'pk_live_fixture', webhook_signing_secret}),
+            AI_ENV: JSON.stringify(ai)};
         const container = new Container(ctx, env);
         container.configureOutbound = async () => {};
         await container.waitForReady();
@@ -127,5 +131,6 @@ test('live Paystack credential changes restart the deployed container under the 
         assert.equal(container.ready, true);
         assert.equal((await container.runtime()).managed.stored_generation, release);
         assert.ok(!generation.includes(api_key) && !generation.includes(webhook_signing_secret));
+        if (ai) assert.ok(!generation.includes(ai.GEMINI_API_KEY));
     }
 });
