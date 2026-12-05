@@ -475,4 +475,5 @@ it('smokes platform administration pages', function () {
     navigateAndAssertBrowserSmoke($page, '/platform/whats-app-messages', 'WhatsApp Notifications');
     navigateAndAssertBrowserSmoke($page, "/platform/whats-app-messages/{$whatsAppMessage->id}", 'Failure details');
     navigateAndAssertBrowserSmoke($page, '/platform/feature-flags', 'AI Assistant');
+    navigateAndAssertBrowserSmoke($page, route('filament.platform.pages.ai-usage', absolute: false), 'No usage in this period.');
 });

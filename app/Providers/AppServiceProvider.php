@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Ai\RecordUsage;
 use App\Http\Responses\LoginResponse;
 use App\Http\Responses\PasskeyLoginResponse;
 use App\Http\Responses\RedirectAsIntendedToCurrentFamily;
@@ -28,6 +29,8 @@ use App\Observers\FundAdjustmentObserver;
 use App\Observers\PaymentBatchObserver;
 use App\Observers\PaystackTransactionObserver;
 use App\Policies\ReconciliationPolicy;
+use App\Services\AiUsage;
+use App\Services\ModelsDevPricing;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Console\Events\CommandStarting;
 use Illuminate\Database\Eloquent\Model;
@@ -39,6 +42,11 @@ use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Inertia\ExceptionResponse;
 use Inertia\Inertia;
+use Laravel\Ai\Events\StepCompleted;
+use Laravel\Ai\Events\StepFailed;
+use Laravel\Ai\Events\ToolFailed;
+use Laravel\Ai\Events\ToolInvoked;
+use Laravel\Ai\Events\TranscriptionGenerated;
 use Laravel\Fortify\Contracts\LoginResponse as LoginResponseContract;
 use Laravel\Fortify\Contracts\RegisterResponse as RegisterResponseContract;
 use Laravel\Fortify\Contracts\TwoFactorLoginResponse as TwoFactorLoginResponseContract;
@@ -53,6 +61,9 @@ class AppServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
+        $this->app->scoped(AiUsage::class);
+        $this->app->scoped(ModelsDevPricing::class);
+
         $this->app->singleton(LoginResponseContract::class, LoginResponse::class);
         $this->app->singleton(RegisterResponseContract::class, RegisterResponse::class);
         $this->app->singleton(TwoFactorLoginResponseContract::class, TwoFactorLoginResponse::class);
@@ -69,6 +80,8 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->requireEncryptedProductionBackups();
+
+        Event::listen([StepCompleted::class, StepFailed::class, ToolInvoked::class, ToolFailed::class, TranscriptionGenerated::class], RecordUsage::class);
 
         Relation::morphMap([
             'expense' => Expense::class,
