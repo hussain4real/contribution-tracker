@@ -191,7 +191,7 @@ function editBudget(row: BudgetRow) {
                             id="budget-category"
                             v-model="budget.expense_category_id"
                             required
-                            class="min-h-11 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            class="min-h-11 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                         >
                             <option value="" disabled>Select category</option>
                             <option

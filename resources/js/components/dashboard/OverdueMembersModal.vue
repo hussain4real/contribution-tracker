@@ -157,20 +157,24 @@ function formatCategory(category: string | null): string {
                             <div class="flex items-center gap-3">
                                 <div class="flex flex-col items-end gap-0.5">
                                     <span
-                                        class="text-sm font-semibold tabular-nums text-red-700 dark:text-red-400"
+                                        class="text-sm font-semibold text-red-700 tabular-nums dark:text-red-400"
                                     >
                                         {{ formatCurrency(member.balance) }}
                                     </span>
                                     <span
                                         v-if="member.total_paid > 0"
-                                        class="text-xs tabular-nums text-muted-foreground"
+                                        class="text-xs text-muted-foreground tabular-nums"
                                     >
                                         {{ formatCurrency(member.total_paid) }}
                                         paid
                                     </span>
                                 </div>
                                 <div class="flex items-center gap-1.5">
-                                    <Button size="sm" variant="outline" as-child>
+                                    <Button
+                                        size="sm"
+                                        variant="outline"
+                                        as-child
+                                    >
                                         <Link
                                             :href="
                                                 showContribution({

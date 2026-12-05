@@ -281,7 +281,9 @@ const progressPercentage = (): number => {
                     <!-- Stats Grid -->
                     <div class="grid grid-cols-3 gap-2 pt-2 sm:gap-4">
                         <div class="text-center">
-                            <div class="text-lg font-bold tabular-nums sm:text-2xl">
+                            <div
+                                class="text-lg font-bold tabular-nums sm:text-2xl"
+                            >
                                 {{ formatAmount(contribution.expected_amount) }}
                             </div>
                             <div
@@ -292,7 +294,7 @@ const progressPercentage = (): number => {
                         </div>
                         <div class="text-center">
                             <div
-                                class="text-lg font-bold tabular-nums text-emerald-700 dark:text-emerald-400 sm:text-2xl"
+                                class="text-lg font-bold text-emerald-700 tabular-nums sm:text-2xl dark:text-emerald-400"
                             >
                                 {{ formatAmount(contribution.total_paid) }}
                             </div>
@@ -343,7 +345,9 @@ const progressPercentage = (): number => {
             </Card>
 
             <Card v-if="can_record_payment">
-                <CardHeader class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <CardHeader
+                    class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+                >
                     <div>
                         <CardTitle>Reminder delivery</CardTitle>
                         <CardDescription>

@@ -223,7 +223,10 @@ export function useAppNavigation() {
         }
 
         const workspaceItems: NavItem[] = [];
-        if (canGenerateReports && hasSubscriptionFeature('whatsapp_messaging')) {
+        if (
+            canGenerateReports &&
+            hasSubscriptionFeature('whatsapp_messaging')
+        ) {
             workspaceItems.push({
                 title: 'WhatsApp Inbox',
                 href: whatsappInboxIndex(),

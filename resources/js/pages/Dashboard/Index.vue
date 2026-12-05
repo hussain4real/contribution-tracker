@@ -212,12 +212,16 @@ function formatCategory(category: string | null): string {
             <!-- Role-Specific Header Action Strip -->
             <div class="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                    <h1 class="text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
+                    <h1
+                        class="text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
+                    >
                         {{ page.props.family?.name ?? 'Dashboard' }}
                     </h1>
                     <p class="text-sm text-muted-foreground">
                         <template v-if="isAdminView && summary">
-                            {{ summary.total_members }} active members · {{ summary.current_month_collection_rate }}% collected this month
+                            {{ summary.total_members }} active members ·
+                            {{ summary.current_month_collection_rate }}%
+                            collected this month
                         </template>
                         <template v-else>
                             Your contribution status and family fund summary
@@ -248,7 +252,11 @@ function formatCategory(category: string | null): string {
                     </template>
                     <template v-else>
                         <Button
-                            v-if="canPayOnline && personal && personal.current_month_balance > 0"
+                            v-if="
+                                canPayOnline &&
+                                personal &&
+                                personal.current_month_balance > 0
+                            "
                             as-child
                             class="min-h-10"
                         >
@@ -313,7 +321,11 @@ function formatCategory(category: string | null): string {
                                 : 'border-red-200 bg-red-50 text-red-800 dark:border-red-800/60 dark:bg-red-950/60 dark:text-red-300'
                         "
                     >
-                        {{ (fund_balance ?? 0) >= 0 ? 'In surplus' : 'In deficit' }}
+                        {{
+                            (fund_balance ?? 0) >= 0
+                                ? 'In surplus'
+                                : 'In deficit'
+                        }}
                     </Badge>
                 </div>
                 <p
@@ -354,13 +366,21 @@ function formatCategory(category: string | null): string {
                         class="size-5 shrink-0 text-amber-800 dark:text-amber-300"
                         aria-hidden="true"
                     />
-                    <span class="text-sm font-medium text-amber-950 dark:text-amber-100">
+                    <span
+                        class="text-sm font-medium text-amber-950 dark:text-amber-100"
+                    >
                         {{ expense_requests_pending }} expense
-                        {{ expense_requests_pending === 1 ? 'request' : 'requests' }}
+                        {{
+                            expense_requests_pending === 1
+                                ? 'request'
+                                : 'requests'
+                        }}
                         awaiting review or payment
                     </span>
                 </div>
-                <span class="inline-flex items-center gap-1 text-xs font-semibold text-amber-900 dark:text-amber-200">
+                <span
+                    class="inline-flex items-center gap-1 text-xs font-semibold text-amber-900 dark:text-amber-200"
+                >
                     Review
                     <ArrowRight class="size-3.5" aria-hidden="true" />
                 </span>
@@ -420,9 +440,7 @@ function formatCategory(category: string | null): string {
                         v-if="member_statuses"
                         class="rounded-xl border border-border bg-card p-4 sm:p-6"
                     >
-                        <h2
-                            class="mb-4 text-lg font-semibold text-foreground"
-                        >
+                        <h2 class="mb-4 text-lg font-semibold text-foreground">
                             Member Contribution Status
                         </h2>
                         <div
@@ -432,134 +450,136 @@ function formatCategory(category: string | null): string {
                             No member contribution records for this period yet.
                         </div>
                         <template v-else>
-                        <div
-                            class="divide-y divide-border md:hidden"
-                        >
-                            <div
-                                v-for="member in member_statuses"
-                                :key="member.id"
-                                class="py-3"
-                            >
+                            <div class="divide-y divide-border md:hidden">
                                 <div
-                                    class="flex items-start justify-between gap-3"
+                                    v-for="member in member_statuses"
+                                    :key="member.id"
+                                    class="py-3"
                                 >
-                                    <div class="min-w-0">
+                                    <div
+                                        class="flex items-start justify-between gap-3"
+                                    >
+                                        <div class="min-w-0">
+                                            <Link
+                                                :href="
+                                                    showContribution({
+                                                        contribution:
+                                                            member.contribution_id,
+                                                    }).url
+                                                "
+                                                class="font-medium text-neutral-900 dark:text-neutral-100"
+                                            >
+                                                {{ member.name }}
+                                            </Link>
+                                            <p
+                                                class="mt-1 text-xs text-muted-foreground"
+                                            >
+                                                {{
+                                                    member.category_label ??
+                                                    formatCategory(
+                                                        member.category,
+                                                    )
+                                                }}
+                                            </p>
+                                        </div>
+                                        <StatusBadge
+                                            :status="
+                                                member.current_month_status
+                                            "
+                                        />
+                                    </div>
+                                    <div
+                                        class="mt-3 flex items-end justify-between gap-3"
+                                    >
+                                        <div>
+                                            <p
+                                                class="text-xs text-muted-foreground"
+                                            >
+                                                Outstanding
+                                            </p>
+                                            <p
+                                                class="font-semibold tabular-nums"
+                                                :class="{
+                                                    'text-foreground':
+                                                        member.accrued_balance ===
+                                                        0,
+                                                    'text-amber-700 dark:text-amber-400':
+                                                        member.accrued_balance >
+                                                            0 &&
+                                                        member.current_month_status !==
+                                                            'overdue',
+                                                    'text-red-700 dark:text-red-400':
+                                                        member.current_month_status ===
+                                                        'overdue',
+                                                }"
+                                            >
+                                                {{
+                                                    member.accrued_balance > 0
+                                                        ? formatCurrency(
+                                                              member.accrued_balance,
+                                                          )
+                                                        : '-'
+                                                }}
+                                            </p>
+                                        </div>
                                         <Link
+                                            v-if="
+                                                can_record_payments &&
+                                                member.accrued_balance > 0
+                                            "
                                             :href="
-                                                showContribution({
-                                                    contribution:
-                                                        member.contribution_id,
+                                                createPayment({
+                                                    member: member.id,
                                                 }).url
                                             "
-                                            class="font-medium text-neutral-900 dark:text-neutral-100"
+                                            class="app-tap rounded-md bg-primary px-3 py-2 text-xs font-medium text-primary-foreground"
                                         >
-                                            {{ member.name }}
+                                            Record payment
                                         </Link>
-                                        <p
-                                            class="mt-1 text-xs text-muted-foreground"
-                                        >
-                                            {{
-                                                member.category_label ??
-                                                formatCategory(member.category)
-                                            }}
-                                        </p>
                                     </div>
-                                    <StatusBadge
-                                        :status="member.current_month_status"
-                                    />
-                                </div>
-                                <div
-                                    class="mt-3 flex items-end justify-between gap-3"
-                                >
-                                    <div>
-                                        <p
-                                            class="text-xs text-muted-foreground"
-                                        >
-                                            Outstanding
-                                        </p>
-                                        <p
-                                            class="font-semibold tabular-nums"
-                                            :class="{
-                                                'text-foreground':
-                                                    member.accrued_balance ===
-                                                    0,
-                                                'text-amber-700 dark:text-amber-400':
-                                                    member.accrued_balance >
-                                                        0 &&
-                                                    member.current_month_status !==
-                                                        'overdue',
-                                                'text-red-700 dark:text-red-400':
-                                                    member.current_month_status ===
-                                                    'overdue',
-                                            }"
-                                        >
-                                            {{
-                                                member.accrued_balance > 0
-                                                    ? formatCurrency(
-                                                          member.accrued_balance,
-                                                      )
-                                                    : '-'
-                                            }}
-                                        </p>
-                                    </div>
-                                    <Link
-                                        v-if="
-                                            can_record_payments &&
-                                            member.accrued_balance > 0
-                                        "
-                                        :href="
-                                            createPayment({
-                                                member: member.id,
-                                            }).url
-                                        "
-                                        class="app-tap rounded-md bg-primary px-3 py-2 text-xs font-medium text-primary-foreground"
-                                    >
-                                        Record payment
-                                    </Link>
                                 </div>
                             </div>
-                        </div>
 
-                        <div class="hidden overflow-x-auto md:block">
-                            <table class="w-full text-left text-sm">
-                                <thead>
-                                    <tr
-                                        class="border-b border-neutral-200 dark:border-neutral-700"
-                                    >
-                                        <th
-                                            class="px-3 py-3 font-medium text-neutral-600 sm:px-4 dark:text-neutral-400"
+                            <div class="hidden overflow-x-auto md:block">
+                                <table class="w-full text-left text-sm">
+                                    <thead>
+                                        <tr
+                                            class="border-b border-neutral-200 dark:border-neutral-700"
                                         >
-                                            Member
-                                        </th>
-                                        <th
-                                            class="hidden px-3 py-3 font-medium text-neutral-600 sm:table-cell sm:px-4 dark:text-neutral-400"
-                                        >
-                                            Category
-                                        </th>
-                                        <th
-                                            class="px-3 py-3 font-medium text-neutral-600 sm:px-4 dark:text-neutral-400"
-                                        >
-                                            Status
-                                        </th>
-                                        <th
-                                            class="px-3 py-3 text-right font-medium text-neutral-600 sm:px-4 dark:text-neutral-400"
-                                        >
-                                            Balance
-                                        </th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    <MemberContributionStatus
-                                        v-for="member in member_statuses"
-                                        :key="member.id"
-                                        :member="member"
-                                        :can-record-payments="
-                                            can_record_payments ?? false
-                                        "
-                                    />
-                                </tbody>
-                            </table>
-                        </div>
+                                            <th
+                                                class="px-3 py-3 font-medium text-neutral-600 sm:px-4 dark:text-neutral-400"
+                                            >
+                                                Member
+                                            </th>
+                                            <th
+                                                class="hidden px-3 py-3 font-medium text-neutral-600 sm:table-cell sm:px-4 dark:text-neutral-400"
+                                            >
+                                                Category
+                                            </th>
+                                            <th
+                                                class="px-3 py-3 font-medium text-neutral-600 sm:px-4 dark:text-neutral-400"
+                                            >
+                                                Status
+                                            </th>
+                                            <th
+                                                class="px-3 py-3 text-right font-medium text-neutral-600 sm:px-4 dark:text-neutral-400"
+                                            >
+                                                Balance
+                                            </th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <MemberContributionStatus
+                                            v-for="member in member_statuses"
+                                            :key="member.id"
+                                            :member="member"
+                                            :can-record-payments="
+                                                can_record_payments ?? false
+                                            "
+                                        />
+                                    </tbody>
+                                </table>
+                            </div>
                         </template>
                     </div>
 
@@ -580,48 +600,30 @@ function formatCategory(category: string | null): string {
                     v-if="personal"
                     class="rounded-xl border border-border bg-card p-6"
                 >
-                    <h2
-                        class="mb-4 text-lg font-semibold text-foreground"
-                    >
+                    <h2 class="mb-4 text-lg font-semibold text-foreground">
                         Your Contribution Status
                     </h2>
                     <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                        <div
-                            class="rounded-lg bg-muted/60 p-4"
-                        >
-                            <p
-                                class="text-sm text-muted-foreground"
-                            >
+                        <div class="rounded-lg bg-muted/60 p-4">
+                            <p class="text-sm text-muted-foreground">
                                 Expected
                             </p>
                             <p
-                                class="mt-1 text-2xl font-semibold tabular-nums text-foreground"
+                                class="mt-1 text-2xl font-semibold text-foreground tabular-nums"
                             >
                                 {{ formatCurrency(personal.expected_amount) }}
                             </p>
                         </div>
-                        <div
-                            class="rounded-lg bg-muted/60 p-4"
-                        >
+                        <div class="rounded-lg bg-muted/60 p-4">
+                            <p class="text-sm text-muted-foreground">Paid</p>
                             <p
-                                class="text-sm text-muted-foreground"
-                            >
-                                Paid
-                            </p>
-                            <p
-                                class="mt-1 text-2xl font-semibold tabular-nums text-emerald-700 dark:text-emerald-400"
+                                class="mt-1 text-2xl font-semibold text-emerald-700 tabular-nums dark:text-emerald-400"
                             >
                                 {{ formatCurrency(personal.total_paid) }}
                             </p>
                         </div>
-                        <div
-                            class="rounded-lg bg-muted/60 p-4"
-                        >
-                            <p
-                                class="text-sm text-muted-foreground"
-                            >
-                                Balance
-                            </p>
+                        <div class="rounded-lg bg-muted/60 p-4">
+                            <p class="text-sm text-muted-foreground">Balance</p>
                             <p
                                 class="mt-1 text-2xl font-semibold tabular-nums"
                                 :class="
@@ -637,14 +639,8 @@ function formatCategory(category: string | null): string {
                                 }}
                             </p>
                         </div>
-                        <div
-                            class="rounded-lg bg-muted/60 p-4"
-                        >
-                            <p
-                                class="text-sm text-muted-foreground"
-                            >
-                                Status
-                            </p>
+                        <div class="rounded-lg bg-muted/60 p-4">
+                            <p class="text-sm text-muted-foreground">Status</p>
                             <div class="mt-2">
                                 <StatusBadge
                                     :status="personal.current_month_status"

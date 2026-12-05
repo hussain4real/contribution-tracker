@@ -168,7 +168,7 @@ function resetFilters(): void {
                     <div class="rounded-xl border bg-card p-4">
                         <p class="text-xs text-muted-foreground">Collected</p>
                         <p
-                            class="text-xl font-semibold tabular-nums text-emerald-700 dark:text-emerald-300"
+                            class="text-xl font-semibold text-emerald-700 tabular-nums dark:text-emerald-300"
                         >
                             {{ formatCurrency(summary.total_collected) }}
                         </p>
@@ -176,7 +176,7 @@ function resetFilters(): void {
                     <div class="rounded-xl border bg-card p-4">
                         <p class="text-xs text-muted-foreground">Outstanding</p>
                         <p
-                            class="text-xl font-semibold tabular-nums text-amber-700 dark:text-amber-300"
+                            class="text-xl font-semibold text-amber-700 tabular-nums dark:text-amber-300"
                         >
                             {{ formatCurrency(summary.total_outstanding) }}
                         </p>
@@ -188,7 +188,7 @@ function resetFilters(): void {
                         <p class="text-xl font-semibold tabular-nums">
                             {{ summary.collection_rate }}%
                         </p>
-                        <p class="text-xs tabular-nums text-muted-foreground">
+                        <p class="text-xs text-muted-foreground tabular-nums">
                             {{ summary.record_count }} records
                         </p>
                     </div>
@@ -207,18 +207,18 @@ function resetFilters(): void {
                         >From<input
                             v-model="form.date_from"
                             type="date"
-                            class="min-h-10 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            class="min-h-10 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     /></label>
                     <label class="grid gap-1 text-xs text-muted-foreground"
                         >To<input
                             v-model="form.date_to"
                             type="date"
-                            class="min-h-10 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            class="min-h-10 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     /></label>
                     <label class="grid gap-1 text-xs text-muted-foreground"
                         >Member<select
                             v-model="form.member_id"
-                            class="min-h-10 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            class="min-h-10 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                         >
                             <option value="">All members</option>
                             <option
@@ -233,7 +233,7 @@ function resetFilters(): void {
                     <label class="grid gap-1 text-xs text-muted-foreground"
                         >Category<select
                             v-model="form.category"
-                            class="min-h-10 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            class="min-h-10 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                         >
                             <option value="">All categories</option>
                             <option
@@ -248,7 +248,7 @@ function resetFilters(): void {
                     <label class="grid gap-1 text-xs text-muted-foreground"
                         >Status<select
                             v-model="form.status"
-                            class="min-h-10 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            class="min-h-10 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                         >
                             <option value="">All statuses</option>
                             <option
@@ -265,7 +265,7 @@ function resetFilters(): void {
                             v-model="form.min_outstanding"
                             min="0"
                             type="number"
-                            class="min-h-10 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            class="min-h-10 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     /></label>
                     <label
                         class="grid gap-1 text-xs text-muted-foreground xl:col-span-2"
@@ -277,7 +277,7 @@ function resetFilters(): void {
                                 v-model="form.search"
                                 type="search"
                                 placeholder="Member, email, or category"
-                                class="min-h-10 w-full rounded-md border border-input bg-background py-2 pr-3 pl-9 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                class="min-h-10 w-full rounded-md border border-input bg-background py-2 pr-3 pl-9 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                             /></div
                     ></label>
                 </div>
@@ -287,7 +287,7 @@ function resetFilters(): void {
                     <label class="grid gap-1 text-xs text-muted-foreground"
                         >Rows<select
                             v-model="form.per_page"
-                            class="min-h-10 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            class="min-h-10 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                         >
                             <option value="25">25</option>
                             <option value="50">50</option>
@@ -332,8 +332,9 @@ function resetFilters(): void {
                                     {{ row.member_name }}
                                 </Link>
                                 <p class="text-xs text-muted-foreground">
-                                    {{ row.period }} · {{ row.category_label }} ·
-                                    Due {{ row.due_date }}
+                                    {{ row.period }} ·
+                                    {{ row.category_label }} · Due
+                                    {{ row.due_date }}
                                 </p>
                             </div>
                             <StatusBadge :status="row.status" />
@@ -534,12 +535,7 @@ function resetFilters(): void {
                                     <span v-html="link.label" />
                                 </Link>
                             </Button>
-                            <Button
-                                v-else
-                                size="sm"
-                                variant="outline"
-                                disabled
-                            >
+                            <Button v-else size="sm" variant="outline" disabled>
                                 <span v-html="link.label" />
                             </Button>
                         </template>

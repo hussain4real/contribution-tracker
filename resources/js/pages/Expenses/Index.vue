@@ -169,7 +169,7 @@ function reverseExpense(): void {
                                 </p>
                             </div>
                             <p
-                                class="shrink-0 font-semibold tabular-nums text-red-700 dark:text-red-400"
+                                class="shrink-0 font-semibold text-red-700 tabular-nums dark:text-red-400"
                             >
                                 -{{ formatCurrency(expense.amount) }}
                             </p>
@@ -247,7 +247,7 @@ function reverseExpense(): void {
                                     >
                                 </td>
                                 <td
-                                    class="px-4 py-4 text-right font-medium tabular-nums text-red-700 sm:px-6 dark:text-red-400"
+                                    class="px-4 py-4 text-right font-medium text-red-700 tabular-nums sm:px-6 dark:text-red-400"
                                 >
                                     -{{ formatCurrency(expense.amount) }}
                                 </td>

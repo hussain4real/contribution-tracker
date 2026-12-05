@@ -21,8 +21,9 @@ class PricingController extends Controller
             ->get()
             ->map(fn (PlatformPlan $plan): array => PlatformPlanCatalog::subscriptionCard($plan));
 
-        $currentFamilySlug = $request->user()?->currentFamily?->slug
-            ?? $request->user()?->family?->slug;
+        $user = $request->user();
+        $currentFamily = $user !== null ? ($user->currentFamily ?? $user->family) : null;
+        $currentFamilySlug = $currentFamily?->slug;
 
         return Inertia::render('Pricing', [
             'plans' => $plans,

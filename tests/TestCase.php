@@ -162,7 +162,7 @@ abstract class TestCase extends BaseTestCase
     /**
      * @param  Model|class-string<Model>|string  $table
      */
-    public function assertDatabaseCount($table, int $count, mixed $connection = null): static
+    public function assertDatabaseCount($table, ?int $count = null, mixed $connection = null): static
     {
         parent::assertDatabaseCount($table, $count, $connection);
 

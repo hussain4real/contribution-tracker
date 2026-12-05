@@ -40,8 +40,7 @@ const errorConfig = computed(() => {
             description:
                 "The page you're looking for has moved or doesn't exist. Let's get you back on track.",
             icon: Search,
-            badgeClass:
-                'bg-muted text-muted-foreground',
+            badgeClass: 'bg-muted text-muted-foreground',
         },
         410: {
             title: 'Draft Expired',
@@ -137,7 +136,9 @@ function goBack(): void {
                     {{ errorConfig.title }}
                 </h1>
 
-                <p class="mx-auto mb-8 text-sm leading-relaxed text-muted-foreground">
+                <p
+                    class="mx-auto mb-8 text-sm leading-relaxed text-muted-foreground"
+                >
                     {{ errorConfig.description }}
                 </p>
 

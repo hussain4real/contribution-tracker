@@ -190,7 +190,7 @@ function getStatusColor(status: string): string {
                     <select
                         v-model="selectedMonth"
                         aria-label="Month"
-                        class="min-h-10 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        class="min-h-10 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     >
                         <option
                             v-for="(name, idx) in monthNames"
@@ -203,7 +203,7 @@ function getStatusColor(status: string): string {
                     <select
                         v-model="selectedYear"
                         aria-label="Year"
-                        class="min-h-10 rounded-md border border-input bg-background px-3 py-2 text-sm tabular-nums text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        class="min-h-10 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground tabular-nums focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     >
                         <option
                             v-for="y in [year - 2, year - 1, year, year + 1]"
@@ -244,7 +244,7 @@ function getStatusColor(status: string): string {
                                 Expected
                             </p>
                             <p
-                                class="text-xl font-semibold tabular-nums text-neutral-900 dark:text-neutral-100"
+                                class="text-xl font-semibold text-neutral-900 tabular-nums dark:text-neutral-100"
                             >
                                 {{ formatCurrency(summary.total_expected) }}
                             </p>
@@ -270,7 +270,7 @@ function getStatusColor(status: string): string {
                                 Collected
                             </p>
                             <p
-                                class="text-xl font-semibold tabular-nums text-emerald-700 dark:text-emerald-400"
+                                class="text-xl font-semibold text-emerald-700 tabular-nums dark:text-emerald-400"
                             >
                                 {{ formatCurrency(summary.total_collected) }}
                             </p>
@@ -296,7 +296,7 @@ function getStatusColor(status: string): string {
                                 Outstanding
                             </p>
                             <p
-                                class="text-xl font-semibold tabular-nums text-amber-700 dark:text-amber-400"
+                                class="text-xl font-semibold text-amber-700 tabular-nums dark:text-amber-400"
                             >
                                 {{ formatCurrency(summary.total_outstanding) }}
                             </p>
@@ -531,12 +531,12 @@ function getStatusColor(status: string): string {
                                     {{ member.category_label }}
                                 </td>
                                 <td
-                                    class="hidden px-6 py-4 text-right tabular-nums text-neutral-600 sm:table-cell dark:text-neutral-400"
+                                    class="hidden px-6 py-4 text-right text-neutral-600 tabular-nums sm:table-cell dark:text-neutral-400"
                                 >
                                     {{ formatCurrency(member.expected_amount) }}
                                 </td>
                                 <td
-                                    class="px-4 py-4 text-right tabular-nums text-emerald-700 sm:px-6 dark:text-emerald-400"
+                                    class="px-4 py-4 text-right text-emerald-700 tabular-nums sm:px-6 dark:text-emerald-400"
                                 >
                                     {{ formatCurrency(member.paid_amount) }}
                                 </td>

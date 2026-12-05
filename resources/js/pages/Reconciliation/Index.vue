@@ -353,10 +353,7 @@ function closePeriod(period: PeriodItem): void {
 }
 
 function confirmClosePeriod(): void {
-    if (
-        !closePeriodTarget.value ||
-        closingPeriod[closePeriodTarget.value.id]
-    ) {
+    if (!closePeriodTarget.value || closingPeriod[closePeriodTarget.value.id]) {
         return;
     }
 
@@ -516,7 +513,7 @@ function paginationLabel(label: string): string {
                         >{{ status.label }}</span
                     >
                     <strong
-                        class="mt-2 block text-2xl tabular-nums text-foreground"
+                        class="mt-2 block text-2xl text-foreground tabular-nums"
                         >{{ summary[status.value] ?? 0 }}</strong
                     >
                 </button>
@@ -641,7 +638,7 @@ function paginationLabel(label: string): string {
                             }}<select
                                 :name="`mapping[${field}]`"
                                 :required="field === 'date'"
-                                class="h-10 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                class="h-10 rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                             >
                                 <option value="">Not mapped</option>
                                 <option
@@ -728,7 +725,7 @@ function paginationLabel(label: string): string {
                         ><select
                             id="recon-status"
                             v-model="filterStatus"
-                            class="h-10 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            class="h-10 rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                         >
                             <option value="">All queues</option>
                             <option
@@ -745,7 +742,7 @@ function paginationLabel(label: string): string {
                         ><select
                             id="recon-direction"
                             v-model="filterDirection"
-                            class="h-10 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            class="h-10 rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                         >
                             <option value="">Money in and out</option>
                             <option value="credit">Money in</option>
@@ -773,8 +770,7 @@ function paginationLabel(label: string): string {
                                 />
                                 <strong class="text-lg tabular-nums">{{
                                     formatCurrency(transaction.amount)
-                                }}</strong
-                                ><span
+                                }}</strong><span
                                     class="rounded-full px-2 py-1 text-xs"
                                     :class="statusClasses(transaction.status)"
                                     >{{ transaction.status_label }}</span
@@ -818,7 +814,7 @@ function paginationLabel(label: string): string {
                                 />
                             </div>
                             <p
-                                class="mt-1 text-xs tabular-nums text-muted-foreground"
+                                class="mt-1 text-xs text-muted-foreground tabular-nums"
                             >
                                 {{ formatCurrency(transaction.linked_amount) }}
                                 linked ·
@@ -931,7 +927,7 @@ function paginationLabel(label: string): string {
                                 <select
                                     v-model="selectedTargets[transaction.id]"
                                     :data-test="`link-target-${transaction.id}`"
-                                    class="h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                    class="h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                                 >
                                     <option value="">
                                         Choose a ledger entry
@@ -996,12 +992,7 @@ function paginationLabel(label: string): string {
                                 {{ paginationLabel(link.label) }}
                             </Link>
                         </Button>
-                        <Button
-                            v-else
-                            size="sm"
-                            variant="outline"
-                            disabled
-                        >
+                        <Button v-else size="sm" variant="outline" disabled>
                             {{ paginationLabel(link.label) }}
                         </Button>
                     </template>
@@ -1223,7 +1214,7 @@ function paginationLabel(label: string): string {
                             ><select
                                 id="settlement-bank-tx"
                                 name="bank_transaction_id"
-                                class="h-10 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                class="h-10 rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                             >
                                 <option value="">
                                     Record difference without linking
@@ -1294,8 +1285,7 @@ function paginationLabel(label: string): string {
                             <div
                                 class="flex items-center justify-between gap-2"
                             >
-                                <strong>{{ settlement.reference }}</strong
-                                ><span
+                                <strong>{{ settlement.reference }}</strong><span
                                     class="tabular-nums"
                                     :class="
                                         settlement.difference === 0
@@ -1308,7 +1298,7 @@ function paginationLabel(label: string): string {
                                     }}</span
                                 >
                             </div>
-                            <p class="mt-1 tabular-nums text-muted-foreground">
+                            <p class="mt-1 text-muted-foreground tabular-nums">
                                 {{ settlement.transactions_count }} transactions
                                 · Gross
                                 {{ formatCurrency(settlement.gross_amount) }} ·

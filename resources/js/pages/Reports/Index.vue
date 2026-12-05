@@ -285,7 +285,7 @@ function confirmRemoveSchedule(): void {
                         >Report type<select
                             v-model="exportFilters.type"
                             name="type"
-                            class="min-h-10 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            class="min-h-10 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                         >
                             <option
                                 v-for="option in report_types"
@@ -300,7 +300,7 @@ function confirmRemoveSchedule(): void {
                         >Format<select
                             v-model="exportFilters.format"
                             name="format"
-                            class="min-h-10 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            class="min-h-10 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                         >
                             <option
                                 v-for="option in formats"
@@ -317,7 +317,7 @@ function confirmRemoveSchedule(): void {
                             name="date_from"
                             type="date"
                             required
-                            class="min-h-10 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            class="min-h-10 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     /></label>
                     <label class="grid gap-1 text-xs text-muted-foreground"
                         >To<input
@@ -325,13 +325,13 @@ function confirmRemoveSchedule(): void {
                             name="date_to"
                             type="date"
                             required
-                            class="min-h-10 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            class="min-h-10 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     /></label>
                     <label class="grid gap-1 text-xs text-muted-foreground"
                         >Member<select
                             v-model="exportFilters.member_id"
                             name="member_id"
-                            class="min-h-10 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            class="min-h-10 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                         >
                             <option value="">All members</option>
                             <option
@@ -347,7 +347,7 @@ function confirmRemoveSchedule(): void {
                         >Status<select
                             v-model="exportFilters.status"
                             name="status"
-                            class="min-h-10 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            class="min-h-10 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                         >
                             <option value="">All statuses</option>
                             <option value="paid">Paid</option>
@@ -362,14 +362,14 @@ function confirmRemoveSchedule(): void {
                             name="min_outstanding"
                             min="0"
                             type="number"
-                            class="min-h-10 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            class="min-h-10 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     /></label>
                     <label class="grid gap-1 text-xs text-muted-foreground"
                         >Search<input
                             v-model="exportFilters.search"
                             name="search"
                             type="search"
-                            class="min-h-10 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            class="min-h-10 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     /></label>
                     <p
                         v-if="exportError"
@@ -562,7 +562,9 @@ function confirmRemoveSchedule(): void {
                                 {{ schedule.report_type }} ·
                                 {{ schedule.format }} · {{ schedule.frequency }}
                             </p>
-                            <p class="text-xs tabular-nums text-muted-foreground">
+                            <p
+                                class="text-xs text-muted-foreground tabular-nums"
+                            >
                                 Next:
                                 {{
                                     new Date(

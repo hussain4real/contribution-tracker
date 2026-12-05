@@ -13,7 +13,7 @@ import { usePwaInstall } from '@/composables/usePwaInstall';
 import { Download } from '@lucide/vue';
 import { computed, onMounted, ref } from 'vue';
 
-const { isInstallable, isInstalled, init, install, dismiss } = usePwaInstall();
+const { isInstalled, init, install, dismiss } = usePwaInstall();
 
 const open = ref(false);
 const installing = ref(false);

@@ -418,13 +418,25 @@ function planHref(plan: Plan): ReturnType<typeof register> {
                         </Link>
                     </Button>
                     <template v-else>
-                        <Button as-child variant="ghost" size="sm" class="px-2 text-xs sm:px-3 sm:text-sm">
+                        <Button
+                            as-child
+                            variant="ghost"
+                            size="sm"
+                            class="px-2 text-xs sm:px-3 sm:text-sm"
+                        >
                             <Link :href="login()">Log in</Link>
                         </Button>
-                        <Button v-if="props.canRegister" as-child size="sm" class="px-2.5 text-xs sm:px-3 sm:text-sm">
+                        <Button
+                            v-if="props.canRegister"
+                            as-child
+                            size="sm"
+                            class="px-2.5 text-xs sm:px-3 sm:text-sm"
+                        >
                             <Link
                                 :href="
-                                    primaryPlan ? planHref(primaryPlan) : register()
+                                    primaryPlan
+                                        ? planHref(primaryPlan)
+                                        : register()
                                 "
                             >
                                 Get started
@@ -758,10 +770,10 @@ function planHref(plan: Plan): ReturnType<typeof register> {
                             More than 250 members? Start with
                             <span
                                 class="font-semibold text-slate-950 dark:text-white"
-                                >{{ organizationPlan.name }}</span
-                            >. The onboarding review confirms support load,
-                            payment volume, and migration needs before the group
-                            scales further.
+                                >{{ organizationPlan.name }}</span>. The
+                            onboarding review confirms support load, payment
+                            volume, and migration needs before the group scales
+                            further.
                         </p>
                         <Link :href="planHref(organizationPlan)">
                             <Button variant="outline" class="w-full sm:w-auto">
@@ -1068,7 +1080,11 @@ function planHref(plan: Plan): ReturnType<typeof register> {
                         </p>
                     </div>
 
-                    <Button as-child size="lg" class="w-full bg-emerald-500 text-emerald-950 hover:bg-emerald-400 sm:w-auto">
+                    <Button
+                        as-child
+                        size="lg"
+                        class="w-full bg-emerald-500 text-emerald-950 hover:bg-emerald-400 sm:w-auto"
+                    >
                         <Link :href="planHref(primaryPlan)">
                             {{ planActionLabel(primaryPlan) }}
                             <ArrowRight class="size-4" />

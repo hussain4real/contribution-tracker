@@ -504,7 +504,7 @@ async function reviewPayment(): Promise<void> {
                             v-model="method"
                             name="method"
                             required
-                            class="flex min-h-10 w-full rounded-md border border-input bg-background px-3 py-1.5 text-sm text-foreground shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            class="flex min-h-10 w-full rounded-md border border-input bg-background px-3 py-1.5 text-sm text-foreground shadow-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                         >
                             <option
                                 v-for="paymentMethod in paymentMethods"
@@ -585,7 +585,7 @@ async function reviewPayment(): Promise<void> {
                     </ul>
                     <p
                         v-if="reviewed.advance > 0"
-                        class="mt-3 text-sm tabular-nums text-amber-700 dark:text-amber-300"
+                        class="mt-3 text-sm text-amber-700 tabular-nums dark:text-amber-300"
                     >
                         {{ formatAmount(reviewed.advance) }} exceeds recorded
                         outstanding contributions and will be applied in

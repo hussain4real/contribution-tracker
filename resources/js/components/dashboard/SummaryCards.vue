@@ -60,7 +60,9 @@ function formatMonth(month: number, year: number): string {
                 </div>
                 <div>
                     <p class="text-sm text-muted-foreground">Total Members</p>
-                    <p class="text-2xl font-semibold tabular-nums text-foreground">
+                    <p
+                        class="text-2xl font-semibold text-foreground tabular-nums"
+                    >
                         {{ totalMembers }}
                     </p>
                 </div>
@@ -82,11 +84,13 @@ function formatMonth(month: number, year: number): string {
                 <div>
                     <p class="text-sm text-muted-foreground">Total Collected</p>
                     <p
-                        class="text-2xl font-semibold tabular-nums text-emerald-700 dark:text-emerald-400"
+                        class="text-2xl font-semibold text-emerald-700 tabular-nums dark:text-emerald-400"
                     >
                         {{ formatCurrency(totalCollected) }}
                     </p>
-                    <p class="mt-0.5 text-xs tabular-nums text-muted-foreground">
+                    <p
+                        class="mt-0.5 text-xs text-muted-foreground tabular-nums"
+                    >
                         This month:
                         {{ formatCurrency(currentMonthCollected) }}
                     </p>
@@ -105,7 +109,7 @@ function formatMonth(month: number, year: number): string {
                 <div>
                     <p class="text-sm text-muted-foreground">Outstanding</p>
                     <p
-                        class="text-2xl font-semibold tabular-nums text-amber-700 dark:text-amber-400"
+                        class="text-2xl font-semibold text-amber-700 tabular-nums dark:text-amber-400"
                     >
                         {{ formatCurrency(totalOutstanding) }}
                     </p>
@@ -161,7 +165,7 @@ function formatMonth(month: number, year: number): string {
                     Collection Rate
                 </h3>
                 <p
-                    class="mt-1 text-lg font-semibold tabular-nums text-foreground"
+                    class="mt-1 text-lg font-semibold text-foreground tabular-nums"
                 >
                     {{ collectionRate }}%
                 </p>
@@ -182,8 +186,7 @@ function formatMonth(month: number, year: number): string {
                 class="h-full rounded-full transition-all duration-500"
                 :class="{
                     'bg-emerald-600 dark:bg-emerald-400': collectionRate >= 80,
-                    'bg-amber-500':
-                        collectionRate >= 50 && collectionRate < 80,
+                    'bg-amber-500': collectionRate >= 50 && collectionRate < 80,
                     'bg-red-600 dark:bg-red-400': collectionRate < 50,
                 }"
                 :style="{ width: `${collectionRate}%` }"
@@ -237,7 +240,7 @@ function formatMonth(month: number, year: number): string {
                                 {{ formatMonth(row.month, row.year) }}
                             </td>
                             <td
-                                class="px-3 py-2 text-right tabular-nums text-muted-foreground"
+                                class="px-3 py-2 text-right text-muted-foreground tabular-nums"
                             >
                                 {{ formatCurrency(row.expected) }}
                             </td>
@@ -249,7 +252,9 @@ function formatMonth(month: number, year: number): string {
                                         : 'text-amber-700 dark:text-amber-400'
                                 "
                             >
-                                <span class="inline-flex items-center justify-end gap-1">
+                                <span
+                                    class="inline-flex items-center justify-end gap-1"
+                                >
                                     <CheckCircle2
                                         v-if="row.collected >= row.expected"
                                         class="size-3.5 shrink-0"

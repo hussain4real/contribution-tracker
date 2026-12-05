@@ -116,8 +116,7 @@ function dismissWhatsAppPrompt(): void {
             >
                 <span
                     >You are currently impersonating
-                    <strong>{{ impersonatedName }}</strong
-                    >.</span
+                    <strong>{{ impersonatedName }}</strong>.</span
                 >
                 <Button
                     variant="secondary"
@@ -139,7 +138,9 @@ function dismissWhatsAppPrompt(): void {
                         class="h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-300"
                         aria-hidden="true"
                     />
-                    <span class="truncate text-emerald-950 dark:text-emerald-100">
+                    <span
+                        class="truncate text-emerald-950 dark:text-emerald-100"
+                    >
                         Get contribution reminders on WhatsApp.
                     </span>
                 </div>

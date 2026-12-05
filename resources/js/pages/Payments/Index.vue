@@ -300,7 +300,7 @@ function reverseReceipt(): void {
                                     {{ member.category_label || 'No category' }}
                                 </p>
                                 <p
-                                    class="font-medium tabular-nums text-foreground"
+                                    class="font-medium text-foreground tabular-nums"
                                 >
                                     {{
                                         formatCurrency(member.monthly_amount)
@@ -313,9 +313,7 @@ function reverseReceipt(): void {
                 </div>
             </div>
 
-            <div
-                class="rounded-xl border border-border bg-card"
-            >
+            <div class="rounded-xl border border-border bg-card">
                 <div class="border-b px-6 py-4">
                     <h2 class="text-lg font-medium">Recent receipts</h2>
                     <p class="text-sm text-muted-foreground">
@@ -435,122 +433,142 @@ function reverseReceipt(): void {
 
                     <!-- Desktop Table -->
                     <div class="hidden overflow-x-auto md:block">
-                    <table class="w-full text-left text-sm">
-                        <thead class="border-b text-muted-foreground">
-                            <tr>
-                                <th class="px-6 py-3">Receipt</th>
-                                <th class="px-6 py-3">Member</th>
-                                <th class="px-6 py-3">Date / Method</th>
-                                <th class="px-6 py-3">Receipt delivery</th>
-                                <th class="px-6 py-3 text-right">Amount</th>
-                                <th class="px-6 py-3"></th>
-                            </tr>
-                        </thead>
-                        <tbody class="divide-y">
-                            <tr
-                                v-for="receipt in receipts"
-                                :key="receipt.id"
-                                :class="{ 'opacity-60': receipt.is_reversed }"
-                            >
-                                <td class="px-6 py-4 font-medium tabular-nums">
-                                    #{{ receipt.receipt_number }}
-                                    <span
-                                        v-if="receipt.is_reversed"
-                                        class="ml-2 text-xs text-amber-700 dark:text-amber-400"
-                                        >Reversed</span
+                        <table class="w-full text-left text-sm">
+                            <thead class="border-b text-muted-foreground">
+                                <tr>
+                                    <th class="px-6 py-3">Receipt</th>
+                                    <th class="px-6 py-3">Member</th>
+                                    <th class="px-6 py-3">Date / Method</th>
+                                    <th class="px-6 py-3">Receipt delivery</th>
+                                    <th class="px-6 py-3 text-right">Amount</th>
+                                    <th class="px-6 py-3"></th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y">
+                                <tr
+                                    v-for="receipt in receipts"
+                                    :key="receipt.id"
+                                    :class="{
+                                        'opacity-60': receipt.is_reversed,
+                                    }"
+                                >
+                                    <td
+                                        class="px-6 py-4 font-medium tabular-nums"
                                     >
-                                </td>
-                                <td class="px-6 py-4">
-                                    {{ receipt.member_name }}
-                                    <p class="text-xs text-muted-foreground">
-                                        {{ receipt.allocations_count }}
-                                        allocation(s)
-                                    </p>
-                                </td>
-                                <td class="px-6 py-4">
-                                    {{ receipt.paid_at }} · {{ receipt.method }}
-                                    <p
-                                        v-if="receipt.reference"
-                                        class="text-xs text-muted-foreground"
-                                    >
-                                        {{ receipt.reference }}
-                                    </p>
-                                </td>
-                                <td class="px-6 py-4">
-                                    <p
-                                        v-if="!receipt.deliveries.length"
-                                        class="text-muted-foreground"
-                                    >
-                                        No delivery history
-                                    </p>
-                                    <p
-                                        v-for="delivery in receipt.deliveries"
-                                        :key="delivery.id"
-                                    >
-                                        {{
-                                            delivery.channel === 'mail'
-                                                ? 'Email'
-                                                : 'WhatsApp'
-                                        }}:
-                                        {{
-                                            deliveryStatus(
-                                                delivery.status,
-                                                delivery.channel,
-                                            )
-                                        }}
+                                        #{{ receipt.receipt_number }}
                                         <span
-                                            v-if="delivery.failure_reason"
-                                            class="block text-xs text-muted-foreground"
-                                            >{{ delivery.failure_reason }}</span
+                                            v-if="receipt.is_reversed"
+                                            class="ml-2 text-xs text-amber-700 dark:text-amber-400"
+                                            >Reversed</span
                                         >
+                                    </td>
+                                    <td class="px-6 py-4">
+                                        {{ receipt.member_name }}
+                                        <p
+                                            class="text-xs text-muted-foreground"
+                                        >
+                                            {{ receipt.allocations_count }}
+                                            allocation(s)
+                                        </p>
+                                    </td>
+                                    <td class="px-6 py-4">
+                                        {{ receipt.paid_at }} ·
+                                        {{ receipt.method }}
+                                        <p
+                                            v-if="receipt.reference"
+                                            class="text-xs text-muted-foreground"
+                                        >
+                                            {{ receipt.reference }}
+                                        </p>
+                                    </td>
+                                    <td class="px-6 py-4">
+                                        <p
+                                            v-if="!receipt.deliveries.length"
+                                            class="text-muted-foreground"
+                                        >
+                                            No delivery history
+                                        </p>
+                                        <p
+                                            v-for="delivery in receipt.deliveries"
+                                            :key="delivery.id"
+                                        >
+                                            {{
+                                                delivery.channel === 'mail'
+                                                    ? 'Email'
+                                                    : 'WhatsApp'
+                                            }}:
+                                            {{
+                                                deliveryStatus(
+                                                    delivery.status,
+                                                    delivery.channel,
+                                                )
+                                            }}
+                                            <span
+                                                v-if="delivery.failure_reason"
+                                                class="block text-xs text-muted-foreground"
+                                                >{{
+                                                    delivery.failure_reason
+                                                }}</span
+                                            >
+                                            <Button
+                                                v-if="delivery.can_retry"
+                                                size="sm"
+                                                variant="ghost"
+                                                @click="
+                                                    retryDelivery(
+                                                        delivery.id,
+                                                        delivery.status,
+                                                    )
+                                                "
+                                                >Retry</Button
+                                            >
+                                        </p>
+                                    </td>
+                                    <td
+                                        class="px-6 py-4 text-right font-semibold tabular-nums"
+                                    >
+                                        {{
+                                            formatCurrency(receipt.total_amount)
+                                        }}
+                                    </td>
+                                    <td class="px-6 py-4 text-right">
                                         <Button
-                                            v-if="delivery.can_retry"
                                             size="sm"
                                             variant="ghost"
+                                            as-child
+                                        >
+                                            <a
+                                                :href="
+                                                    PaymentReceiptController({
+                                                        payment_batch:
+                                                            receipt.id,
+                                                    }).url
+                                                "
+                                            >
+                                                <Download
+                                                    class="mr-2 h-4 w-4"
+                                                />
+                                                Receipt
+                                            </a>
+                                        </Button>
+                                        <Button
+                                            v-if="receipt.can_reverse"
+                                            size="sm"
+                                            variant="ghost"
+                                            class="text-red-700 dark:text-red-400"
                                             @click="
-                                                retryDelivery(
-                                                    delivery.id,
-                                                    delivery.status,
-                                                )
-                                            "
-                                            >Retry</Button
-                                        >
-                                    </p>
-                                </td>
-                                <td class="px-6 py-4 text-right font-semibold tabular-nums">
-                                    {{ formatCurrency(receipt.total_amount) }}
-                                </td>
-                                <td class="px-6 py-4 text-right">
-                                    <Button size="sm" variant="ghost" as-child>
-                                        <a
-                                            :href="
-                                                PaymentReceiptController({
-                                                    payment_batch: receipt.id,
-                                                }).url
+                                                reversalTarget = receipt;
+                                                reversalReason = '';
+                                                reversalError = '';
                                             "
                                         >
-                                            <Download class="mr-2 h-4 w-4" />
-                                            Receipt
-                                        </a>
-                                    </Button>
-                                    <Button
-                                        v-if="receipt.can_reverse"
-                                        size="sm"
-                                        variant="ghost"
-                                        class="text-red-700 dark:text-red-400"
-                                        @click="
-                                            reversalTarget = receipt;
-                                            reversalReason = '';
-                                            reversalError = '';
-                                        "
-                                    >
-                                        <RotateCcw class="mr-2 h-4 w-4" />
-                                        Reverse
-                                    </Button>
-                                </td>
-                            </tr>
-                        </tbody>
-                    </table>
+                                            <RotateCcw class="mr-2 h-4 w-4" />
+                                            Reverse
+                                        </Button>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
                     </div>
                 </template>
             </div>

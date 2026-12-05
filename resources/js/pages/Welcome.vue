@@ -189,14 +189,29 @@ function featureLabel(feature: string): string {
                         Pricing
                     </Link>
                     <ThemeToggle />
-                    <Button v-if="$page.props.auth.user" as-child variant="default" size="sm">
+                    <Button
+                        v-if="$page.props.auth.user"
+                        as-child
+                        variant="default"
+                        size="sm"
+                    >
                         <Link :href="dashboard()"> Dashboard </Link>
                     </Button>
                     <template v-else>
-                        <Button as-child variant="ghost" size="sm" class="px-2 text-xs sm:px-3 sm:text-sm">
+                        <Button
+                            as-child
+                            variant="ghost"
+                            size="sm"
+                            class="px-2 text-xs sm:px-3 sm:text-sm"
+                        >
                             <Link :href="login()"> Log in </Link>
                         </Button>
-                        <Button v-if="props.canRegister" as-child size="sm" class="px-2.5 text-xs sm:px-3 sm:text-sm">
+                        <Button
+                            v-if="props.canRegister"
+                            as-child
+                            size="sm"
+                            class="px-2.5 text-xs sm:px-3 sm:text-sm"
+                        >
                             <Link :href="register()"> Get started </Link>
                         </Button>
                     </template>

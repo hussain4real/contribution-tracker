@@ -64,7 +64,11 @@ function formatNotificationMessage(notification: AppNotification): string {
 <template>
     <DropdownMenu>
         <DropdownMenuTrigger as-child>
-            <Button variant="ghost" size="icon" class="relative size-10 md:size-9">
+            <Button
+                variant="ghost"
+                size="icon"
+                class="relative size-10 md:size-9"
+            >
                 <Bell class="h-4 w-4" />
                 <span
                     v-if="unreadCount > 0"

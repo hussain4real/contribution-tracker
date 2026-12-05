@@ -147,7 +147,7 @@ function changeSchedule(template: ExpenseTemplate) {
                         <select
                             id="expense-template-category"
                             v-model="form.expense_category_id"
-                            class="min-h-11 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            class="min-h-11 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                             :aria-invalid="
                                 Boolean(form.errors.expense_category_id)
                             "

@@ -54,7 +54,7 @@ const tabs = computed(() => [
             :key="tab.key"
             :href="tab.href"
             :aria-current="current === tab.key ? 'page' : undefined"
-            class="app-tap inline-flex min-h-10 items-center rounded-lg px-3 py-2 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            class="app-tap inline-flex min-h-10 items-center rounded-lg px-3 py-2 text-sm font-medium transition focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             :class="
                 current === tab.key
                     ? 'bg-card font-semibold text-primary shadow-xs'

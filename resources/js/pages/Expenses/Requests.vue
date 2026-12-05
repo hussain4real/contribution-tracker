@@ -152,7 +152,7 @@ function requestStatusClass(status: string): string {
                 <label class="grid gap-1 text-sm font-medium"
                     >Expense category<select
                         v-model="form.expense_category_id"
-                        class="block min-h-11 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        class="block min-h-11 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     >
                         <option value="">Uncategorized</option>
                         <option
@@ -171,21 +171,21 @@ function requestStatusClass(status: string): string {
                         min="1"
                         step="1"
                         required
-                        class="block min-h-11 w-full rounded-md border border-input bg-background px-3 text-sm tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        class="block min-h-11 w-full rounded-md border border-input bg-background px-3 text-sm tabular-nums focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 /></label>
                 <label class="grid gap-1 text-sm font-medium"
                     >Description<input
                         v-model="form.description"
                         maxlength="1000"
                         required
-                        class="block min-h-11 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        class="block min-h-11 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 /></label>
                 <label class="grid gap-1 text-sm font-medium"
                     >Expense date<input
                         v-model="form.spent_at"
                         type="date"
                         required
-                        class="block min-h-11 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        class="block min-h-11 rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 /></label>
                 <ExpenseBudgetPreview
                     :category="form.expense_category_id"
@@ -235,7 +235,10 @@ function requestStatusClass(status: string): string {
             <p v-if="error" role="alert" class="text-destructive">
                 {{ error }}
             </p>
-            <p v-if="!requests.data.length" class="text-sm text-muted-foreground">
+            <p
+                v-if="!requests.data.length"
+                class="text-sm text-muted-foreground"
+            >
                 No expense requests yet.
             </p>
             <article
@@ -255,7 +258,10 @@ function requestStatusClass(status: string): string {
                     </div>
                     <Badge
                         variant="outline"
-                        :class="['capitalize', requestStatusClass(request.status)]"
+                        :class="[
+                            'capitalize',
+                            requestStatusClass(request.status),
+                        ]"
                     >
                         {{ request.status }}
                     </Badge>
@@ -263,11 +269,17 @@ function requestStatusClass(status: string): string {
                 <ExpenseBudgetNotice :advisory="request.budget_advisory" />
                 <p class="text-sm text-muted-foreground">
                     {{ request.requester }} · {{ request.spent_at }}
-                    <span v-if="request.is_reversed" class="font-medium text-amber-700 dark:text-amber-400">
+                    <span
+                        v-if="request.is_reversed"
+                        class="font-medium text-amber-700 dark:text-amber-400"
+                    >
                         · Payment reversed
                     </span>
                 </p>
-                <p v-if="request.status !== 'draft'" class="text-sm tabular-nums">
+                <p
+                    v-if="request.status !== 'draft'"
+                    class="text-sm tabular-nums"
+                >
                     {{ request.approved }} of {{ request.required }} independent
                     approvals
                 </p>
@@ -292,13 +304,18 @@ function requestStatusClass(status: string): string {
                         }}{{ entry.reason ? ' · ' + entry.reason : '' }}
                     </li>
                 </ul>
-                <div v-if="request.can_decide" class="space-y-2 rounded-lg border border-border bg-muted/30 p-3">
+                <div
+                    v-if="request.can_decide"
+                    class="space-y-2 rounded-lg border border-border bg-muted/30 p-3"
+                >
                     <div class="flex flex-wrap gap-2">
                         <Button
                             type="button"
                             class="min-h-11"
                             :disabled="processing"
-                            :aria-label="'Approve expense request ' + request.id"
+                            :aria-label="
+                                'Approve expense request ' + request.id
+                            "
                             @click="decision(request, 'approved')"
                         >
                             Approve request #{{ request.id }}
@@ -308,7 +325,7 @@ function requestStatusClass(status: string): string {
                         >Reason for rejection<input
                             v-model="reasons[request.id]"
                             maxlength="1000"
-                            class="mt-1 block min-h-11 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            class="mt-1 block min-h-11 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     /></label>
                     <Button
                         type="button"
