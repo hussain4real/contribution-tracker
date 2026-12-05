@@ -282,12 +282,18 @@ class CampaignController extends Controller
             'allocations' => $allocations,
             'report' => $isOfficer ? $reports->summary($campaign) : null,
             'can' => [
-                'update' => $user->can('update', $campaign),
-                'activate' => $user->can('activate', $campaign),
-                'record_payment' => $user->can('recordPayment', $campaign),
-                'waive' => $user->can('waive', $campaign),
-                'close' => $user->can('close', $campaign),
-                'cancel' => $user->can('cancel', $campaign),
+                'update' => $user->can('update', $campaign)
+                    && in_array($campaign->status, [CampaignStatus::Draft, CampaignStatus::Active], true),
+                'activate' => $user->can('activate', $campaign)
+                    && $campaign->status === CampaignStatus::Draft,
+                'record_payment' => $user->can('recordPayment', $campaign)
+                    && $campaign->status === CampaignStatus::Active,
+                'waive' => $user->can('waive', $campaign)
+                    && $campaign->status === CampaignStatus::Active,
+                'close' => $user->can('close', $campaign)
+                    && $campaign->status === CampaignStatus::Active,
+                'cancel' => $user->can('cancel', $campaign)
+                    && in_array($campaign->status, [CampaignStatus::Draft, CampaignStatus::Active], true),
             ],
             'payment_methods' => array_map(fn (PaymentMethod $method): array => [
                 'value' => $method->value,

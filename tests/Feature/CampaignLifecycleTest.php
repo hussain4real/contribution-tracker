@@ -63,6 +63,17 @@ it('creates, activates, closes, and cancels campaigns while keeping member view 
     expect($campaign->refresh()->status)->toBe(CampaignStatus::Active)
         ->and($campaign->obligations()->count())->toBe(3);
 
+    $this->actingAs($admin)
+        ->get(route('campaigns.show', ['current_family' => $family->slug, 'campaign' => $campaign->id]))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('Campaigns/Show')
+            ->where('can.activate', false)
+            ->where('can.record_payment', true)
+            ->where('can.close', true)
+            ->where('can.cancel', true)
+        );
+
     $fmOne = FamilyMembership::query()->where('family_id', $family->id)->where('user_id', $memberOne->id)->firstOrFail();
 
     $this->actingAs($memberOne)
