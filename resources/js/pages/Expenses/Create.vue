@@ -207,7 +207,7 @@ async function queueOfflineExpense(): Promise<void> {
                         required
                         min="1"
                         step="1"
-                        @change="validate('amount')"
+                        @change="if (isOnline) validate('amount');"
                     />
                     <InputError :message="errors.amount" />
                 </div>
@@ -223,7 +223,7 @@ async function queueOfflineExpense(): Promise<void> {
                         placeholder="e.g., Transport to meeting, Phone calls"
                         required
                         maxlength="1000"
-                        @change="validate('description')"
+                        @change="if (isOnline) validate('description');"
                     />
                     <InputError :message="errors.description" />
                 </div>

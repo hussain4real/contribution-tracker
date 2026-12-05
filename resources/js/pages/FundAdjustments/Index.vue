@@ -311,7 +311,7 @@ function resetForm(): void {
                                 :placeholder="`Enter amount in ${currency}`"
                                 required
                                 step="1"
-                                @change="validate('amount')"
+                                @change="if (isOnline) validate('amount');"
                             />
                             <InputError :message="errors.amount" />
                         </div>
@@ -338,7 +338,7 @@ function resetForm(): void {
                             placeholder="e.g., Opening balance or bank correction"
                             required
                             maxlength="1000"
-                            @change="validate('description')"
+                            @change="if (isOnline) validate('description');"
                         />
                         <InputError :message="errors.description" />
                     </div>

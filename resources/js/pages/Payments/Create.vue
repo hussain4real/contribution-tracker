@@ -480,7 +480,7 @@ async function reviewPayment(): Promise<void> {
                         required
                         min="1"
                         step="1"
-                        @change="validate('amount')"
+                        @change="if (isOnline) validate('amount');"
                     />
                     <InputError :message="errors.amount" />
                     <p class="text-xs text-muted-foreground">
@@ -593,7 +593,7 @@ async function reviewPayment(): Promise<void> {
                         v-model="notes"
                         placeholder="e.g., Cash payment, Bank transfer ref: ABC123"
                         maxlength="500"
-                        @change="validate('notes')"
+                        @change="if (isOnline) validate('notes');"
                     />
 
                     <p
