@@ -13,7 +13,11 @@ const INERTIA_PAGES_CACHE = 'inertia-pages-v4';
 export default defineConfig({
     plugins: [
         laravel({
-            input: ['resources/js/app.ts', 'resources/css/app.css'],
+            input: [
+                'resources/js/app.ts',
+                'resources/css/app.css',
+                'resources/css/ai-usage.css',
+            ],
             refresh: true,
             fonts: [
                 bunny('Instrument Sans', {

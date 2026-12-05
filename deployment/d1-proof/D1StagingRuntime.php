@@ -464,7 +464,8 @@ final class D1StagingRuntime
 
     private static function scopePredicate(string $table, string $ddl, ?int $familyId, ?int $actorId): string
     {
-        if ($table === 'sessions') {
+        // Sessions and AI usage are queried directly and are excluded from ledger snapshots.
+        if (in_array($table, ['sessions', 'ai_usage_events'], true)) {
             return ' where 0';
         }
         if ($familyId === null) {
