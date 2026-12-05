@@ -52,17 +52,32 @@ test('environment-specific AI secrets replace the provider without changing othe
         AI_ENV: JSON.stringify({OPENAI_API_KEY: 'new-key'})}).OPENAI_API_KEY, 'new-key');
 });
 
-test('the hosted transcription model takes precedence over earlier settings', () => {
+test('the hosted OpenAI transcription model remains the default without an explicit AI override', () => {
     for (const environment of ['d1-staging', 'production']) {
         const config = containerEnvironment({
             CONTAINER_ENV: JSON.stringify({APP_ENV: environment, OPENAI_TRANSCRIPTION_MODEL: 'gpt-4o-mini-transcribe'}),
-            AI_ENV: JSON.stringify({OPENAI_API_KEY: 'fixture-key', AI_TRANSCRIPTION_PROVIDER: 'gemini'}),
+            AI_ENV: JSON.stringify({OPENAI_API_KEY: 'fixture-key'}),
             OPENAI_TRANSCRIPTION_MODEL: 'gpt-transcribe',
         });
         assert.equal(config.AI_TRANSCRIPTION_PROVIDER, 'openai');
         assert.equal(config.OPENAI_TRANSCRIPTION_MODEL, 'gpt-transcribe');
         assert.equal(config.OPENAI_API_KEY, 'fixture-key');
     }
+});
+
+test('the AI secret can switch production chat and transcription to Gemini', () => {
+    const base = {APP_ENV: 'production', D1_PRODUCTION_ENABLED: 'true'};
+    const integrations = {GEMINI_API_KEY: 'existing-gemini-key', OPENAI_API_KEY: 'old-openai-key',
+        GITHUB_RELEASES_TOKEN: 'existing-github-key'};
+    const ai = {AI_AGENT_PROVIDER: 'gemini', AI_AGENT_MODEL: 'gemini-3.6-flash',
+        AI_TRANSCRIPTION_PROVIDER: 'gemini', GEMINI_TRANSCRIPTION_MODEL: 'gemini-3.5-flash', OPENAI_API_KEY: ''};
+    const bindings = {CONTAINER_ENV: JSON.stringify(base), APPLICATION_INTEGRATION_ENV: JSON.stringify(integrations),
+        OPENAI_TRANSCRIPTION_MODEL: 'gpt-transcribe'};
+
+    assert.deepEqual(containerEnvironment({...bindings, AI_ENV: JSON.stringify(ai)}),
+        {...base, ...integrations, ...ai, OPENAI_TRANSCRIPTION_MODEL: 'gpt-transcribe'});
+    assert.equal(containerEnvironment({...bindings, AI_ENV: JSON.stringify({...ai, GEMINI_API_KEY: 'new-gemini-key'})})
+        .GEMINI_API_KEY, 'new-gemini-key');
 });
 
 test('AI secrets reject malformed values and changes to unrelated application configuration', () => {
