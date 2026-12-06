@@ -9,25 +9,39 @@ use App\Ai\Agents\ExpenseRecordingAgent;
 use App\Ai\Agents\FamilyAssistant;
 use App\Ai\Agents\FundAdjustmentRecordingAgent;
 use App\Ai\Agents\FundBalanceAgent;
-use App\Ai\Agents\InvitationAgent;
 use App\Ai\Agents\MemberStatusAgent;
 use App\Ai\Agents\PaymentRecordingAgent;
 use App\Ai\Middleware\LogPrompts;
+use App\Ai\Tools\ChangeFamilyWorkflow;
+use App\Ai\Tools\FamilyWorkflowQuery;
+use App\Ai\Tools\SendInvitation;
 use App\Models\Family;
 use App\Models\User;
 use Laravel\Ai\Enums\Lab;
 use Laravel\Ai\Prompts\AgentPrompt;
 
-it('uses configured provider and model values', function () {
+it('uses configured provider and model values', function (string $provider, string $model) {
     config([
-        'ai.agent.provider' => 'ollama',
-        'ai.agent.model' => 'llama3.2',
+        'ai.agent.provider' => $provider,
+        'ai.agent.model' => $model,
     ]);
 
     $agent = new FamilyAssistant(User::factory()->create());
 
-    expect($agent->provider())->toBe('ollama')
-        ->and($agent->model())->toBe('llama3.2');
+    expect($agent->provider())->toBe($provider)
+        ->and($agent->model())->toBe($model);
+})->with([
+    'openai' => ['openai', 'gpt-6.1-terra'],
+    'ollama override' => ['ollama', 'llama3.2'],
+]);
+
+it('defaults to OpenAI Terra when agent configuration is unavailable', function () {
+    config(['ai.agent' => null]);
+
+    $agent = new FamilyAssistant(User::factory()->create());
+
+    expect($agent->provider())->toBe('openai')
+        ->and($agent->model())->toBe('gpt-6.1-terra');
 });
 
 it('builds instructions for members without a family workspace', function () {
@@ -44,7 +58,7 @@ it('builds instructions for members without a family workspace', function () {
         ->toContain('Coordinator')
         ->toContain('Each sub-agent runs in isolation')
         ->toContain('Cannot record expenses, payments, or fund adjustments')
-        ->toContain('Cannot generate contributions or send invitations')
+        ->toContain('Cannot generate contributions')
         ->toContain('All monetary values are in ₦');
 });
 
@@ -64,7 +78,7 @@ it('builds instructions with elevated role capabilities and family currency', fu
         ->toContain('the "Smith Family" family contribution tracking group')
         ->toContain('You are speaking with Ada (role: admin)')
         ->toContain('contribution_analysis, expense_analysis, fund_balance, and member_status')
-        ->toContain('delegate the same exact action details again WITH confirmed=true')
+        ->toContain('Chat confirmation never posts these records')
         ->toContain('Can record expenses for the family')
         ->toContain('Can generate monthly contribution records for all members')
         ->toContain('All monetary values are in NGN')
@@ -91,6 +105,8 @@ it('exposes tools based on the authenticated user role', function (string $state
             ExpenseAnalysisAgent::class,
             FundBalanceAgent::class,
             MemberStatusAgent::class,
+            FamilyWorkflowQuery::class,
+            ChangeFamilyWorkflow::class,
         ],
     ],
     'financial secretary' => [
@@ -100,9 +116,13 @@ it('exposes tools based on the authenticated user role', function (string $state
             ExpenseAnalysisAgent::class,
             FundBalanceAgent::class,
             MemberStatusAgent::class,
+            FamilyWorkflowQuery::class,
+            ChangeFamilyWorkflow::class,
+            FamilyWorkflowQuery::class,
             PaymentRecordingAgent::class,
             ExpenseRecordingAgent::class,
             FundAdjustmentRecordingAgent::class,
+            SendInvitation::class,
         ],
     ],
     'admin' => [
@@ -112,11 +132,14 @@ it('exposes tools based on the authenticated user role', function (string $state
             ExpenseAnalysisAgent::class,
             FundBalanceAgent::class,
             MemberStatusAgent::class,
+            FamilyWorkflowQuery::class,
+            ChangeFamilyWorkflow::class,
+            FamilyWorkflowQuery::class,
             PaymentRecordingAgent::class,
             ExpenseRecordingAgent::class,
             FundAdjustmentRecordingAgent::class,
             ContributionGenerationAgent::class,
-            InvitationAgent::class,
+            SendInvitation::class,
         ],
     ],
 ]);
@@ -153,4 +176,13 @@ it('can be faked with the Laravel AI testing API', function () {
         fn (AgentPrompt $prompt): bool => $prompt->contains('current family balance')
             && $prompt->agent instanceof FamilyAssistant,
     );
+});
+
+it('grounds coordinator and specialist instructions in the selected workspace', function () {
+    $primary = Family::factory()->create(['name' => 'Primary family', 'currency' => 'NGN']);
+    $selected = Family::factory()->create(['name' => 'Selected family', 'currency' => 'QAR']);
+    $user = User::factory()->admin()->create(['family_id' => $primary->id, 'current_family_id' => $selected->id]);
+    $user->families()->attach($selected->id, ['role' => 'member']);
+    expect((string) (new FamilyAssistant($user))->instructions())->toContain('Selected family')->toContain('QAR')->not->toContain('Primary family');
+    expect((new ContributionAnalysisAgent($user))->instructions())->toContain('Selected family')->toContain('role: member');
 });

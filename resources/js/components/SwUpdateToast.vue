@@ -22,7 +22,7 @@ onMounted(() => {
     >
         <div
             v-if="needRefresh"
-            class="fixed bottom-4 left-1/2 z-50 flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 items-center gap-3 rounded-lg border bg-background p-4 shadow-lg"
+            class="fixed bottom-20 left-1/2 z-50 flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 items-center gap-3 rounded-lg border bg-background p-4 shadow-lg md:bottom-4"
         >
             <div class="flex-1">
                 <p class="text-sm font-medium">Update available</p>

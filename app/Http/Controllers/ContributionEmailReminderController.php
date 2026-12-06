@@ -7,6 +7,7 @@ namespace App\Http\Controllers;
 use App\Models\Contribution;
 use App\Models\User;
 use App\Notifications\ContributionReminderNotification;
+use App\Services\QueueContributionReminder;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Auth;
@@ -45,12 +46,16 @@ class ContributionEmailReminderController extends Controller
             return back()->with('error', 'This contribution is already fully paid.');
         }
 
-        $type = CarbonImmutable::now()->day >= 28 ? 'follow_up' : 'reminder';
+        $type = CarbonImmutable::now()->startOfDay()->greaterThanOrEqualTo($contribution->due_date->startOfDay())
+            ? 'follow_up'
+            : 'reminder';
 
-        $member->notify(
-            (new ContributionReminderNotification($contribution, $type))->onlyChannels(['mail'])
-        );
+        $notification = (new ContributionReminderNotification($contribution, $type))->onlyChannels(['mail']);
+        if ($notification->via($member) === []) {
+            return back()->with('error', 'This member has disabled email contribution reminders.');
+        }
+        app(QueueContributionReminder::class)->queue($member, $notification);
 
-        return back()->with('success', "Email reminder sent to {$member->name}.");
+        return back()->with('success', "Email reminder queued for {$member->name}.");
     }
 }

@@ -34,6 +34,7 @@ class ContributionRegisterRequest extends FormRequest
             'category' => ['nullable', 'string', 'max:100'],
             'status' => ['nullable', Rule::in(array_map(fn (PaymentStatus $status): string => $status->value, PaymentStatus::cases()))],
             'min_outstanding' => ['nullable', 'integer', 'min:0'],
+            'branch_id' => ['nullable', 'integer'],
             'search' => ['nullable', 'string', 'max:100'],
             'per_page' => ['nullable', 'integer', Rule::in([25, 50, 100])],
             'page' => ['nullable', 'integer', 'min:1'],
@@ -52,6 +53,7 @@ class ContributionRegisterRequest extends FormRequest
             'category' => $validated['category'] ?? null,
             'status' => $validated['status'] ?? null,
             'min_outstanding' => $this->nullableInteger($validated['min_outstanding'] ?? null),
+            'branch_id' => $this->nullableInteger($validated['branch_id'] ?? null),
             'search' => $validated['search'] ?? null,
             'per_page' => $this->nullableInteger($validated['per_page'] ?? null) ?? 25,
         ];

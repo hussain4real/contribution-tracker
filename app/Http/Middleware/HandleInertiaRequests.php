@@ -4,15 +4,20 @@ declare(strict_types=1);
 
 namespace App\Http\Middleware;
 
+use App\Enums\FamilyPermission;
 use App\Features\AiAssistant;
+use App\Features\PaystackAutopay;
 use App\Features\PredictiveAnalytics;
 use App\Models\Family;
+use App\Models\FamilyBranch;
 use App\Models\FamilyCategory;
 use App\Models\FamilyMembership;
-use App\Models\PlatformPlan;
 use App\Models\User;
+use App\Services\AiFamilyWorkflows;
+use App\Services\BranchScope;
+use App\Services\FamilyEntitlements;
+use App\Services\FamilyFinancialVisibility;
 use App\Services\GitHubReleaseService;
-use App\Support\PlatformPlanCatalog;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -47,10 +52,15 @@ class HandleInertiaRequests extends Middleware
 
         if ($user instanceof User) {
             $user->loadMissing([
-                'currentFamily:id,name,slug,currency,due_day,bank_name,account_name,account_number,platform_plan_id,subscription_status,current_period_end',
-                'family:id,name,slug,currency,due_day,bank_name,account_name,account_number,platform_plan_id,subscription_status,current_period_end',
+                'currentFamily:id,name,slug,currency,due_day,bank_name,bank_code,account_name,account_number,platform_plan_id,platform_plan_override_id,subscription_status,current_period_end,trial_started_at,trial_ends_at,member_financial_visibility,expense_approval_settings,branches_enabled,created_by',
+                'family:id,name,slug,currency,due_day,bank_name,bank_code,account_name,account_number,platform_plan_id,platform_plan_override_id,subscription_status,current_period_end,trial_started_at,trial_ends_at,member_financial_visibility,expense_approval_settings,branches_enabled,created_by',
                 'familyCategory:id,name,monthly_amount',
             ]);
+            $user->load([
+                'familyMemberships.family:id,name,slug',
+                'familyMemberships.familyCategory:id,name,monthly_amount',
+            ]);
+            $request->attributes->set('family_memberships_refreshed', true);
         }
 
         $boundFamily = app()->bound('current-family') ? app('current-family') : null;
@@ -108,11 +118,31 @@ class HandleInertiaRequests extends Middleware
                 'whatsapp_phone' => $user->whatsapp_phone,
                 'whatsapp_verified_at' => $user->whatsapp_verified_at,
             ];
+            $canViewTransactions = $currentFamily instanceof Family && app(FamilyFinancialVisibility::class)->transactions($user, $currentFamily);
             $permissions = [
-                'add_members' => $activeRole?->canAddMembers() ?? false,
-                'manage_members' => $activeRole?->canManageMembers() ?? false,
-                'record_payments' => $activeRole?->canRecordPayments() ?? false,
-                'generate_reports' => $activeRole?->canGenerateReports() ?? false,
+                'view_financial_transactions' => $canViewTransactions,
+                'view_family_totals' => $canViewTransactions || ($currentFamily instanceof Family
+                    && app(FamilyFinancialVisibility::class)->totals($user, $currentFamily)),
+                'add_members' => $currentFamily instanceof Family
+                    ? ($user->hasFamilyPermission(FamilyPermission::MembersManage, $currentFamily)
+                        || $user->hasFamilyPermission(FamilyPermission::PaymentsRecord, $currentFamily))
+                    : $user->canAddMembers(),
+                'manage_members' => $currentFamily instanceof Family
+                    ? $user->hasFamilyPermission(FamilyPermission::MembersManage, $currentFamily)
+                    : $user->canManageMembers(),
+                'record_payments' => $currentFamily instanceof Family
+                    ? ($user->hasFamilyPermission(FamilyPermission::PaymentsRecord, $currentFamily)
+                        || $user->hasFamilyPermission(FamilyPermission::ExpensesRecord, $currentFamily))
+                    : $user->canRecordPayments(),
+                'generate_reports' => $currentFamily instanceof Family
+                    ? $user->hasFamilyPermission(FamilyPermission::ReportsView, $currentFamily)
+                    : ($activeRole?->canGenerateReports() ?? false),
+                'manage_branches' => $currentFamily instanceof Family
+                    && $user->hasFamilyPermission(FamilyPermission::BranchesManage, $currentFamily),
+                'manage_roles' => $currentFamily instanceof Family
+                    && $user->hasFamilyPermission(FamilyPermission::RolesManage, $currentFamily),
+                'cross_branch_reports' => $currentFamily instanceof Family
+                    && $user->hasFamilyPermission(FamilyPermission::ReportsCrossBranch, $currentFamily),
             ];
             $featureFlags = fn (): array => $this->featureFlags($user);
             $notifications = [
@@ -139,6 +169,7 @@ class HandleInertiaRequests extends Middleware
                 'bank_name' => $currentFamily->bank_name,
                 'account_name' => $currentFamily->account_name,
                 'account_number' => $currentFamily->account_number,
+                'branches_enabled' => $currentFamily->branches_enabled,
             ];
         }
 
@@ -150,6 +181,11 @@ class HandleInertiaRequests extends Middleware
                 : Inertia::defer(fn () => app(GitHubReleaseService::class)->updateDataFor($user), 'changelog');
         }
 
+        $aiWorkflowReview = null;
+        if ($currentFamily instanceof Family && $user instanceof User && $request->query->has('ai_review')) {
+            $aiWorkflowReview = app(AiFamilyWorkflows::class)->review($user, $currentFamily, $request);
+        }
+
         return [
             ...parent::share($request),
             'name' => config('app.name'),
@@ -159,16 +195,31 @@ class HandleInertiaRequests extends Middleware
                 'can' => $permissions,
             ],
             'family' => $familyData,
+            'branches' => $currentFamily instanceof Family && $user instanceof User
+                ? fn (): array => $currentFamily->branches_enabled
+                    ? app(BranchScope::class)
+                        ->authorizedBranches($user, $currentFamily, $request->routeIs('reports.*'))
+                        ->map(fn (FamilyBranch $branch): array => [
+                            'id' => $branch->id,
+                            'name' => $branch->name,
+                            'code' => $branch->code,
+                            'is_head_office' => $branch->is_head_office,
+                        ])
+                        ->values()
+                        ->all()
+                    : []
+                : [],
             'families' => $user ? fn () => $user->toUserFamilies() : null,
             'flash' => [
                 'success' => fn () => $request->hasSession() ? $request->session()->get('success') : null,
                 'error' => fn () => $request->hasSession() ? $request->session()->get('error') : null,
                 'warning' => fn () => $request->hasSession() ? $request->session()->get('warning') : null,
             ],
-            'subscription' => $currentFamily && $user instanceof User ? fn () => $this->subscriptionData($user) : null,
+            'subscription' => $currentFamily && $user instanceof User ? fn () => $this->subscriptionData($currentFamily) : null,
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
             'impersonating' => $request->hasSession() && $request->session()->has('impersonating_from'),
             'featureFlags' => $featureFlags,
+            'aiWorkflowReview' => $aiWorkflowReview,
             'changelogUpdate' => $changelogUpdate,
             'webPush' => $user ? fn () => $this->webPushData($user) : null,
             'notifications' => $notifications,
@@ -176,17 +227,19 @@ class HandleInertiaRequests extends Middleware
     }
 
     /**
-     * @return array{ai_assistant: bool, predictive_analytics: bool}
+     * @return array{ai_assistant: bool, paystack_autopay: bool, predictive_analytics: bool}
      */
     private function featureFlags(User $user): array
     {
         $values = Feature::for($user)->values([
             AiAssistant::class,
+            PaystackAutopay::class,
             PredictiveAnalytics::class,
         ]);
 
         return [
             'ai_assistant' => ($values[AiAssistant::class] ?? false) !== false,
+            'paystack_autopay' => ($values[PaystackAutopay::class] ?? false) !== false,
             'predictive_analytics' => ($values[PredictiveAnalytics::class] ?? false) !== false,
         ];
     }
@@ -196,42 +249,20 @@ class HandleInertiaRequests extends Middleware
      *
      * @return array<string, mixed>
      */
-    private function subscriptionData(User $user): array
+    private function subscriptionData(Family $family): array
     {
-        $family = $user->currentFamily ?? $user->family;
-
-        if (! $family instanceof Family) {
-            return [
-                'plan_name' => null,
-                'member_count' => 0,
-                'max_members' => null,
-                'can_add_members' => false,
-                'features' => [],
-            ];
-        }
-
-        $family->loadMissing('platformPlan');
-
-        $plan = $family->platformPlan ?? $this->defaultFreePlan();
+        $access = app(FamilyEntitlements::class)->forFamily($family);
         $memberCount = $family->memberships()->active()->count();
-
-        $features = $plan ? $plan->features : [];
+        $limit = $access['max_members'];
 
         return [
-            'plan_name' => $plan?->name,
+            'plan_name' => ($access['trial']['active'] ?? false) ? 'Growth trial' : $access['plan']?->name,
             'member_count' => $memberCount,
-            'max_members' => $plan && ! $plan->hasUnlimitedMembers() ? $plan->max_members : null,
-            'can_add_members' => ! $plan || $plan->hasUnlimitedMembers() || $memberCount < $plan->max_members,
-            'features' => $features,
+            'max_members' => $limit,
+            'can_add_members' => ! $access['inactive'] && ($limit === null || $memberCount < $limit),
+            'features' => $access['inactive'] ? [] : $access['features'],
+            'trial' => $access['trial'],
         ];
-    }
-
-    private function defaultFreePlan(): ?PlatformPlan
-    {
-        return PlatformPlan::query()
-            ->where('slug', PlatformPlanCatalog::Free)
-            ->where('is_active', true)
-            ->first();
     }
 
     /**

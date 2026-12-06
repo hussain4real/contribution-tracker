@@ -21,7 +21,11 @@ const options = [
 <template>
     <DropdownMenu>
         <DropdownMenuTrigger as-child>
-            <Button variant="ghost" size="icon" class="h-9 w-9 cursor-pointer">
+            <Button
+                variant="ghost"
+                size="icon"
+                class="size-10 cursor-pointer md:size-9"
+            >
                 <Sun
                     class="size-5 scale-100 rotate-0 transition-all dark:scale-0 dark:-rotate-90"
                 />

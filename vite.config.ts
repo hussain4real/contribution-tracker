@@ -8,12 +8,16 @@ import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 const CACHE_VERSION = 'v3';
-const INERTIA_PAGES_CACHE = `inertia-pages-${CACHE_VERSION}`;
+const INERTIA_PAGES_CACHE = 'inertia-pages-v4';
 
 export default defineConfig({
     plugins: [
         laravel({
-            input: ['resources/js/app.ts', 'resources/css/app.css'],
+            input: [
+                'resources/js/app.ts',
+                'resources/css/app.css',
+                'resources/css/ai-usage.css',
+            ],
             refresh: true,
             fonts: [
                 bunny('Instrument Sans', {
@@ -167,7 +171,12 @@ export default defineConfig({
                     },
                     {
                         urlPattern: ({ request, url }) => {
-                            if (url.pathname.startsWith('/platform')) {
+                            if (
+                                url.pathname.startsWith('/platform') ||
+                                /^\/[^/]+\/ai(?:\/|$)/.test(url.pathname) ||
+                                url.searchParams.has('ai_review') ||
+                                url.searchParams.has('ai_draft')
+                            ) {
                                 return false;
                             }
                             if (url.origin !== self.location.origin) {

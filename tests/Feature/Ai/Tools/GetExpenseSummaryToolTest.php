@@ -5,11 +5,13 @@ declare(strict_types=1);
 use App\Ai\Tools\GetExpenseSummary;
 use App\Models\Expense;
 use App\Models\Family;
+use App\Models\FinancialReversal;
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
 use Laravel\Ai\Tools\Request;
 
 beforeEach(function () {
-    $this->family = Family::factory()->create();
+    $this->family = Family::factory()->create(['member_financial_visibility' => 'transactions']);
     $this->user = User::factory()->create(['family_id' => $this->family->id]);
 });
 
@@ -69,8 +71,42 @@ it('returns zero values when no expenses exist', function () {
         ->and($result['expenses'])->toBeEmpty();
 });
 
-it('includes expenses throughout the final day of the requested date range', function (bool $useDefaultRange) {
+it('states that the total and entries exclude reversed expenses', function () {
+    $effective = Expense::factory()->create([
+        'family_id' => $this->family->id,
+        'amount' => 5000,
+        'spent_at' => now(),
+    ]);
+    $reversed = Expense::factory()->create([
+        'family_id' => $this->family->id,
+        'amount' => 3000,
+        'spent_at' => now(),
+    ]);
+    FinancialReversal::factory()->create([
+        'family_id' => $this->family->id,
+        'reversible_type' => Expense::MORPH_TYPE,
+        'reversible_id' => $reversed->id,
+        'reversed_by' => $this->user->id,
+    ]);
+
+    $result = decodeToolResult((new GetExpenseSummary($this->user))->handle(new Request));
+
+    expect($result)->toHaveKey('excludes_reversed_expenses', true)
+        ->toHaveKey('total_amount', 5000)
+        ->toHaveKey('expense_count', 1)
+        ->and($result['expenses'])->toHaveCount(1)
+        ->and(firstResultArray($result, 'expenses')['description'])->toBe($effective->description);
+});
+
+it('includes date-only expenses on the first day and timestamps on the final day', function (bool $useDefaultRange) {
     $this->travelTo(now()->setDate(2026, 9, 30)->setTime(12, 0));
+
+    $firstDay = Expense::factory()->create([
+        'family_id' => $this->family->id,
+        'amount' => 1000,
+        'spent_at' => '2026-09-01',
+    ]);
+    DB::table('expenses')->where('id', $firstDay->id)->update(['spent_at' => '2026-09-01']);
 
     Expense::factory()->create([
         'family_id' => $this->family->id,
@@ -89,8 +125,8 @@ it('includes expenses throughout the final day of the requested date range', fun
     ]);
     $result = decodeToolResult((new GetExpenseSummary($this->user))->handle($request));
 
-    expect($result['total_amount'])->toBe(5000)
-        ->and($result['expense_count'])->toBe(1);
+    expect($result['total_amount'])->toBe(6000)
+        ->and($result['expense_count'])->toBe(2);
 })->with(['default current month' => true, 'explicit date range' => false]);
 
 it('does not include expenses from other families', function () {

@@ -6,13 +6,15 @@ namespace App\Console\Commands;
 
 use App\Models\Contribution;
 use App\Notifications\ContributionReminderNotification;
+use App\Services\QueueContributionReminder;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 
-#[Signature('contributions:remind {--day= : Day of month (25 or 28)}')]
+#[Signature('contributions:remind {--day= : Day of month (25 or 28)} {--year= : Contribution year} {--month= : Contribution month} {--family= : Specific family ID} {--after= : Contribution IDs above this cursor} {--through= : Last contribution ID in this batch}')]
 #[Description('Send contribution payment reminders to members with unpaid contributions')]
 class SendContributionReminders extends Command
 {
@@ -35,23 +37,43 @@ class SendContributionReminders extends Command
         $type = $this->reminderTypeForDay($day);
         $sentAtColumn = $this->sentAtColumnFor($type);
 
-        $year = now()->year;
-        $month = now()->month;
+        $year = filter_var($this->option('year') ?? now()->year, FILTER_VALIDATE_INT);
+        $month = filter_var($this->option('month') ?? now()->month, FILTER_VALIDATE_INT);
+        if ($year === false || $year < 1 || $month === false || $month < 1 || $month > 12) {
+            $this->error('The contribution year and month must be valid integers.');
+
+            return self::FAILURE;
+        }
+        $filters = [];
+        foreach (['family', 'after', 'through'] as $option) {
+            $value = $this->option($option);
+            if ($value !== null) {
+                $integer = filter_var($value, FILTER_VALIDATE_INT);
+                if ($integer === false || $integer < ($option === 'after' ? 0 : 1)) {
+                    $this->error('The family and contribution cursor options must be valid integers.');
+
+                    return self::FAILURE;
+                }
+                $filters[$option] = $integer;
+            }
+        }
 
         $this->info("Sending {$type} notifications for {$month}/{$year}...");
 
         $totalSent = 0;
 
-        Contribution::query()
-            ->whereNull($sentAtColumn)
-            ->whereHas('family', fn (Builder $query): Builder => $query->has('members'))
-            ->whereHas('user.familyMemberships', function ($query): void {
-                $query->whereColumn('family_members.family_id', 'contributions.family_id')
-                    ->whereNull('family_members.archived_at');
-            })
+        $contributions = $this->pendingReminders($sentAtColumn);
+        if (isset($filters['family'])) {
+            $contributions->where('family_id', $filters['family']);
+        }
+        if (isset($filters['after'])) {
+            $contributions->where('id', '>', $filters['after']);
+        }
+        if (isset($filters['through'])) {
+            $contributions->where('id', '<=', $filters['through']);
+        }
+        $contributions
             ->forMonth($year, $month)
-            ->incomplete()
-            ->with(['user', 'family', 'payments'])
             ->chunkById(200, function ($contributions) use (&$totalSent, $sentAtColumn, $type): void {
                 foreach ($contributions as $contribution) {
                     $totalSent += (int) $this->sendReminderIfUnsent($contribution, $sentAtColumn, $type);
@@ -61,6 +83,20 @@ class SendContributionReminders extends Command
         $this->info("Sent {$totalSent} {$type} notifications.");
 
         return self::SUCCESS;
+    }
+
+    /** @return Builder<Contribution> */
+    private function pendingReminders(string $sentAtColumn): Builder
+    {
+        return Contribution::query()
+            ->whereNull($sentAtColumn)
+            ->whereHas('family', fn (Builder $query): Builder => $query->whereNull('archived_at')->has('members'))
+            ->whereHas('user.familyMemberships', function ($query): void {
+                $query->whereColumn('family_members.family_id', 'contributions.family_id')
+                    ->whereNull('family_members.archived_at');
+            })
+            ->incomplete()
+            ->with(['user', 'family', 'payments']);
     }
 
     /**
@@ -73,6 +109,7 @@ class SendContributionReminders extends Command
 
     /**
      * @param  'follow_up'|'reminder'  $type
+     * @return 'follow_up_sent_at'|'reminder_sent_at'
      */
     private function sentAtColumnFor(string $type): string
     {
@@ -80,6 +117,7 @@ class SendContributionReminders extends Command
     }
 
     /**
+     * @param  'follow_up_sent_at'|'reminder_sent_at'  $sentAtColumn
      * @param  'follow_up'|'reminder'  $type
      */
     private function sendReminderIfUnsent(Contribution $contribution, string $sentAtColumn, string $type): bool
@@ -87,11 +125,10 @@ class SendContributionReminders extends Command
         return (bool) Cache::lock(
             $this->reminderLockKey($contribution, $sentAtColumn),
             self::REMINDER_DELIVERY_LOCK_SECONDS,
-        )->get(function () use ($contribution, $sentAtColumn, $type): bool {
-            $freshContribution = Contribution::query()
+        )->get(fn (): bool => DB::transaction(function () use ($contribution, $sentAtColumn, $type): bool {
+            $freshContribution = $this->pendingReminders($sentAtColumn)
                 ->whereKey($contribution->id)
-                ->whereNull($sentAtColumn)
-                ->with(['user', 'family', 'payments'])
+                ->lockForUpdate()
                 ->first();
 
             if (! $freshContribution || ! $freshContribution->user) {
@@ -100,11 +137,12 @@ class SendContributionReminders extends Command
 
             $sentAt = now();
 
-            $freshContribution->user->notify(new ContributionReminderNotification($freshContribution, $type));
+            $notification = new ContributionReminderNotification($freshContribution, $type);
+            app(QueueContributionReminder::class)->queue($freshContribution->user, $notification);
             $freshContribution->forceFill([$sentAtColumn => $sentAt])->save();
 
             return true;
-        });
+        }));
     }
 
     private function reminderLockKey(Contribution $contribution, string $sentAtColumn): string

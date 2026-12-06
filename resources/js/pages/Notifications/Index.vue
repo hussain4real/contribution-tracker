@@ -3,14 +3,16 @@ import {
     index,
     markAllAsRead,
     markAsRead,
+    updateReminderPreferences,
 } from '@/actions/App/Http/Controllers/NotificationController';
+import ContributionReminderPreview from '@/components/ContributionReminderPreview.vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { useCurrencyFormatter } from '@/lib/currency';
 import { dashboard } from '@/routes';
-import type { BreadcrumbItem } from '@/types';
-import { Head, Link, router } from '@inertiajs/vue3';
+import type { BreadcrumbItem, Family } from '@/types';
+import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import {
     AlertTriangle,
     Bell,
@@ -24,7 +26,7 @@ import {
     ReceiptText,
     Sparkles,
 } from '@lucide/vue';
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 
 type NotificationStatus = 'all' | 'unread' | 'read';
 type NotificationType = 'all' | 'reminder' | 'follow_up';
@@ -68,13 +70,70 @@ interface NotificationFilters {
     type: NotificationType;
 }
 
+interface NotificationPreferencesPayload {
+    channels: string[];
+    reminder_types: string[];
+    digest_frequency: string;
+    quiet_hours: {
+        enabled: boolean;
+        start: string;
+        end: string;
+        timezone: string;
+    };
+}
+
 interface Props {
+    family: Family;
+    reminderChannels?: string[];
+    notificationPreferences?: NotificationPreferencesPayload;
     notificationFeed?: PaginatedNotifications;
     notificationSummary?: NotificationSummary;
     notificationFilters?: NotificationFilters;
 }
 
 const props = defineProps<Props>();
+const defaultPrefs = props.notificationPreferences;
+const reminderPreferences = useForm({
+    channels: [...(props.reminderChannels ?? ['mail', 'whatsapp', 'webpush'])],
+    reminder_types: [
+        ...(defaultPrefs?.reminder_types ?? [
+            'contribution_due',
+            'contribution_follow_up',
+            'campaign_due',
+            'receipt',
+            'proof_update',
+            'dispute_update',
+            'autopay_notice',
+        ]),
+    ],
+    digest_frequency: defaultPrefs?.digest_frequency ?? 'immediate',
+    quiet_hours_enabled: defaultPrefs?.quiet_hours.enabled ?? false,
+    quiet_hours_start: defaultPrefs?.quiet_hours.start ?? '22:00',
+    quiet_hours_end: defaultPrefs?.quiet_hours.end ?? '07:00',
+    timezone: defaultPrefs?.quiet_hours.timezone ?? 'UTC',
+});
+const reminderSaveUnconfirmed = ref(false);
+
+const reminderTypeOptions = [
+    { value: 'contribution_due', label: 'Contribution due reminders' },
+    { value: 'contribution_follow_up', label: 'Overdue follow-ups' },
+    { value: 'campaign_due', label: 'Campaign updates' },
+    { value: 'proof_update', label: 'Payment proof updates' },
+    { value: 'dispute_update', label: 'Dispute replies' },
+    { value: 'autopay_notice', label: 'Autopay notices' },
+];
+
+function saveReminderPreferences(): void {
+    reminderSaveUnconfirmed.value = false;
+    reminderPreferences.put(updateReminderPreferences.url(), {
+        preserveScroll: true,
+        onNetworkError: () => {
+            reminderSaveUnconfirmed.value = true;
+
+            return false;
+        },
+    });
+}
 const { formatCurrency } = useCurrencyFormatter({
     minimumFractionDigits: 0,
     maximumFractionDigits: 0,
@@ -204,15 +263,17 @@ function notificationMessage(notification: NotificationItem): string {
         const totalOutstanding = formatMoney(
             notification.data.total_outstanding,
         );
-        const due = isFollowUp(notification) ? 'today' : 'soon';
-        return `${period} contribution is due ${due}. Total outstanding, including previous months: ${totalOutstanding}.`;
+        const due = notification.data.due_date
+            ? ` on ${notification.data.due_date}`
+            : '';
+        return `${period} contribution is due${due}. Total outstanding, including previous months: ${totalOutstanding}.`;
     }
 
     if (isFollowUp(notification)) {
-        return `${period} contribution of ${amount} is due today.`;
+        return `${period} contribution of ${amount} is due${notification.data.due_date ? ` on ${notification.data.due_date}` : ''}.`;
     }
 
-    return `${period} contribution of ${amount} is coming due.`;
+    return `${period} contribution of ${amount} is due${notification.data.due_date ? ` on ${notification.data.due_date}` : ''}.`;
 }
 
 function notificationTone(notification: NotificationItem): string {
@@ -283,6 +344,169 @@ function toDate(dateString?: string | null): Date | null {
             <div
                 class="mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-5 sm:px-6 lg:px-8"
             >
+                <section
+                    class="rounded-lg border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900"
+                    aria-labelledby="reminder-preferences-heading"
+                >
+                    <h2 id="reminder-preferences-heading" class="font-semibold">
+                        Contribution reminder preferences
+                    </h2>
+                    <p class="mt-1 text-sm text-muted-foreground">
+                        Choose how this family can send you contribution
+                        reminders. In-app reminders remain available. Receipts
+                        are sent separately.
+                    </p>
+                    <form
+                        class="mt-3 space-y-3"
+                        @submit.prevent="saveReminderPreferences"
+                    >
+                        <fieldset class="flex flex-wrap gap-4">
+                            <legend class="sr-only">Reminder channels</legend>
+                            <label class="flex items-center gap-2"
+                                ><input
+                                    v-model="reminderPreferences.channels"
+                                    type="checkbox"
+                                    value="mail"
+                                />
+                                Email</label
+                            >
+                            <label class="flex items-center gap-2"
+                                ><input
+                                    v-model="reminderPreferences.channels"
+                                    type="checkbox"
+                                    value="whatsapp"
+                                />
+                                WhatsApp</label
+                            >
+                            <label class="flex items-center gap-2"
+                                ><input
+                                    v-model="reminderPreferences.channels"
+                                    type="checkbox"
+                                    value="webpush"
+                                />
+                                Browser notifications</label
+                            >
+                        </fieldset>
+                        <div class="grid gap-4 border-t pt-3 sm:grid-cols-2">
+                            <fieldset class="space-y-2">
+                                <legend
+                                    class="text-xs font-medium text-muted-foreground uppercase"
+                                >
+                                    Notification types
+                                </legend>
+                                <label
+                                    v-for="item in reminderTypeOptions"
+                                    :key="item.value"
+                                    class="flex items-center gap-2 text-sm"
+                                >
+                                    <input
+                                        v-model="
+                                            reminderPreferences.reminder_types
+                                        "
+                                        type="checkbox"
+                                        :value="item.value"
+                                    />
+                                    {{ item.label }}
+                                </label>
+                            </fieldset>
+                            <div class="space-y-3">
+                                <div class="space-y-1">
+                                    <label
+                                        for="digest-frequency"
+                                        class="text-xs font-medium text-muted-foreground uppercase"
+                                    >
+                                        Digest cadence
+                                    </label>
+                                    <select
+                                        id="digest-frequency"
+                                        v-model="
+                                            reminderPreferences.digest_frequency
+                                        "
+                                        class="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
+                                    >
+                                        <option value="immediate">
+                                            Immediate
+                                        </option>
+                                        <option value="daily">
+                                            Daily digest
+                                        </option>
+                                        <option value="weekly">
+                                            Weekly digest
+                                        </option>
+                                    </select>
+                                </div>
+                                <div class="space-y-2">
+                                    <label
+                                        class="flex items-center gap-2 text-sm font-medium"
+                                    >
+                                        <input
+                                            v-model="
+                                                reminderPreferences.quiet_hours_enabled
+                                            "
+                                            type="checkbox"
+                                        />
+                                        Enable quiet hours
+                                    </label>
+                                    <div
+                                        v-if="
+                                            reminderPreferences.quiet_hours_enabled
+                                        "
+                                        class="grid grid-cols-3 gap-2 text-xs"
+                                    >
+                                        <input
+                                            v-model="
+                                                reminderPreferences.quiet_hours_start
+                                            "
+                                            type="time"
+                                            aria-label="Quiet hours start"
+                                            class="h-9 rounded-md border border-input bg-background px-2"
+                                        />
+                                        <input
+                                            v-model="
+                                                reminderPreferences.quiet_hours_end
+                                            "
+                                            type="time"
+                                            aria-label="Quiet hours end"
+                                            class="h-9 rounded-md border border-input bg-background px-2"
+                                        />
+                                        <input
+                                            v-model="
+                                                reminderPreferences.timezone
+                                            "
+                                            type="text"
+                                            aria-label="Quiet hours timezone"
+                                            placeholder="UTC"
+                                            class="h-9 rounded-md border border-input bg-background px-2"
+                                        />
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <ContributionReminderPreview
+                            :family-name="family.name"
+                        />
+                        <p
+                            v-if="reminderSaveUnconfirmed"
+                            role="alert"
+                            class="text-sm text-red-600"
+                        >
+                            We couldn't confirm your preferences were saved.
+                            Check your connection and try again.
+                        </p>
+                        <p
+                            v-if="reminderPreferences.errors.channels"
+                            role="alert"
+                            class="text-sm text-red-600"
+                        >
+                            {{ reminderPreferences.errors.channels }}
+                        </p>
+                        <Button
+                            type="submit"
+                            :disabled="reminderPreferences.processing"
+                            >Save preferences</Button
+                        >
+                    </form>
+                </section>
                 <section
                     class="border-b border-neutral-200 pb-5 dark:border-neutral-800"
                 >

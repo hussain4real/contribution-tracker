@@ -69,3 +69,31 @@ self.addEventListener('notificationclick', (event) => {
             }),
     );
 });
+
+self.addEventListener('message', (event) => {
+    if (event.data?.type === 'CLEAR_FAMILYFUND_CACHES') {
+        event.waitUntil(
+            caches.keys().then((cacheNames) =>
+                Promise.all(
+                    cacheNames
+                        .filter((name) => name.startsWith('inertia-pages-'))
+                        .map((name) => caches.delete(name)),
+                ),
+            ),
+        );
+    }
+});
+
+self.addEventListener('sync', (event) => {
+    if (event.tag === 'familyfund-offline-sync') {
+        event.waitUntil(
+            self.clients
+                .matchAll({ type: 'window', includeUncontrolled: true })
+                .then((clients) => {
+                    clients.forEach((client) =>
+                        client.postMessage({ type: 'FAMILYFUND_SYNC_REQUEST' }),
+                    );
+                }),
+        );
+    }
+});

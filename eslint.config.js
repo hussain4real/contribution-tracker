@@ -14,6 +14,7 @@ export default defineConfigWithVueTs(
             'bootstrap/ssr',
             'tailwind.config.js',
             'resources/js/components/ui/*',
+            '**/.venv/**',
             'ml/**/.venv/**',
             'storage/framework/cache/**',
         ],

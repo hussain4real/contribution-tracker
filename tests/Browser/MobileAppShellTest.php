@@ -19,6 +19,7 @@ describe('Mobile app shell', function () {
             'features' => [
                 PlatformPlanCatalog::BasicContributions,
                 PlatformPlanCatalog::ManualPayments,
+                PlatformPlanCatalog::OnlinePayments,
                 PlatformPlanCatalog::AiAssistant,
             ],
             'is_active' => true,
@@ -42,13 +43,14 @@ describe('Mobile app shell', function () {
     it('shows role-aware mobile tabs and the more sheet', function () {
         $page = visit('/login')->on()->iPhone15Pro();
 
+        $page->script("localStorage.setItem('familyfunds_floating_ai_position', JSON.stringify({x: 10000, y: 10000}))");
         $page->fill('email', 'admin@test.com')
             ->fill('password', 'password')
             ->click('Log in')
             ->assertSee('Dashboard')
-            ->assertSee('Members')
-            ->assertSee('My Contributions')
+            ->assertSee('Register')
             ->assertSee('Payments')
+            ->assertSee('Notifications')
             ->assertSee('More')
             ->click('Payments')
             ->assertAttribute(
@@ -56,13 +58,27 @@ describe('Mobile app shell', function () {
                 'aria-current',
                 'page',
             )
+            ->assertScript(<<<'JS'
+                () => {
+                    const nav = document.querySelector('nav[aria-label="Mobile navigation"]');
+                    const launcher = document.querySelector('button[aria-label="Open AI assistant"]');
+                    const more = nav?.querySelector('button');
+                    if (!launcher || !more) return false;
+                    const rect = more.getBoundingClientRect();
+                    const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+                    return more.contains(hit) && launcher.getBoundingClientRect().bottom <= nav.getBoundingClientRect().top;
+                }
+            JS)
             ->click('More')
             ->assertSee('Admin User')
             ->assertSee('admin@test.com')
             ->assertSee('Settings')
             ->assertSee('Log out')
-            ->assertSee('Notifications')
+            ->assertSee('Members')
+            ->assertSee('My Contributions')
             ->assertSee('Family Admin')
+            ->assertSee('Get started')
+            ->assertSee('Goals')
             ->assertSee('Family Settings')
             ->assertSee('Legal')
             ->assertSee('Privacy Policy')
@@ -127,7 +143,7 @@ describe('Mobile app shell', function () {
                     await new Promise((resolve) => requestAnimationFrame(resolve));
 
                     const after = button.getBoundingClientRect();
-                    const stored = localStorage.getItem('familyfunds_floating_ai_position');
+                    const stored = localStorage.getItem('familyfunds_floating_ai_position_mobile');
 
                     return stored !== null && Math.abs(after.left - before.left) > 20;
                 }
@@ -137,7 +153,7 @@ describe('Mobile app shell', function () {
             ->assertNoJavaScriptErrors();
     });
 
-    it('shows notification badges in the mobile more menu', function () {
+    it('shows notification badges in the mobile bottom navigation', function () {
         $this->admin->notifications()->create([
             'id' => (string) Str::uuid(),
             'type' => 'App\\Notifications\\ContributionReminderNotification',
@@ -156,14 +172,13 @@ describe('Mobile app shell', function () {
         $page->fill('email', 'admin@test.com')
             ->fill('password', 'password')
             ->click('Log in')
-            ->click('More')
-            ->assertSee('Notifications')
-            ->assertSee('1')
+            ->assertSeeIn('nav[aria-label="Mobile navigation"] a[href$="/notifications"]', '1')
             ->assertNoJavaScriptErrors();
     });
 
     it('renders the dedicated notifications page on mobile', function () {
-        $this->admin->notifications()->create([
+        $member = createBrowserMember($this->family);
+        $member->notifications()->create([
             'id' => (string) Str::uuid(),
             'type' => 'App\\Notifications\\ContributionReminderNotification',
             'data' => [
@@ -178,11 +193,26 @@ describe('Mobile app shell', function () {
 
         $page = visit('/login')->on()->iPhone15Pro();
 
-        $page->fill('email', 'admin@test.com')
+        $page->fill('email', $member->email)
             ->fill('password', 'password')
             ->click('Log in')
-            ->navigate("/{$this->family->slug}/notifications")
+            ->assertSee('Dashboard')
+            ->click('More')
+            ->assertSee('Goals')
+            ->assertScript(<<<'JS'
+                () => {
+                    const links = Array.from(document.querySelectorAll('[role="dialog"] a'));
+                    const urls = links.map((link) => link.getAttribute('href'));
+                    return new Set(urls).size === urls.length
+                        && urls.filter((url) => url?.endsWith('/goals')).length === 1;
+                }
+            JS)
+            ->click('[role="dialog"] button[aria-label="Close"], [data-slot="sheet-close"]')
+            ->click('nav[aria-label="Mobile navigation"] a[href$="/notifications"]')
+            ->assertPathIs("/{$this->family->slug}/notifications")
             ->assertSee('Notification Center')
+            ->assertSee('Example email reminder')
+            ->assertSee('contribution for '.$this->family->name.' is due on [due date]')
             ->assertSee('Timeline')
             ->assertSee('May 2026')
             ->assertSee('Due today')
@@ -222,6 +252,7 @@ describe('Mobile app shell', function () {
         $page->fill('email', 'super@test.com')
             ->fill('password', 'password')
             ->click('Log in')
+            ->assertSee('Dashboard')
             ->navigate("/{$this->family->slug}/family/invitations")
             ->assertScript(<<<'JS'
                 () => {
@@ -250,9 +281,7 @@ describe('Mobile app shell', function () {
             'email' => 'platform-link@test.com',
         ]);
 
-        $this->actingAs($superAdmin);
-
-        $page = visit("/{$this->family->slug}/dashboard");
+        $page = loginBrowserAs($superAdmin)->navigate("/{$this->family->slug}/dashboard");
 
         $page->assertSee('Platform Admin')
             ->assertScript(<<<'JS'

@@ -18,9 +18,12 @@ use LogicException;
 /**
  * @property int $id
  * @property int $family_id
+ * @property int|null $branch_id
  * @property int $amount
  * @property Carbon|null $created_at
  * @property string $description
+ * @property string|null $idempotency_key
+ * @property int|null $recorded_by
  * @property Carbon $recorded_at
  * @property User|null $recorder
  * @property-read FinancialReversal|null $reversal
@@ -40,10 +43,12 @@ class FundAdjustment extends Model
      */
     protected $fillable = [
         'family_id',
+        'branch_id',
         'amount',
         'description',
         'recorded_at',
         'recorded_by',
+        'idempotency_key',
     ];
 
     /**
@@ -71,6 +76,12 @@ class FundAdjustment extends Model
     public function family(): BelongsTo
     {
         return $this->belongsTo(Family::class);
+    }
+
+    /** @return BelongsTo<FamilyBranch, $this> */
+    public function branch(): BelongsTo
+    {
+        return $this->belongsTo(FamilyBranch::class, 'branch_id');
     }
 
     /**

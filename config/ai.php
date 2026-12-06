@@ -34,8 +34,8 @@ return [
     */
 
     'agent' => [
-        'provider' => env('AI_AGENT_PROVIDER', 'ollama'),
-        'model' => env('AI_AGENT_MODEL', 'llama3.2'),
+        'provider' => env('AI_AGENT_PROVIDER', 'openai'),
+        'model' => env('AI_AGENT_MODEL', 'gpt-6.1-terra'),
     ],
 
     /*
@@ -134,7 +134,7 @@ return [
             'url' => env('OPENAI_URL', 'https://api.openai.com/v1'),
             'models' => [
                 'transcription' => [
-                    'default' => env('OPENAI_TRANSCRIPTION_MODEL', 'gpt-4o-mini-transcribe'),
+                    'default' => env('OPENAI_TRANSCRIPTION_MODEL', 'gpt-transcribe'),
                 ],
             ],
         ],

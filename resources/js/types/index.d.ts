@@ -10,7 +10,12 @@ export interface Permissions {
     add_members: boolean;
     manage_members: boolean;
     record_payments: boolean;
+    view_financial_transactions: boolean;
+    view_family_totals: boolean;
     generate_reports: boolean;
+    manage_branches?: boolean;
+    manage_roles?: boolean;
+    cross_branch_reports?: boolean;
 }
 
 export interface BreadcrumbItem {
@@ -36,6 +41,14 @@ export interface Family {
     slug: string;
     currency: string;
     due_day: number;
+    branches_enabled?: boolean;
+}
+
+export interface BranchOption {
+    id: number;
+    name: string;
+    code: string | null;
+    is_head_office: boolean;
 }
 
 export interface UserFamily {
@@ -77,7 +90,31 @@ export interface Flash {
 
 export interface FeatureFlags {
     ai_assistant: boolean;
-    predictive_analytics: boolean;
+    predictive_analytics?: boolean;
+    paystack_autopay?: boolean;
+}
+
+export interface AiWorkflowReview {
+    title: string;
+    url: string;
+    method: 'post' | 'put' | 'patch' | 'delete';
+    targets: Record<string, string | number>;
+    input: Record<
+        string,
+        | string
+        | number
+        | boolean
+        | null
+        | string[]
+        | number[]
+        | Record<string, string | number | boolean | null>
+    >;
+}
+
+export interface FamilyTrial {
+    active: boolean;
+    ends_at: string;
+    fallback_plan: string;
 }
 
 export interface Subscription {
@@ -86,6 +123,7 @@ export interface Subscription {
     max_members: number | null;
     can_add_members: boolean;
     features: string[];
+    trial?: FamilyTrial | null;
 }
 
 export interface WebPush {
@@ -116,12 +154,14 @@ export type AppPageProps<
     quote: { message: string; author: string };
     auth: Auth;
     family: Family | null;
+    branches?: BranchOption[];
     families: UserFamily[];
     sidebarOpen: boolean;
     notifications: Notifications | null;
     flash?: Flash;
     featureFlags?: FeatureFlags | null;
     subscription?: Subscription | null;
+    aiWorkflowReview?: AiWorkflowReview | { problem: string } | null;
     webPush?: WebPush | null;
     changelogUpdate?: ChangelogUpdate | null;
 };

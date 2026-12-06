@@ -7,12 +7,24 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 
 const page = usePage();
 
-const STORAGE_KEY = 'familyfunds_floating_ai_position';
+const STORAGE_KEY_PREFIX = 'familyfunds_floating_ai_position';
 const BUTTON_SIZE = 60;
 const VIEWPORT_MARGIN = 12;
 const MOBILE_BOTTOM_GAP = 92;
 const DESKTOP_BOTTOM_GAP = 24;
 const DRAG_THRESHOLD = 5;
+
+function isMobileViewport(): boolean {
+    if (typeof window === 'undefined') {
+        return false;
+    }
+
+    return window.matchMedia('(max-width: 767px)').matches;
+}
+
+function storageKey(): string {
+    return `${STORAGE_KEY_PREFIX}_${isMobileViewport() ? 'mobile' : 'desktop'}`;
+}
 
 type Position = {
     x: number;
@@ -51,6 +63,11 @@ function clampPosition(next: Position): Position {
         return next;
     }
 
+    const navigationHeight =
+        document
+            .querySelector('nav[aria-label="Mobile navigation"]')
+            ?.getBoundingClientRect().height ?? 0;
+
     return {
         x: Math.min(
             Math.max(VIEWPORT_MARGIN, next.x),
@@ -58,25 +75,27 @@ function clampPosition(next: Position): Position {
         ),
         y: Math.min(
             Math.max(VIEWPORT_MARGIN, next.y),
-            window.innerHeight - BUTTON_SIZE - VIEWPORT_MARGIN,
+            window.innerHeight -
+                navigationHeight -
+                BUTTON_SIZE -
+                VIEWPORT_MARGIN,
         ),
     };
 }
 
 function defaultPosition(): Position {
-    const isMobile = window.matchMedia('(max-width: 767px)').matches;
-
     return clampPosition({
         x: window.innerWidth - BUTTON_SIZE - 16,
         y:
             window.innerHeight -
             BUTTON_SIZE -
-            (isMobile ? MOBILE_BOTTOM_GAP : DESKTOP_BOTTOM_GAP),
+            (isMobileViewport() ? MOBILE_BOTTOM_GAP : DESKTOP_BOTTOM_GAP),
     });
 }
 
 function readStoredPosition(): Position | null {
-    const rawPosition = localStorage.getItem(STORAGE_KEY);
+    const key = storageKey();
+    const rawPosition = localStorage.getItem(key);
 
     if (!rawPosition) {
         return null;
@@ -94,14 +113,14 @@ function readStoredPosition(): Position | null {
             return clampPosition({ x: parsed.x, y: parsed.y });
         }
     } catch {
-        localStorage.removeItem(STORAGE_KEY);
+        localStorage.removeItem(key);
     }
 
     return null;
 }
 
 function storePosition(): void {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(position.value));
+    localStorage.setItem(storageKey(), JSON.stringify(position.value));
 }
 
 function addDragListeners(): void {
@@ -181,9 +200,9 @@ function handlePointerUp(event: PointerEvent): void {
     }
 
     dragTarget.value = null;
-    storePosition();
 
     if (suppressClick.value) {
+        storePosition();
         window.setTimeout(() => {
             suppressClick.value = false;
         }, 0);
@@ -204,8 +223,7 @@ function openAssistant(event: MouseEvent): void {
 }
 
 function resetWithinViewport(): void {
-    position.value = clampPosition(position.value);
-    storePosition();
+    position.value = readStoredPosition() ?? defaultPosition();
 }
 
 onMounted(() => {
@@ -224,7 +242,7 @@ onBeforeUnmount(() => {
     <button
         v-if="showAssistant && ready"
         type="button"
-        class="app-tap fixed top-0 left-0 z-50 flex size-15 touch-none items-center justify-center rounded-full bg-neutral-950 text-white shadow-[0_16px_40px_rgba(15,23,42,0.28)] ring-1 ring-white/20 transition-shadow hover:shadow-[0_18px_46px_rgba(15,23,42,0.34)] focus-visible:ring-2 focus-visible:ring-red-500 focus-visible:ring-offset-2 focus-visible:outline-none active:scale-100 dark:bg-neutral-50 dark:text-neutral-950 dark:ring-neutral-950/10"
+        class="app-tap fixed top-0 left-0 z-50 flex size-15 touch-none items-center justify-center rounded-full bg-neutral-950 text-white shadow-[0_16px_40px_rgba(15,23,42,0.28)] ring-1 ring-white/20 transition-shadow hover:shadow-[0_18px_46px_rgba(15,23,42,0.34)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none active:scale-100 dark:bg-neutral-50 dark:text-neutral-950 dark:ring-neutral-950/10"
         :class="{
             'cursor-grabbing shadow-2xl': dragging,
             'cursor-grab': !dragging,
@@ -238,7 +256,7 @@ onBeforeUnmount(() => {
         @pointercancel="handlePointerUp"
     >
         <Sparkles
-            class="absolute top-2 right-2 size-3.5 text-red-400 dark:text-red-500"
+            class="absolute top-2 right-2 size-3.5 text-emerald-400 dark:text-emerald-600"
         />
         <BotMessageSquare class="size-7" />
         <GripHorizontal

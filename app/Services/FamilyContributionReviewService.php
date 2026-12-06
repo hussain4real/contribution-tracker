@@ -92,6 +92,11 @@ class FamilyContributionReviewService
         $search = mb_strtolower(trim($this->filterString($filters, 'search')));
         $status = $this->filterString($filters, 'status');
         $minimumOutstanding = $this->filterInteger($filters, 'min_outstanding', -1);
+        $branchIds = $this->filterBranchIds($filters);
+
+        if ($branchIds !== null) {
+            $query->whereIntegerInRaw('branch_id', $branchIds);
+        }
 
         if ($dateFrom !== '') {
             $query->whereDate('due_date', '>=', $dateFrom);
@@ -263,13 +268,26 @@ class FamilyContributionReviewService
     {
         $from = CarbonImmutable::parse($this->filterString($filters, 'date_from', now()->startOfYear()->toDateString()))->startOfDay();
         $to = CarbonImmutable::parse($this->filterString($filters, 'date_to', now()->endOfYear()->toDateString()))->endOfDay();
-        $payments = Payment::query()->effective()->whereIn('contribution_id', Contribution::query()->where('family_id', $family->id)->select('id'));
+        $branchIds = $this->filterBranchIds($filters);
+        $contributionIds = Contribution::query()
+            ->where('family_id', $family->id)
+            ->when($branchIds !== null, fn (Builder $query): Builder => $query->whereIntegerInRaw('branch_id', $branchIds ?? []))
+            ->select('id');
+        $payments = Payment::query()->effective()->whereIn('contribution_id', $contributionIds);
         $openingPayments = (int) (clone $payments)->where('paid_at', '<', $from)->sum('amount');
         $postedPayments = (int) (clone $payments)->whereBetween('paid_at', [$from, $to])->sum('amount');
-        $openingAdjustments = (int) FundAdjustment::query()->effective()->where('family_id', $family->id)->where('recorded_at', '<', $from)->sum('amount');
-        $periodAdjustments = (int) FundAdjustment::query()->effective()->where('family_id', $family->id)->whereBetween('recorded_at', [$from, $to])->sum('amount');
-        $openingExpenses = (int) Expense::query()->effective()->where('family_id', $family->id)->where('spent_at', '<', $from)->sum('amount');
-        $periodExpenses = (int) Expense::query()->effective()->where('family_id', $family->id)->whereBetween('spent_at', [$from, $to])->sum('amount');
+        $openingAdjustments = (int) FundAdjustment::query()->effective()->where('family_id', $family->id)
+            ->when($branchIds !== null, fn (Builder $query): Builder => $query->whereIntegerInRaw('branch_id', $branchIds ?? []))
+            ->where('recorded_at', '<', $from)->sum('amount');
+        $periodAdjustments = (int) FundAdjustment::query()->effective()->where('family_id', $family->id)
+            ->when($branchIds !== null, fn (Builder $query): Builder => $query->whereIntegerInRaw('branch_id', $branchIds ?? []))
+            ->whereBetween('recorded_at', [$from, $to])->sum('amount');
+        $openingExpenses = (int) Expense::query()->effective()->where('family_id', $family->id)
+            ->when($branchIds !== null, fn (Builder $query): Builder => $query->whereIntegerInRaw('branch_id', $branchIds ?? []))
+            ->where('spent_at', '<', $from)->sum('amount');
+        $periodExpenses = (int) Expense::query()->effective()->where('family_id', $family->id)
+            ->when($branchIds !== null, fn (Builder $query): Builder => $query->whereIntegerInRaw('branch_id', $branchIds ?? []))
+            ->whereBetween('spent_at', [$from, $to])->sum('amount');
         $reversalCount = FinancialReversal::query()->where('family_id', $family->id)->whereBetween('created_at', [$from, $to])->count();
         $opening = $openingPayments + $openingAdjustments - $openingExpenses;
         $closing = $opening + $postedPayments + $periodAdjustments - $periodExpenses;
@@ -301,13 +319,22 @@ class FamilyContributionReviewService
     {
         $from = $this->filterString($filters, 'date_from', now()->startOfYear()->toDateString());
         $to = $this->filterString($filters, 'date_to', now()->endOfYear()->toDateString());
-        $payments = Payment::query()->effective()->whereIn('contribution_id', Contribution::query()->where('family_id', $family->id)->select('id'))
+        $branchIds = $this->filterBranchIds($filters);
+        $contributionIds = Contribution::query()
+            ->where('family_id', $family->id)
+            ->when($branchIds !== null, fn (Builder $query): Builder => $query->whereIntegerInRaw('branch_id', $branchIds ?? []))
+            ->select('id');
+        $payments = Payment::query()->effective()->whereIn('contribution_id', $contributionIds)
             ->whereBetween('paid_at', [$from, $to])->get()->map(fn (Payment $payment): array => [
                 'date' => $payment->paid_at->toDateString(), 'type' => 'Payment', 'description' => $payment->notes ?? 'Contribution payment', 'amount' => $payment->amount,
             ]);
-        $expenses = Expense::query()->effective()->where('family_id', $family->id)->whereBetween('spent_at', [$from, $to])->get()
+        $expenses = Expense::query()->effective()->where('family_id', $family->id)
+            ->when($branchIds !== null, fn (Builder $query): Builder => $query->whereIntegerInRaw('branch_id', $branchIds ?? []))
+            ->whereBetween('spent_at', [$from, $to])->get()
             ->map(fn (Expense $expense): array => ['date' => $expense->spent_at->toDateString(), 'type' => 'Expense', 'description' => $expense->description, 'amount' => -$expense->amount]);
-        $adjustments = FundAdjustment::query()->effective()->where('family_id', $family->id)->whereBetween('recorded_at', [$from, $to])->get()
+        $adjustments = FundAdjustment::query()->effective()->where('family_id', $family->id)
+            ->when($branchIds !== null, fn (Builder $query): Builder => $query->whereIntegerInRaw('branch_id', $branchIds ?? []))
+            ->whereBetween('recorded_at', [$from, $to])->get()
             ->map(fn (FundAdjustment $adjustment): array => ['date' => $adjustment->recorded_at->toDateString(), 'type' => 'Adjustment', 'description' => $adjustment->description, 'amount' => $adjustment->amount]);
         $rows = $payments->concat($expenses)->concat($adjustments)->sortBy('date')->values();
 
@@ -319,7 +346,9 @@ class FamilyContributionReviewService
      */
     private function expenseTotalsReport(Family $family, array $filters): array
     {
+        $branchIds = $this->filterBranchIds($filters);
         $rows = Expense::query()->effective()->where('family_id', $family->id)
+            ->when($branchIds !== null, fn (Builder $query): Builder => $query->whereIntegerInRaw('branch_id', $branchIds ?? []))
             ->whereBetween('spent_at', [$this->filterString($filters, 'date_from'), $this->filterString($filters, 'date_to')])
             ->get()->groupBy(fn (Expense $expense): string => mb_strtolower(trim($expense->description)))
             ->map(fn (Collection $expenses, string $category): array => [
@@ -403,6 +432,7 @@ class FamilyContributionReviewService
     /**
      * Build a family-scoped contribution review for a single month.
      *
+     * @param  list<int>|null  $branchIds
      * @return array{
      *     family: array{name: string|null, currency: string, period: string, year: int, month: int},
      *     summary: array<string, mixed>,
@@ -411,14 +441,14 @@ class FamilyContributionReviewService
      *     filters: array<string, string>
      * }
      */
-    public function monthly(User $user, int $year, int $month, ?string $status = null): array
+    public function monthly(User $user, int $year, int $month, ?string $status = null, ?array $branchIds = null): array
     {
         $user->loadMissing(['currentFamily', 'family']);
 
         $family = $user->currentFamily ?? $user->family;
-        $members = $this->membersForPeriod($user);
+        $members = $this->membersForPeriod($user, $branchIds);
         $contributions = $family instanceof Family
-            ? $this->contributionsForPeriod($family, $year, $month)
+            ? $this->contributionsForPeriod($family, $year, $month, $branchIds)
             : new EloquentCollection;
         $rows = $members->map(fn (FamilyMembership $membership): array => $this->memberRow(
             $membership,
@@ -452,9 +482,10 @@ class FamilyContributionReviewService
     }
 
     /**
+     * @param  list<int>|null  $branchIds
      * @return EloquentCollection<int, FamilyMembership>
      */
-    private function membersForPeriod(User $user): EloquentCollection
+    private function membersForPeriod(User $user, ?array $branchIds = null): EloquentCollection
     {
         $family = $user->currentFamily ?? $user->family;
 
@@ -470,6 +501,10 @@ class FamilyContributionReviewService
                 },
             ])
             ->active()
+            ->when(
+                $branchIds !== null,
+                fn (Builder $query): Builder => $query->whereIntegerInRaw('family_members.primary_branch_id', $branchIds ?? []),
+            )
             ->where(function (Builder $query): void {
                 $query->whereNotNull('family_members.family_category_id')
                     ->orWhereNotNull('family_members.category');
@@ -481,12 +516,17 @@ class FamilyContributionReviewService
     }
 
     /**
+     * @param  list<int>|null  $branchIds
      * @return EloquentCollection<int, Contribution>
      */
-    private function contributionsForPeriod(Family $family, int $year, int $month): EloquentCollection
+    private function contributionsForPeriod(Family $family, int $year, int $month, ?array $branchIds = null): EloquentCollection
     {
         return Contribution::query()
             ->where('family_id', $family->id)
+            ->when(
+                $branchIds !== null,
+                fn (Builder $query): Builder => $query->whereIntegerInRaw('branch_id', $branchIds ?? []),
+            )
             ->forMonth($year, $month)
             ->with('payments:id,contribution_id,amount')
             ->get();
@@ -669,5 +709,34 @@ class FamilyContributionReviewService
         $value = $filters[$key] ?? null;
 
         return is_numeric($value) ? intval($value) : $default;
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     * @return list<int>|null
+     */
+    private function filterBranchIds(array $filters): ?array
+    {
+        $branchIds = $filters['branch_ids'] ?? null;
+
+        if (is_array($branchIds)) {
+            $normalized = [];
+
+            foreach ($branchIds as $branchId) {
+                if (is_numeric($branchId)) {
+                    $normalized[] = (int) $branchId;
+                }
+            }
+
+            return array_values(array_unique($normalized));
+        }
+
+        $single = $filters['branch_id'] ?? null;
+
+        if (is_numeric($single)) {
+            return [(int) $single];
+        }
+
+        return null;
     }
 }

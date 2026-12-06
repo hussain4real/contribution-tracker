@@ -1,27 +1,54 @@
 <script setup lang="ts">
 import {
     generate,
+    my as myContributions,
     show as showContribution,
 } from '@/actions/App/Http/Controllers/ContributionController';
-import { create as createPayment } from '@/actions/App/Http/Controllers/PaymentController';
+import { index as expenseRequests } from '@/actions/App/Http/Controllers/ExpenseRequestController';
+import { index as activity } from '@/actions/App/Http/Controllers/FamilyActivityController';
+import { index as onboardingIndex } from '@/actions/App/Http/Controllers/FamilyOnboardingController';
+import { show as payContributions } from '@/actions/App/Http/Controllers/MemberPaymentController';
+import {
+    create as createPayment,
+    index as paymentsIndex,
+} from '@/actions/App/Http/Controllers/PaymentController';
 import AccountDetails from '@/components/AccountDetails.vue';
+import BranchFilterSelect from '@/components/BranchFilterSelect.vue';
 import AggregateStats from '@/components/contributions/AggregateStats.vue';
 import StatusBadge from '@/components/contributions/StatusBadge.vue';
+import FinancialOverviewCard, {
+    type FinancialOverview,
+} from '@/components/dashboard/FinancialOverview.vue';
 import MemberContributionStatus from '@/components/dashboard/MemberContributionStatus.vue';
-import type { OverdueMember } from '@/components/dashboard/OverdueMembersModal.vue';
+import type {
+    OverdueContent,
+    OverdueMember,
+} from '@/components/dashboard/OverdueMembersModal.vue';
 import OverdueMembersModal from '@/components/dashboard/OverdueMembersModal.vue';
 import RecentPayments from '@/components/dashboard/RecentPayments.vue';
 import SummaryCards from '@/components/dashboard/SummaryCards.vue';
+import FamilyTrialNotice from '@/components/FamilyTrialNotice.vue';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { useCurrencyFormatter } from '@/lib/currency';
 import { dashboard } from '@/routes';
 import { type BreadcrumbItem } from '@/types';
 import type { MonthlyBreakdown, PaymentStatus } from '@/types/dashboard';
-import { Head, Link, router, usePoll } from '@inertiajs/vue3';
+import { Head, Link, router, usePage, usePoll } from '@inertiajs/vue3';
+import {
+    ArrowRight,
+    BellRing,
+    CreditCard,
+    Plus,
+    ReceiptText,
+} from '@lucide/vue';
 import { computed, ref } from 'vue';
 
 // Auto-refresh dashboard every 30 seconds (T052)
-usePoll(30000);
+const page = usePage();
+
+usePoll(30000, { except: ['overdue_members'] });
 
 // Props types
 interface Summary {
@@ -90,8 +117,17 @@ interface MemberProps {
 
 type Props = Partial<AdminProps & MemberProps> & {
     fund_balance?: number;
+    financial_overview?: FinancialOverview;
+    can_view_financial_activity?: boolean;
+    expense_requests_pending?: number;
     can_generate_contributions?: boolean;
     has_pending_contributions?: boolean;
+    onboarding?: {
+        completed: number;
+        total: number;
+        next: { title: string; url: string } | null;
+        invitations: { pending: number; expired: number };
+    };
     overdue_members?: OverdueMember[];
 };
 
@@ -106,10 +142,43 @@ const breadcrumbs: BreadcrumbItem[] = [
 
 // Check if this is an admin/FS view
 const isAdminView = computed(() => !!props.summary);
+const canPayOnline = computed(() =>
+    (page.props.subscription?.features ?? []).includes('online_payments'),
+);
 
 // Generate contributions
 const generating = ref(false);
 const showOverdueModal = ref(false);
+const overdueLoadState = ref<'idle' | 'loading' | 'ready' | 'failed'>('idle');
+const overdueContent = computed<OverdueContent>(() =>
+    overdueLoadState.value === 'ready'
+        ? { kind: 'ready', members: props.overdue_members ?? [] }
+        : {
+              kind:
+                  overdueLoadState.value === 'idle'
+                      ? 'loading'
+                      : overdueLoadState.value,
+          },
+);
+
+function openOverdueMembers() {
+    showOverdueModal.value = true;
+    if (overdueLoadState.value === 'loading') {
+        return;
+    }
+    overdueLoadState.value = 'loading';
+    router.reload({
+        only: ['overdue_members'],
+        onSuccess: () => {
+            overdueLoadState.value = 'ready';
+        },
+        onFinish: () => {
+            if (overdueLoadState.value === 'loading') {
+                overdueLoadState.value = 'failed';
+            }
+        },
+    });
+}
 
 function generateContributions() {
     generating.value = true;
@@ -141,25 +210,183 @@ function formatCategory(category: string | null): string {
 
     <AppLayout :breadcrumbs="breadcrumbs">
         <div class="flex h-full flex-1 flex-col gap-6 p-4 md:p-6">
-            <!-- Fund Balance (visible to all users) -->
-            <div
-                class="rounded-xl border border-sidebar-border/70 bg-white p-6 dark:border-sidebar-border dark:bg-neutral-900"
+            <!-- Role-Specific Header Action Strip -->
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                    <h1
+                        class="text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
+                    >
+                        {{ page.props.family?.name ?? 'Dashboard' }}
+                    </h1>
+                    <p class="text-sm text-muted-foreground">
+                        <template v-if="isAdminView && summary">
+                            {{ summary.total_members }} active members ·
+                            {{ summary.current_month_collection_rate }}%
+                            collected this month
+                        </template>
+                        <template v-else>
+                            Your contribution status and family fund summary
+                        </template>
+                    </p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <BranchFilterSelect />
+                    <template v-if="isAdminView">
+                        <Button
+                            v-if="can_record_payments"
+                            as-child
+                            class="min-h-10"
+                        >
+                            <Link :href="paymentsIndex().url">
+                                <Plus class="size-4" aria-hidden="true" />
+                                Record Payment
+                            </Link>
+                        </Button>
+                        <Button
+                            v-if="summary && summary.overdue_count > 0"
+                            variant="outline"
+                            class="min-h-10"
+                            @click="openOverdueMembers"
+                        >
+                            <BellRing class="size-4" aria-hidden="true" />
+                            Remind Overdue ({{ summary.overdue_count }})
+                        </Button>
+                    </template>
+                    <template v-else>
+                        <Button
+                            v-if="
+                                canPayOnline &&
+                                personal &&
+                                personal.current_month_balance > 0
+                            "
+                            as-child
+                            class="min-h-10"
+                        >
+                            <Link :href="payContributions().url">
+                                <CreditCard class="size-4" aria-hidden="true" />
+                                Pay Balance
+                            </Link>
+                        </Button>
+                        <Button
+                            v-else
+                            variant="outline"
+                            as-child
+                            class="min-h-10"
+                        >
+                            <Link :href="myContributions().url">
+                                My Contributions
+                                <ArrowRight class="size-4" aria-hidden="true" />
+                            </Link>
+                        </Button>
+                    </template>
+                </div>
+            </div>
+
+            <Link
+                v-if="onboarding && onboarding.next"
+                :href="onboardingIndex()"
+                class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-accent/50 p-5"
             >
-                <p class="text-sm text-neutral-600 dark:text-neutral-400">
-                    Family Fund Balance
-                </p>
+                <div>
+                    <h2 class="font-semibold text-foreground">
+                        Get your family ready
+                    </h2>
+                    <p class="mt-1 text-sm text-muted-foreground">
+                        {{ onboarding.completed }} of
+                        {{ onboarding.total }} essentials ready. Next ·
+                        {{ onboarding.next.title }}
+                    </p>
+                </div>
+                <span
+                    class="text-sm font-semibold text-primary underline underline-offset-4"
+                    >Continue setup</span
+                >
+            </Link>
+            <FamilyTrialNotice
+                v-if="page.props.subscription?.trial"
+                :trial="page.props.subscription.trial"
+            />
+            <!-- Family totals follow the family visibility setting. -->
+            <div
+                v-if="fund_balance !== undefined"
+                class="rounded-xl border border-border bg-card p-6"
+            >
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <p class="text-sm text-muted-foreground">
+                        Family Fund Balance
+                    </p>
+                    <Badge
+                        variant="outline"
+                        :class="
+                            (fund_balance ?? 0) >= 0
+                                ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                : 'border-red-200 bg-red-50 text-red-800 dark:border-red-800/60 dark:bg-red-950/60 dark:text-red-300'
+                        "
+                    >
+                        {{
+                            (fund_balance ?? 0) >= 0
+                                ? 'In surplus'
+                                : 'In deficit'
+                        }}
+                    </Badge>
+                </div>
                 <p
-                    class="mt-1 text-3xl font-bold"
+                    class="mt-1 text-3xl font-bold tabular-nums"
                     :class="
                         (fund_balance ?? 0) >= 0
-                            ? 'text-green-600 dark:text-green-400'
-                            : 'text-red-600 dark:text-red-400'
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : 'text-red-700 dark:text-red-400'
                     "
                 >
                     {{ formatCurrency(fund_balance ?? 0) }}
                 </p>
+                <p class="mt-2 text-sm text-muted-foreground">
+                    All recorded payments plus fund adjustments minus expenses,
+                    excluding reversed entries. Includes all transaction dates.
+                </p>
             </div>
 
+            <FinancialOverviewCard
+                v-if="financial_overview"
+                :overview="financial_overview"
+            />
+
+            <Link
+                v-if="can_view_financial_activity && !financial_overview"
+                :href="activity().url"
+                class="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-primary underline underline-offset-4"
+                >View family transactions and activity
+                <ArrowRight class="size-4" aria-hidden="true"
+            /></Link>
+            <Link
+                v-if="expense_requests_pending"
+                :href="expenseRequests().url"
+                class="flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/70 p-4 transition hover:bg-amber-50 dark:border-amber-800/60 dark:bg-amber-950/30 dark:hover:bg-amber-950/50"
+            >
+                <div class="flex items-center gap-3">
+                    <ReceiptText
+                        class="size-5 shrink-0 text-amber-800 dark:text-amber-300"
+                        aria-hidden="true"
+                    />
+                    <span
+                        class="text-sm font-medium text-amber-950 dark:text-amber-100"
+                    >
+                        {{ expense_requests_pending }} expense
+                        {{
+                            expense_requests_pending === 1
+                                ? 'request'
+                                : 'requests'
+                        }}
+                        awaiting review or payment
+                    </span>
+                </div>
+                <span
+                    class="inline-flex items-center gap-1 text-xs font-semibold text-amber-900 dark:text-amber-200"
+                >
+                    Review
+                    <ArrowRight class="size-3.5" aria-hidden="true" />
+                </span>
+            </Link>
             <!-- Admin/Financial Secretary View -->
             <template v-if="isAdminView">
                 <!-- Generate Contributions Banner -->
@@ -167,24 +394,24 @@ function formatCategory(category: string | null): string {
                     v-if="
                         can_generate_contributions && has_pending_contributions
                     "
-                    class="flex flex-col items-start justify-between gap-4 rounded-xl border border-amber-200 bg-amber-50 p-6 sm:flex-row sm:items-center dark:border-amber-800 dark:bg-amber-900/20"
+                    class="flex flex-col items-start justify-between gap-4 rounded-xl border border-amber-200 bg-amber-50/80 p-6 sm:flex-row sm:items-center dark:border-amber-800/60 dark:bg-amber-950/30"
                 >
                     <div>
                         <h3
-                            class="font-semibold text-amber-800 dark:text-amber-200"
+                            class="font-semibold text-amber-950 dark:text-amber-100"
                         >
                             Members without contributions this month
                         </h3>
                         <p
-                            class="mt-1 text-sm text-amber-700 dark:text-amber-300"
+                            class="mt-1 text-sm text-amber-900/90 dark:text-amber-200"
                         >
                             Some active members don't have contribution records
                             yet. Generate them to start tracking payments.
                         </p>
                     </div>
-                    <button
+                    <Button
                         :disabled="generating"
-                        class="shrink-0 rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-amber-700 disabled:opacity-50 dark:bg-amber-500 dark:hover:bg-amber-600"
+                        class="shrink-0"
                         @click="generateContributions"
                     >
                         {{
@@ -192,7 +419,7 @@ function formatCategory(category: string | null): string {
                                 ? 'Generating...'
                                 : 'Generate Contributions'
                         }}
-                    </button>
+                    </Button>
                 </div>
 
                 <SummaryCards
@@ -206,148 +433,156 @@ function formatCategory(category: string | null): string {
                     :collection-rate="summary.current_month_collection_rate"
                     :monthly-breakdown="summary.monthly_breakdown"
                     :can-record-payments="can_record_payments ?? false"
-                    @overdue-click="showOverdueModal = true"
+                    @overdue-click="openOverdueMembers"
                 />
 
                 <div class="grid gap-6 lg:grid-cols-2">
                     <!-- Member Statuses Table -->
                     <div
                         v-if="member_statuses"
-                        class="rounded-xl border border-sidebar-border/70 bg-white p-4 sm:p-6 dark:border-sidebar-border dark:bg-neutral-900"
+                        class="rounded-xl border border-border bg-card p-4 sm:p-6"
                     >
-                        <h2
-                            class="mb-4 text-lg font-semibold text-neutral-900 dark:text-neutral-100"
-                        >
+                        <h2 class="mb-4 text-lg font-semibold text-foreground">
                             Member Contribution Status
                         </h2>
                         <div
-                            class="divide-y divide-neutral-100 md:hidden dark:divide-neutral-800"
+                            v-if="member_statuses.length === 0"
+                            class="py-8 text-center text-sm text-muted-foreground"
                         >
-                            <div
-                                v-for="member in member_statuses"
-                                :key="member.id"
-                                class="py-3"
-                            >
+                            No member contribution records for this period yet.
+                        </div>
+                        <template v-else>
+                            <div class="divide-y divide-border md:hidden">
                                 <div
-                                    class="flex items-start justify-between gap-3"
+                                    v-for="member in member_statuses"
+                                    :key="member.id"
+                                    class="py-3"
                                 >
-                                    <div class="min-w-0">
+                                    <div
+                                        class="flex items-start justify-between gap-3"
+                                    >
+                                        <div class="min-w-0">
+                                            <Link
+                                                :href="
+                                                    showContribution({
+                                                        contribution:
+                                                            member.contribution_id,
+                                                    }).url
+                                                "
+                                                class="font-medium text-neutral-900 dark:text-neutral-100"
+                                            >
+                                                {{ member.name }}
+                                            </Link>
+                                            <p
+                                                class="mt-1 text-xs text-muted-foreground"
+                                            >
+                                                {{
+                                                    member.category_label ??
+                                                    formatCategory(
+                                                        member.category,
+                                                    )
+                                                }}
+                                            </p>
+                                        </div>
+                                        <StatusBadge
+                                            :status="
+                                                member.current_month_status
+                                            "
+                                        />
+                                    </div>
+                                    <div
+                                        class="mt-3 flex items-end justify-between gap-3"
+                                    >
+                                        <div>
+                                            <p
+                                                class="text-xs text-muted-foreground"
+                                            >
+                                                Outstanding
+                                            </p>
+                                            <p
+                                                class="font-semibold tabular-nums"
+                                                :class="{
+                                                    'text-foreground':
+                                                        member.accrued_balance ===
+                                                        0,
+                                                    'text-amber-700 dark:text-amber-400':
+                                                        member.accrued_balance >
+                                                            0 &&
+                                                        member.current_month_status !==
+                                                            'overdue',
+                                                    'text-red-700 dark:text-red-400':
+                                                        member.current_month_status ===
+                                                        'overdue',
+                                                }"
+                                            >
+                                                {{
+                                                    member.accrued_balance > 0
+                                                        ? formatCurrency(
+                                                              member.accrued_balance,
+                                                          )
+                                                        : '-'
+                                                }}
+                                            </p>
+                                        </div>
                                         <Link
+                                            v-if="
+                                                can_record_payments &&
+                                                member.accrued_balance > 0
+                                            "
                                             :href="
-                                                showContribution({
-                                                    contribution:
-                                                        member.contribution_id,
+                                                createPayment({
+                                                    member: member.id,
                                                 }).url
                                             "
-                                            class="font-medium text-neutral-900 dark:text-neutral-100"
+                                            class="app-tap rounded-md bg-primary px-3 py-2 text-xs font-medium text-primary-foreground"
                                         >
-                                            {{ member.name }}
+                                            Record payment
                                         </Link>
-                                        <p
-                                            class="mt-1 text-xs text-muted-foreground"
-                                        >
-                                            {{
-                                                member.category_label ??
-                                                formatCategory(member.category)
-                                            }}
-                                        </p>
                                     </div>
-                                    <StatusBadge
-                                        :status="member.current_month_status"
-                                    />
-                                </div>
-                                <div
-                                    class="mt-3 flex items-end justify-between gap-3"
-                                >
-                                    <div>
-                                        <p
-                                            class="text-xs text-muted-foreground"
-                                        >
-                                            Outstanding
-                                        </p>
-                                        <p
-                                            class="font-semibold"
-                                            :class="{
-                                                'text-neutral-900 dark:text-neutral-100':
-                                                    member.accrued_balance ===
-                                                    0,
-                                                'text-amber-600 dark:text-amber-400':
-                                                    member.accrued_balance >
-                                                        0 &&
-                                                    member.current_month_status !==
-                                                        'overdue',
-                                                'text-red-600 dark:text-red-400':
-                                                    member.current_month_status ===
-                                                    'overdue',
-                                            }"
-                                        >
-                                            {{
-                                                member.accrued_balance > 0
-                                                    ? formatCurrency(
-                                                          member.accrued_balance,
-                                                      )
-                                                    : '-'
-                                            }}
-                                        </p>
-                                    </div>
-                                    <Link
-                                        v-if="
-                                            can_record_payments &&
-                                            member.current_month_balance > 0
-                                        "
-                                        :href="
-                                            createPayment({
-                                                member: member.id,
-                                            }).url
-                                        "
-                                        class="app-tap rounded-md bg-primary px-3 py-2 text-xs font-medium text-primary-foreground"
-                                    >
-                                        Record payment
-                                    </Link>
                                 </div>
                             </div>
-                        </div>
 
-                        <div class="hidden overflow-x-auto md:block">
-                            <table class="w-full text-left text-sm">
-                                <thead>
-                                    <tr
-                                        class="border-b border-neutral-200 dark:border-neutral-700"
-                                    >
-                                        <th
-                                            class="px-3 py-3 font-medium text-neutral-600 sm:px-4 dark:text-neutral-400"
+                            <div class="hidden overflow-x-auto md:block">
+                                <table class="w-full text-left text-sm">
+                                    <thead>
+                                        <tr
+                                            class="border-b border-neutral-200 dark:border-neutral-700"
                                         >
-                                            Member
-                                        </th>
-                                        <th
-                                            class="hidden px-3 py-3 font-medium text-neutral-600 sm:table-cell sm:px-4 dark:text-neutral-400"
-                                        >
-                                            Category
-                                        </th>
-                                        <th
-                                            class="px-3 py-3 font-medium text-neutral-600 sm:px-4 dark:text-neutral-400"
-                                        >
-                                            Status
-                                        </th>
-                                        <th
-                                            class="px-3 py-3 text-right font-medium text-neutral-600 sm:px-4 dark:text-neutral-400"
-                                        >
-                                            Balance
-                                        </th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    <MemberContributionStatus
-                                        v-for="member in member_statuses"
-                                        :key="member.id"
-                                        :member="member"
-                                        :can-record-payments="
-                                            can_record_payments ?? false
-                                        "
-                                    />
-                                </tbody>
-                            </table>
-                        </div>
+                                            <th
+                                                class="px-3 py-3 font-medium text-neutral-600 sm:px-4 dark:text-neutral-400"
+                                            >
+                                                Member
+                                            </th>
+                                            <th
+                                                class="hidden px-3 py-3 font-medium text-neutral-600 sm:table-cell sm:px-4 dark:text-neutral-400"
+                                            >
+                                                Category
+                                            </th>
+                                            <th
+                                                class="px-3 py-3 font-medium text-neutral-600 sm:px-4 dark:text-neutral-400"
+                                            >
+                                                Status
+                                            </th>
+                                            <th
+                                                class="px-3 py-3 text-right font-medium text-neutral-600 sm:px-4 dark:text-neutral-400"
+                                            >
+                                                Balance
+                                            </th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <MemberContributionStatus
+                                            v-for="member in member_statuses"
+                                            :key="member.id"
+                                            :member="member"
+                                            :can-record-payments="
+                                                can_record_payments ?? false
+                                            "
+                                        />
+                                    </tbody>
+                                </table>
+                            </div>
+                        </template>
                     </div>
 
                     <!-- Recent Payments -->
@@ -365,56 +600,38 @@ function formatCategory(category: string | null): string {
                 <!-- Personal Status -->
                 <div
                     v-if="personal"
-                    class="rounded-xl border border-sidebar-border/70 bg-white p-6 dark:border-sidebar-border dark:bg-neutral-900"
+                    class="rounded-xl border border-border bg-card p-6"
                 >
-                    <h2
-                        class="mb-4 text-lg font-semibold text-neutral-900 dark:text-neutral-100"
-                    >
+                    <h2 class="mb-4 text-lg font-semibold text-foreground">
                         Your Contribution Status
                     </h2>
                     <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                        <div
-                            class="rounded-lg bg-neutral-50 p-4 dark:bg-neutral-800"
-                        >
-                            <p
-                                class="text-sm text-neutral-600 dark:text-neutral-400"
-                            >
+                        <div class="rounded-lg bg-muted/60 p-4">
+                            <p class="text-sm text-muted-foreground">
                                 Expected
                             </p>
                             <p
-                                class="mt-1 text-2xl font-semibold text-neutral-900 dark:text-neutral-100"
+                                class="mt-1 text-2xl font-semibold text-foreground tabular-nums"
                             >
                                 {{ formatCurrency(personal.expected_amount) }}
                             </p>
                         </div>
-                        <div
-                            class="rounded-lg bg-neutral-50 p-4 dark:bg-neutral-800"
-                        >
+                        <div class="rounded-lg bg-muted/60 p-4">
+                            <p class="text-sm text-muted-foreground">Paid</p>
                             <p
-                                class="text-sm text-neutral-600 dark:text-neutral-400"
-                            >
-                                Paid
-                            </p>
-                            <p
-                                class="mt-1 text-2xl font-semibold text-green-600 dark:text-green-400"
+                                class="mt-1 text-2xl font-semibold text-emerald-700 tabular-nums dark:text-emerald-400"
                             >
                                 {{ formatCurrency(personal.total_paid) }}
                             </p>
                         </div>
-                        <div
-                            class="rounded-lg bg-neutral-50 p-4 dark:bg-neutral-800"
-                        >
+                        <div class="rounded-lg bg-muted/60 p-4">
+                            <p class="text-sm text-muted-foreground">Balance</p>
                             <p
-                                class="text-sm text-neutral-600 dark:text-neutral-400"
-                            >
-                                Balance
-                            </p>
-                            <p
-                                class="mt-1 text-2xl font-semibold"
+                                class="mt-1 text-2xl font-semibold tabular-nums"
                                 :class="
                                     personal.current_month_balance > 0
-                                        ? 'text-amber-600 dark:text-amber-400'
-                                        : 'text-green-600 dark:text-green-400'
+                                        ? 'text-amber-700 dark:text-amber-400'
+                                        : 'text-emerald-700 dark:text-emerald-400'
                                 "
                             >
                                 {{
@@ -424,33 +641,13 @@ function formatCategory(category: string | null): string {
                                 }}
                             </p>
                         </div>
-                        <div
-                            class="rounded-lg bg-neutral-50 p-4 dark:bg-neutral-800"
-                        >
-                            <p
-                                class="text-sm text-neutral-600 dark:text-neutral-400"
-                            >
-                                Status
-                            </p>
-                            <p
-                                class="mt-1 text-lg font-semibold capitalize"
-                                :class="{
-                                    'text-green-600 dark:text-green-400':
-                                        personal.current_month_status ===
-                                        'paid',
-                                    'text-amber-600 dark:text-amber-400':
-                                        personal.current_month_status ===
-                                        'partial',
-                                    'text-neutral-600 dark:text-neutral-400':
-                                        personal.current_month_status ===
-                                        'unpaid',
-                                    'text-red-600 dark:text-red-400':
-                                        personal.current_month_status ===
-                                        'overdue',
-                                }"
-                            >
-                                {{ personal.current_month_status }}
-                            </p>
+                        <div class="rounded-lg bg-muted/60 p-4">
+                            <p class="text-sm text-muted-foreground">Status</p>
+                            <div class="mt-2">
+                                <StatusBadge
+                                    :status="personal.current_month_status"
+                                />
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -467,9 +664,10 @@ function formatCategory(category: string | null): string {
         </div>
 
         <OverdueMembersModal
-            v-if="overdue_members"
+            v-if="isAdminView"
             v-model:is-open="showOverdueModal"
-            :members="overdue_members"
+            :content="overdueContent"
+            @retry="openOverdueMembers"
         />
     </AppLayout>
 </template>
