@@ -12,6 +12,7 @@ use App\Models\Family;
 use App\Models\User;
 use App\Services\FamilyEntitlements;
 use App\Support\CurrencyFormatter;
+use App\Support\MemberNotificationPreferences;
 use App\Support\PlatformPlanCatalog;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -108,7 +109,11 @@ class ContributionReminderNotification extends Notification implements ShouldQue
         if (! $family instanceof Family) {
             return [];
         }
-        $preferences = $membership->reminder_channels ?? ['mail', 'whatsapp', 'webpush'];
+        $prefs = MemberNotificationPreferences::fromMembership($membership);
+        $preferenceType = $this->type === 'follow_up' ? 'contribution_follow_up' : 'contribution_due';
+        $preferences = $prefs->allowsType($preferenceType)
+            ? ($membership->reminder_channels ?? ['mail', 'whatsapp', 'webpush'])
+            : [];
         $familyChannels = $family->reminderSettingsForMonth(now('UTC')->format('Y-m'))['channels'];
         $preferences = array_values(array_intersect($preferences, $familyChannels));
         $access = app(FamilyEntitlements::class)->forFamily($family);

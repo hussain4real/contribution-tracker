@@ -55,12 +55,23 @@
     </div>
 
     <table class="allocations">
-        <thead><tr><th>Contribution Period</th><th class="right">Amount</th></tr></thead>
+        <thead><tr><th>Contribution / Campaign</th><th class="right">Amount</th></tr></thead>
         <tbody>
         @foreach ($allocations as $allocation)
             <tr>
                 <td>{{ $allocation->contribution?->period_label ?? 'Contribution' }}</td>
                 <td class="right">{{ $family->currency }} {{ number_format($allocation->amount, 2) }}</td>
+            </tr>
+        @endforeach
+        @foreach ($campaignAllocations ?? [] as $campaignAllocation)
+            <tr>
+                <td>
+                    {{ $campaignAllocation->campaign?->name ?? 'Campaign' }}
+                    @if ($campaignAllocation->obligation)
+                        — {{ $campaignAllocation->obligation->subject_name }} (Installment #{{ $campaignAllocation->obligation->installment_number }})
+                    @endif
+                </td>
+                <td class="right">{{ $family->currency }} {{ number_format($campaignAllocation->amount, 2) }}</td>
             </tr>
         @endforeach
         </tbody>

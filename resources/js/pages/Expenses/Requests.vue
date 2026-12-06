@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import { index as budgets } from '@/actions/App/Http/Controllers/ExpenseBudgetController';
-import { index as expenses } from '@/actions/App/Http/Controllers/ExpenseController';
 import {
     decide,
     index,
@@ -8,17 +6,22 @@ import {
     store,
     submitDraft,
 } from '@/actions/App/Http/Controllers/ExpenseRequestController';
-import { index as expenseTemplates } from '@/actions/App/Http/Controllers/ExpenseTemplateController';
 import ExpenseBudgetNotice, {
     type BudgetAdvisory,
 } from '@/components/ExpenseBudgetNotice.vue';
 import ExpenseBudgetPreview from '@/components/ExpenseBudgetPreview.vue';
 import ExpenseDocuments from '@/components/ExpenseDocuments.vue';
+import ExpenseSubNav from '@/components/expenses/ExpenseSubNav.vue';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { useFinancialRequestKey } from '@/composables/useFinancialRequestKey';
+import { useNetworkStatus } from '@/composables/useNetworkStatus';
+import { useOfflineQueue } from '@/composables/useOfflineQueue';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { useCurrencyFormatter } from '@/lib/currency';
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import { ref } from 'vue';
+import { toast } from 'vue-sonner';
 interface ExpenseRequest {
     category: string;
     budget_advisory: BudgetAdvisory | null;
@@ -50,7 +53,12 @@ const props = defineProps<{
     idempotencyKey: string;
     idempotencyScope: string;
 }>();
-const { formatCurrency } = useCurrencyFormatter();
+const { currency, formatCurrency } = useCurrencyFormatter();
+const { isOnline } = useNetworkStatus();
+const { enqueue: enqueueOffline, drawerOpen: offlineDrawerOpen } =
+    useOfflineQueue();
+const offlineError = ref('');
+const queuingOffline = ref(false);
 const key = useFinancialRequestKey(
     props.idempotencyKey,
     props.idempotencyScope,
@@ -66,7 +74,62 @@ const form = useForm({
 const reasons = ref<Record<number, string>>({});
 const error = ref('');
 const processing = ref(false);
-function submit() {
+async function submit() {
+    offlineError.value = '';
+
+    if (!isOnline.value) {
+        const parsedAmount = Number.parseInt(String(form.amount), 10);
+        const trimmedDescription = form.description.trim();
+
+        if (
+            Number.isNaN(parsedAmount) ||
+            parsedAmount < 1 ||
+            trimmedDescription === '' ||
+            !form.spent_at
+        ) {
+            offlineError.value =
+                'Enter a valid whole-number amount, description, and date before queueing offline.';
+
+            return;
+        }
+
+        const categoryName =
+            props.categories.find(
+                (category) =>
+                    String(category.id) === String(form.expense_category_id),
+            )?.name ?? 'Uncategorized';
+
+        queuingOffline.value = true;
+
+        try {
+            await enqueueOffline(
+                'expense_request',
+                {
+                    expense_category_id: form.expense_category_id
+                        ? Number.parseInt(String(form.expense_category_id), 10)
+                        : null,
+                    amount: parsedAmount,
+                    description: trimmedDescription,
+                    spent_at: form.spent_at,
+                },
+                {
+                    title: trimmedDescription,
+                    subtitle: categoryName,
+                    amount: parsedAmount,
+                    date: form.spent_at,
+                    currency: currency.value,
+                },
+            );
+            toast.success('Expense request queued for offline sync.');
+            form.reset();
+            offlineDrawerOpen.value = true;
+        } finally {
+            queuingOffline.value = false;
+        }
+
+        return;
+    }
+
     if (!key.begin()) return;
     form.idempotency_key = key.requestKey.value;
     form.post(store().url, {
@@ -111,6 +174,20 @@ function recordPayment(request: ExpenseRequest) {
         return;
     requestAction(pay({ expense_request: request.id }).url);
 }
+function requestStatusClass(status: string): string {
+    switch (status) {
+        case 'approved':
+        case 'paid':
+            return 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/60 dark:text-emerald-300';
+        case 'rejected':
+            return 'border-red-200 bg-red-50 text-red-800 dark:border-red-800/60 dark:bg-red-950/60 dark:text-red-300';
+        case 'submitted':
+        case 'pending':
+            return 'border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/60 dark:text-amber-300';
+        default:
+            return 'border-border bg-muted text-muted-foreground';
+    }
+}
 </script>
 <template>
     <Head title="Expense requests" />
@@ -120,39 +197,25 @@ function recordPayment(request: ExpenseRequest) {
         <div class="mx-auto w-full max-w-4xl space-y-6 p-4 md:p-6">
             <header>
                 <h1 class="text-2xl font-semibold">Expense requests</h1>
-                <Link
-                    :href="expenses().url"
-                    class="inline-flex min-h-11 items-center underline"
-                    >Posted expenses</Link
-                >
             </header>
-            <nav class="flex flex-wrap gap-x-4" aria-label="Expense tools">
-                <Link
-                    :href="budgets().url"
-                    class="inline-flex min-h-11 items-center underline"
-                    >Monthly expense budgets</Link
-                >
-                <Link
-                    v-if="can_manage_templates"
-                    :href="expenseTemplates().url"
-                    class="inline-flex min-h-11 items-center underline"
-                    >Recurring expense templates</Link
-                >
-            </nav>
+            <ExpenseSubNav
+                current="requests"
+                :show-templates="can_manage_templates"
+            />
             <p class="text-muted-foreground">
                 Requests and approvals do not change the balance. Record payment
                 after approval when the money has been spent.
             </p>
             <form
                 v-if="can_submit"
-                class="grid gap-3 rounded-xl border p-4"
+                class="grid gap-3 rounded-xl border border-border bg-card p-4"
                 @submit.prevent="submit"
             >
                 <h2 class="text-lg font-semibold">Submit an expense request</h2>
-                <label
+                <label class="grid gap-1 text-sm font-medium"
                     >Expense category<select
                         v-model="form.expense_category_id"
-                        class="block min-h-11 w-full rounded-md border bg-background px-3"
+                        class="block min-h-11 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     >
                         <option value="">Uncategorized</option>
                         <option
@@ -164,28 +227,28 @@ function recordPayment(request: ExpenseRequest) {
                         </option>
                     </select></label
                 >
-                <label
+                <label class="grid gap-1 text-sm font-medium"
                     >Amount<input
                         v-model="form.amount"
                         type="number"
                         min="1"
                         step="1"
                         required
-                        class="block min-h-11 w-full rounded-md border bg-background px-3"
+                        class="block min-h-11 w-full rounded-md border border-input bg-background px-3 text-sm tabular-nums focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 /></label>
-                <label
+                <label class="grid gap-1 text-sm font-medium"
                     >Description<input
                         v-model="form.description"
                         maxlength="1000"
                         required
-                        class="block min-h-11 w-full rounded-md border bg-background px-3"
+                        class="block min-h-11 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 /></label>
-                <label
+                <label class="grid gap-1 text-sm font-medium"
                     >Expense date<input
                         v-model="form.spent_at"
                         type="date"
                         required
-                        class="block min-h-11 rounded-md border bg-background px-3"
+                        class="block min-h-11 rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 /></label>
                 <ExpenseBudgetPreview
                     :category="form.expense_category_id"
@@ -207,20 +270,54 @@ function recordPayment(request: ExpenseRequest) {
                     A submission may already have succeeded. Check the requests
                     below before retrying.
                 </p>
-                <button
-                    :disabled="form.processing || !key.storageReady.value"
-                    class="min-h-11 justify-self-start rounded-md border px-4"
+                <div
+                    v-if="!isOnline"
+                    class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100"
+                    role="status"
                 >
-                    {{ form.processing ? 'Submitting…' : 'Submit request' }}
-                </button>
-                <button
-                    v-if="key.unconfirmed.value || form.errors.idempotency_key"
-                    type="button"
-                    class="min-h-11 rounded-md border px-3"
-                    @click="key.startNew()"
+                    You're offline. New expense requests can be queued below;
+                    approvals and payouts remain online-only.
+                </div>
+                <p
+                    v-if="offlineError"
+                    role="alert"
+                    class="text-sm text-destructive"
                 >
-                    Start a new request
-                </button>
+                    {{ offlineError }}
+                </p>
+                <div class="flex flex-wrap gap-2">
+                    <Button
+                        type="submit"
+                        :disabled="
+                            isOnline
+                                ? form.processing || !key.storageReady.value
+                                : queuingOffline
+                        "
+                        class="min-h-11"
+                        data-test="submit-expense-request-btn"
+                    >
+                        {{
+                            !isOnline
+                                ? queuingOffline
+                                    ? 'Queueing…'
+                                    : 'Queue Offline Request'
+                                : form.processing
+                                  ? 'Submitting…'
+                                  : 'Submit request'
+                        }}
+                    </Button>
+                    <Button
+                        v-if="
+                            key.unconfirmed.value || form.errors.idempotency_key
+                        "
+                        type="button"
+                        variant="outline"
+                        class="min-h-11"
+                        @click="key.startNew()"
+                    >
+                        Start a new request
+                    </Button>
+                </div>
             </form>
             <p v-else class="text-sm text-muted-foreground">
                 Submitting new requests requires an active Organization plan.
@@ -229,34 +326,60 @@ function recordPayment(request: ExpenseRequest) {
             <p v-if="error" role="alert" class="text-destructive">
                 {{ error }}
             </p>
-            <p v-if="!requests.data.length">No expense requests yet.</p>
+            <p
+                v-if="!requests.data.length"
+                class="text-sm text-muted-foreground"
+            >
+                No expense requests yet.
+            </p>
             <article
                 v-for="request in requests.data"
                 :key="request.id"
-                class="space-y-3 rounded-xl border p-4"
+                class="space-y-3 rounded-xl border border-border bg-card p-4"
             >
-                <h2 class="text-lg font-semibold">
-                    {{ request.description }} ·
-                    {{ formatCurrency(request.amount) }}
-                </h2>
-                <p class="text-sm text-muted-foreground">
-                    {{ request.category }}
-                </p>
+                <div class="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                        <h2 class="text-lg font-semibold tabular-nums">
+                            {{ request.description }} ·
+                            {{ formatCurrency(request.amount) }}
+                        </h2>
+                        <p class="text-sm text-muted-foreground">
+                            {{ request.category }}
+                        </p>
+                    </div>
+                    <Badge
+                        variant="outline"
+                        :class="[
+                            'capitalize',
+                            requestStatusClass(request.status),
+                        ]"
+                    >
+                        {{ request.status }}
+                    </Badge>
+                </div>
                 <ExpenseBudgetNotice :advisory="request.budget_advisory" />
-                <p>
-                    {{ request.requester }} · {{ request.spent_at }} ·
-                    {{ request.status
-                    }}{{ request.is_reversed ? ' · Payment reversed' : '' }}
+                <p class="text-sm text-muted-foreground">
+                    {{ request.requester }} · {{ request.spent_at }}
+                    <span
+                        v-if="request.is_reversed"
+                        class="font-medium text-amber-700 dark:text-amber-400"
+                    >
+                        · Payment reversed
+                    </span>
                 </p>
-                <p v-if="request.status !== 'draft'">
+                <p
+                    v-if="request.status !== 'draft'"
+                    class="text-sm tabular-nums"
+                >
                     {{ request.approved }} of {{ request.required }} independent
                     approvals
                 </p>
-                <button
+                <Button
                     v-if="request.can_submit_draft"
                     type="button"
-                    class="min-h-11 rounded-md border px-4"
-                    :disabled="processing"
+                    variant="outline"
+                    class="min-h-11"
+                    :disabled="processing || !isOnline"
                     :aria-label="`Submit expense draft ${request.id}`"
                     @click="
                         requestAction(
@@ -265,47 +388,62 @@ function recordPayment(request: ExpenseRequest) {
                     "
                 >
                     Submit draft
-                </button>
-                <ul>
+                </Button>
+                <ul v-if="request.decisions.length" class="space-y-1 text-sm">
                     <li v-for="(entry, i) in request.decisions" :key="i">
                         {{ entry.by }} · {{ entry.decision
                         }}{{ entry.reason ? ' · ' + entry.reason : '' }}
                     </li>
                 </ul>
-                <div v-if="request.can_decide" class="space-y-2">
-                    <button
-                        class="min-h-11 rounded-md border px-4"
-                        :disabled="processing"
-                        :aria-label="'Approve expense request ' + request.id"
-                        @click="decision(request, 'approved')"
-                    >
-                        Approve request #{{ request.id }}
-                    </button>
-                    <label class="block text-sm"
+                <div
+                    v-if="request.can_decide"
+                    class="space-y-2 rounded-lg border border-border bg-muted/30 p-3"
+                >
+                    <div class="flex flex-wrap gap-2">
+                        <Button
+                            type="button"
+                            class="min-h-11"
+                            :disabled="processing || !isOnline"
+                            :aria-label="
+                                'Approve expense request ' + request.id
+                            "
+                            @click="decision(request, 'approved')"
+                        >
+                            Approve request #{{ request.id }}
+                        </Button>
+                    </div>
+                    <label class="block text-sm font-medium"
                         >Reason for rejection<input
                             v-model="reasons[request.id]"
                             maxlength="1000"
-                            class="block min-h-11 w-full rounded-md border bg-background px-3"
+                            class="mt-1 block min-h-11 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     /></label>
-                    <button
-                        class="min-h-11 rounded-md border px-4"
-                        :disabled="processing || !reasons[request.id]?.trim()"
+                    <Button
+                        type="button"
+                        variant="destructive"
+                        class="min-h-11"
+                        :disabled="
+                            processing ||
+                            !isOnline ||
+                            !reasons[request.id]?.trim()
+                        "
                         @click="decision(request, 'rejected')"
                     >
                         Reject request #{{ request.id }}
-                    </button>
+                    </Button>
                 </div>
-                <button
+                <Button
                     v-if="request.can_pay"
-                    class="min-h-11 rounded-md border px-4"
-                    :disabled="processing"
+                    type="button"
+                    class="min-h-11"
+                    :disabled="processing || !isOnline"
                     :aria-label="
                         'Record payment for expense request ' + request.id
                     "
                     @click="recordPayment(request)"
                 >
                     Record payment for request #{{ request.id }}
-                </button>
+                </Button>
                 <p v-if="request.expense_id">
                     Posted expense #{{ request.expense_id }}
                 </p>
@@ -319,13 +457,13 @@ function recordPayment(request: ExpenseRequest) {
                 <Link
                     v-if="requests.prev_page_url"
                     :href="requests.prev_page_url"
-                    class="min-h-11 underline"
+                    class="inline-flex min-h-11 items-center underline"
                     >Previous requests</Link
                 >
                 <Link
                     v-if="requests.next_page_url"
                     :href="requests.next_page_url"
-                    class="min-h-11 underline"
+                    class="inline-flex min-h-11 items-center underline"
                     >Next requests</Link
                 >
             </nav>

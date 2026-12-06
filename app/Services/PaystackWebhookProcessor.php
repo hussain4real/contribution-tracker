@@ -28,6 +28,7 @@ class PaystackWebhookProcessor
 
         match ($event) {
             'charge.success' => $this->processSuccessfulCharge($data),
+            'charge.failed' => $this->processFailedCharge($data),
             'subscription.create' => $this->processSubscriptionCreated($data),
             'subscription.not_renew' => $this->processSubscriptionNotRenewing($data),
             'invoice.payment_failed' => $this->processSubscriptionPaymentFailure($data),
@@ -51,6 +52,22 @@ class PaystackWebhookProcessor
         }
 
         $this->settlementService->settle($reference, $data);
+    }
+
+    /** @param array<string, mixed> $data */
+    private function processFailedCharge(array $data): void
+    {
+        $reference = $data['reference'] ?? null;
+
+        if (! is_string($reference) || $reference === '') {
+            return;
+        }
+
+        if (! PaystackTransaction::query()->where('reference', $reference)->exists()) {
+            return;
+        }
+
+        $this->settlementService->recordProviderFailure($reference);
     }
 
     /** @param array<string, mixed> $data */

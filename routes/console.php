@@ -30,6 +30,11 @@ Schedule::command('expenses:generate-drafts')
     ->withoutOverlapping()
     ->onOneServer();
 
+Schedule::command('autopay:dispatch-charges')
+    ->hourly()
+    ->withoutOverlapping()
+    ->onOneServer();
+
 Schedule::command('families:purge-archived')
     ->dailyAt('01:30')
     ->withoutOverlapping()

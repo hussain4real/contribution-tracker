@@ -17,6 +17,7 @@ use Illuminate\Support\Carbon;
  * @property int $id
  * @property string $uuid
  * @property int $family_id
+ * @property int|null $branch_id
  * @property int|null $requested_by
  * @property ReportType $type
  * @property ReportFormat $format
@@ -38,7 +39,7 @@ class ReportArtifact extends Model
 
     /** @var list<string> */
     protected $fillable = [
-        'uuid', 'family_id', 'requested_by', 'type', 'format', 'filters',
+        'uuid', 'family_id', 'branch_id', 'requested_by', 'type', 'format', 'filters',
         'filter_hash', 'disk', 'path', 'filename', 'mime_type', 'size', 'expires_at',
     ];
 
@@ -63,6 +64,12 @@ class ReportArtifact extends Model
     public function family(): BelongsTo
     {
         return $this->belongsTo(Family::class);
+    }
+
+    /** @return BelongsTo<FamilyBranch, $this> */
+    public function branch(): BelongsTo
+    {
+        return $this->belongsTo(FamilyBranch::class, 'branch_id');
     }
 
     /** @return BelongsTo<User, $this> */

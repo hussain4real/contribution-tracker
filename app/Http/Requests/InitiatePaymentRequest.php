@@ -25,10 +25,13 @@ class InitiatePaymentRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'contribution_ids' => ['required', 'array', 'min:1'],
+            'contribution_ids' => ['nullable', 'array', 'min:1', 'required_without:campaign_obligation_id'],
             'contribution_ids.*' => ['integer', 'exists:contributions,id'],
+            'campaign_obligation_id' => ['nullable', 'integer', 'required_without:contribution_ids', 'prohibits:contribution_ids'],
+            'custom_amount' => ['nullable', 'integer', 'min:1'],
             'expected_contribution_amount_kobo' => ['required', 'integer', 'min:1'],
             'expected_gross_amount_kobo' => ['required', 'integer', 'min:1'],
+            'save_authorization' => ['nullable', 'boolean'],
         ];
     }
 }

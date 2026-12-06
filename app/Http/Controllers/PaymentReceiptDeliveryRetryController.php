@@ -31,7 +31,9 @@ class PaymentReceiptDeliveryRetryController extends Controller
             return back()->with('error', 'This delivery cannot currently be retried.');
         }
 
-        $queued = DB::transaction(function () use ($delivery, $batch, $member): bool {
+        $channel = $delivery->channel === 'whatsapp' ? 'whatsapp' : 'mail';
+
+        $queued = DB::transaction(function () use ($delivery, $batch, $member, $channel): bool {
             $query = PaymentReceiptDelivery::query()->whereKey($delivery->id)
                 ->where('status', $delivery->status)
                 ->where('provider_message_id', $delivery->provider_message_id);
@@ -45,7 +47,7 @@ class PaymentReceiptDeliveryRetryController extends Controller
             if ($updated !== 1) {
                 return false;
             }
-            SendPaymentReceipt::dispatch($batch->id, $member->id, $delivery->channel);
+            SendPaymentReceipt::dispatch($batch->id, $member->id, $channel);
 
             return true;
         });

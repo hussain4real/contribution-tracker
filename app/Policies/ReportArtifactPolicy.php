@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Policies;
 
+use App\Enums\FamilyPermission;
 use App\Enums\ReportType;
 use App\Models\ReportArtifact;
 use App\Models\User;
@@ -22,7 +23,7 @@ class ReportArtifactPolicy
             return false;
         }
 
-        if ($membership->role->canGenerateReports()) {
+        if ($user->hasFamilyPermission(FamilyPermission::ReportsView)) {
             return true;
         }
 

@@ -53,15 +53,7 @@ function formatCategory(category: string | null): string {
         </td>
         <td class="hidden px-3 py-3 sm:table-cell sm:px-4">
             <span
-                class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium"
-                :class="{
-                    'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400':
-                        member.category === 'employed',
-                    'bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-400':
-                        member.category === 'unemployed',
-                    'bg-cyan-100 text-cyan-800 dark:bg-cyan-900/30 dark:text-cyan-400':
-                        member.category === 'student',
-                }"
+                class="inline-flex items-center rounded-full border border-border bg-muted px-2.5 py-0.5 text-xs font-medium text-foreground"
             >
                 {{ member.category_label ?? formatCategory(member.category) }}
             </span>
@@ -71,14 +63,13 @@ function formatCategory(category: string | null): string {
         </td>
         <td class="px-3 py-3 text-right sm:px-4">
             <span
-                class="font-medium"
+                class="font-medium tabular-nums"
                 :class="{
-                    'text-neutral-900 dark:text-neutral-100':
-                        member.accrued_balance === 0,
-                    'text-amber-600 dark:text-amber-400':
+                    'text-foreground': member.accrued_balance === 0,
+                    'text-amber-700 dark:text-amber-400':
                         member.accrued_balance > 0 &&
                         member.current_month_status !== 'overdue',
-                    'text-red-600 dark:text-red-400':
+                    'text-red-700 dark:text-red-400':
                         member.current_month_status === 'overdue',
                 }"
             >
@@ -89,9 +80,9 @@ function formatCategory(category: string | null): string {
                 }}
             </span>
             <Link
-                v-if="canRecordPayments && member.current_month_balance > 0"
+                v-if="canRecordPayments && member.accrued_balance > 0"
                 :href="createPayment({ member: member.id }).url"
-                class="ml-2 text-xs text-blue-600 hover:underline dark:text-blue-400"
+                class="ml-2 text-xs font-medium text-primary hover:underline"
             >
                 Pay
             </Link>

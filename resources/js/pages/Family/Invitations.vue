@@ -385,8 +385,8 @@ function statusBadge(invitation: Invitation): { text: string; class: string } {
                     <DialogTitle>Cancel Invitation</DialogTitle>
                     <DialogDescription>
                         Are you sure you want to cancel the invitation to
-                        <strong>{{ deletingInvitation?.contact }}</strong
-                        >? This action cannot be undone.
+                        <strong>{{ deletingInvitation?.contact }}</strong>? This
+                        action cannot be undone.
                     </DialogDescription>
                 </DialogHeader>
                 <DialogFooter>

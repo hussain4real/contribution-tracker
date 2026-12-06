@@ -9,6 +9,7 @@ use App\Http\Requests\StoreFundAdjustmentRequest;
 use App\Models\Family;
 use App\Models\FundAdjustment;
 use App\Services\AiActionDrafts;
+use App\Services\BranchScope;
 use App\Support\CurrencyFormatter;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -23,7 +24,7 @@ class FundAdjustmentController extends Controller
     /**
      * Display a listing of all fund adjustments with a form to create new ones.
      */
-    public function index(Request $request): Response
+    public function index(Request $request, BranchScope $branchScope): Response
     {
         $this->authorize('viewAny', FundAdjustment::class);
 
@@ -31,10 +32,13 @@ class FundAdjustmentController extends Controller
         $family = $user->currentFamily ?? $user->family;
 
         abort_unless($family !== null, 403);
+        $requestedBranchId = $request->filled('branch_id') ? $request->integer('branch_id') : null;
+        $branchIds = $branchScope->resolveForRequest($user, $family, $requestedBranchId);
         $draft = app(AiActionDrafts::class)->read($request, $user, $family, AiActionKind::Adjustment);
 
         $adjustments = FundAdjustment::query()
             ->where('family_id', $family->id)
+            ->when($branchIds !== null, fn ($query) => $query->whereIntegerInRaw('branch_id', $branchIds ?? []))
             ->with(['recorder', 'reversal'])
             ->latestFirst()
             ->latest('id')
@@ -69,9 +73,14 @@ class FundAdjustmentController extends Controller
         $family = $user->currentFamily ?? $user->family;
 
         abort_unless($family !== null, 403);
+        $branchId = app(BranchScope::class)->resolveWriteBranchId(
+            $user,
+            $family,
+            $request->filled('branch_id') ? $request->integer('branch_id') : null,
+        );
         $amount = $request->integer('amount');
 
-        $wasReversed = DB::transaction(function () use ($amount, $family, $request, $user): bool {
+        $wasReversed = DB::transaction(function () use ($amount, $family, $request, $user, $branchId): bool {
             Family::query()->lockForUpdate()->findOrFail($family->id);
             $key = $request->string('idempotency_key')->toString();
             $existing = FundAdjustment::query()->where('family_id', $family->id)->where('idempotency_key', $key)->first();
@@ -87,6 +96,7 @@ class FundAdjustmentController extends Controller
 
             FundAdjustment::create([
                 'family_id' => $family->id,
+                'branch_id' => $branchId,
                 'amount' => $amount,
                 'description' => $request->string('description')->toString(),
                 'recorded_at' => $request->string('recorded_at')->toString(),

@@ -9,6 +9,7 @@ use App\Enums\PaymentSource;
 use App\Jobs\SendPaymentReceipt;
 use App\Models\Contribution;
 use App\Models\Family;
+use App\Models\FamilyBranch;
 use App\Models\FamilyMembership;
 use App\Models\FinancialReversal;
 use App\Models\Payment;
@@ -145,8 +146,17 @@ class PaymentAllocationService
                 ? ((int) $maximumReceiptNumber) + 1
                 : 1;
 
+            $branchId = $lockedFamily->branches_enabled
+                ? ($membership->primary_branch_id ?? FamilyBranch::query()
+                    ->where('family_id', $lockedFamily->id)
+                    ->orderByDesc('is_head_office')
+                    ->orderBy('id')
+                    ->value('id'))
+                : null;
+
             $batch = PaymentBatch::query()->create([
                 'family_id' => $lockedFamily->id,
+                'branch_id' => $branchId,
                 'family_membership_id' => $membership->id,
                 'member_name' => $membership->displayName(),
                 'total_amount' => $amount,

@@ -13,6 +13,9 @@ export interface Permissions {
     view_financial_transactions: boolean;
     view_family_totals: boolean;
     generate_reports: boolean;
+    manage_branches?: boolean;
+    manage_roles?: boolean;
+    cross_branch_reports?: boolean;
 }
 
 export interface BreadcrumbItem {
@@ -38,6 +41,14 @@ export interface Family {
     slug: string;
     currency: string;
     due_day: number;
+    branches_enabled?: boolean;
+}
+
+export interface BranchOption {
+    id: number;
+    name: string;
+    code: string | null;
+    is_head_office: boolean;
 }
 
 export interface UserFamily {
@@ -79,6 +90,31 @@ export interface Flash {
 
 export interface FeatureFlags {
     ai_assistant: boolean;
+    predictive_analytics?: boolean;
+    paystack_autopay?: boolean;
+}
+
+export interface AiWorkflowReview {
+    title: string;
+    url: string;
+    method: 'post' | 'put' | 'patch' | 'delete';
+    targets: Record<string, string | number>;
+    input: Record<
+        string,
+        | string
+        | number
+        | boolean
+        | null
+        | string[]
+        | number[]
+        | Record<string, string | number | boolean | null>
+    >;
+}
+
+export interface FamilyTrial {
+    active: boolean;
+    ends_at: string;
+    fallback_plan: string;
 }
 
 export interface AiWorkflowReview {
@@ -141,6 +177,7 @@ export type AppPageProps<
     quote: { message: string; author: string };
     auth: Auth;
     family: Family | null;
+    branches?: BranchOption[];
     families: UserFamily[];
     sidebarOpen: boolean;
     notifications: Notifications | null;

@@ -43,12 +43,19 @@ class ReportArtifactService
 
     public function receipt(Family $family, PaymentBatch $batch, ?User $requester = null): ReportArtifact
     {
-        $batch->loadMissing(['membership.user', 'allocations.contribution', 'recorder']);
+        $batch->loadMissing([
+            'membership.user',
+            'allocations.contribution',
+            'campaignAllocations.campaign',
+            'campaignAllocations.obligation',
+            'recorder',
+        ]);
         $contents = Pdf::view('pdf.receipt', [
             'family' => $family,
             'batch' => $batch,
             'reversal' => $batch->reversal()->first(),
             'allocations' => $batch->allocations,
+            'campaignAllocations' => $batch->campaignAllocations,
             'generatedAt' => now(),
         ])->driver('dompdf')->format('a4')->generatePdfContent();
 
@@ -60,6 +67,7 @@ class ReportArtifactService
             $contents,
             $requester,
             sprintf('receipt-%06d.pdf', $batch->receipt_number),
+            $batch->branch_id,
         );
     }
 
@@ -126,6 +134,7 @@ class ReportArtifactService
         string $contents,
         ?User $requester,
         ?string $filename = null,
+        ?int $branchId = null,
     ): ReportArtifact {
         $uuid = (string) Str::uuid();
         $filename ??= Str::slug($type->label()).'-'.now()->format('Ymd-His').'.'.$format->value;
@@ -134,9 +143,20 @@ class ReportArtifactService
 
         throw_unless($stored, RuntimeException::class, 'Unable to store the generated report artifact.');
 
+        if ($branchId === null) {
+            $rawBranchId = $filters['branch_id'] ?? null;
+
+            if (is_numeric($rawBranchId)) {
+                $branchId = (int) $rawBranchId;
+            } elseif (is_array($filters['branch_ids'] ?? null) && count($filters['branch_ids']) === 1 && is_numeric($filters['branch_ids'][0] ?? null)) {
+                $branchId = (int) $filters['branch_ids'][0];
+            }
+        }
+
         return ReportArtifact::query()->create([
             'uuid' => $uuid,
             'family_id' => $family->id,
+            'branch_id' => $branchId,
             'requested_by' => $requester?->id,
             'type' => $type,
             'format' => $format,
