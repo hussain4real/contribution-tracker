@@ -121,12 +121,18 @@ function getBarHeight(amount: number): string {
                     </h1>
                 </div>
                 <div class="flex items-center gap-2">
-                    <Button variant="outline" size="icon" @click="previousYear">
+                    <Button
+                        variant="outline"
+                        size="icon"
+                        aria-label="Previous year"
+                        @click="previousYear"
+                    >
                         <ChevronLeft class="h-4 w-4" />
                     </Button>
                     <select
                         v-model="selectedYear"
-                        class="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm dark:border-neutral-600 dark:bg-neutral-800"
+                        aria-label="Year"
+                        class="min-h-10 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground tabular-nums focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     >
                         <option
                             v-for="y in [
@@ -142,7 +148,12 @@ function getBarHeight(amount: number): string {
                             {{ y }}
                         </option>
                     </select>
-                    <Button variant="outline" size="icon" @click="nextYear">
+                    <Button
+                        variant="outline"
+                        size="icon"
+                        aria-label="Next year"
+                        @click="nextYear"
+                    >
                         <ChevronRight class="h-4 w-4" />
                     </Button>
                 </div>
@@ -168,7 +179,7 @@ function getBarHeight(amount: number): string {
                                 Total Expected
                             </p>
                             <p
-                                class="text-xl font-semibold text-neutral-900 dark:text-neutral-100"
+                                class="text-xl font-semibold text-neutral-900 tabular-nums dark:text-neutral-100"
                             >
                                 {{ formatCurrency(total.expected) }}
                             </p>
@@ -194,7 +205,7 @@ function getBarHeight(amount: number): string {
                                 Total Collected
                             </p>
                             <p
-                                class="text-xl font-semibold text-green-600 dark:text-green-400"
+                                class="text-xl font-semibold text-emerald-700 tabular-nums dark:text-emerald-400"
                             >
                                 {{ formatCurrency(total.collected) }}
                             </p>
@@ -220,7 +231,7 @@ function getBarHeight(amount: number): string {
                                 Total Outstanding
                             </p>
                             <p
-                                class="text-xl font-semibold text-amber-600 dark:text-amber-400"
+                                class="text-xl font-semibold text-amber-700 tabular-nums dark:text-amber-400"
                             >
                                 {{ formatCurrency(total.outstanding) }}
                             </p>
@@ -289,7 +300,7 @@ function getBarHeight(amount: number): string {
                             />
                             <!-- Tooltip -->
                             <div
-                                class="absolute bottom-full left-1/2 z-10 mb-2 hidden -translate-x-1/2 group-hover:block"
+                                class="absolute bottom-full left-1/2 z-10 mb-2 hidden -translate-x-1/2 group-focus-within:block group-hover:block"
                             >
                                 <div
                                     class="rounded-lg bg-neutral-900 px-3 py-2 text-xs whitespace-nowrap text-white shadow-lg dark:bg-neutral-100 dark:text-neutral-900"
@@ -399,33 +410,39 @@ function getBarHeight(amount: number): string {
                                 <tr
                                     v-for="monthData in monthly_breakdown"
                                     :key="monthData.month"
-                                    class="cursor-pointer border-b border-neutral-100 hover:bg-neutral-50 dark:border-neutral-800 dark:hover:bg-neutral-800/50"
-                                    @click="
-                                        router.get(monthly().url, {
-                                            year,
-                                            month: monthData.month,
-                                        })
-                                    "
+                                    class="border-b border-border hover:bg-muted/40"
                                 >
                                     <td
-                                        class="px-4 py-4 font-medium text-neutral-900 sm:px-6 dark:text-neutral-100"
+                                        class="px-4 py-4 font-medium text-foreground sm:px-6"
                                     >
-                                        {{ monthData.month_name }}
+                                        <Link
+                                            :href="
+                                                monthly(undefined, {
+                                                    query: {
+                                                        year,
+                                                        month: monthData.month,
+                                                    },
+                                                }).url
+                                            "
+                                            class="hover:text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                        >
+                                            {{ monthData.month_name }}
+                                        </Link>
                                     </td>
                                     <td
-                                        class="hidden px-6 py-4 text-right text-neutral-600 sm:table-cell dark:text-neutral-400"
+                                        class="hidden px-6 py-4 text-right text-muted-foreground tabular-nums sm:table-cell"
                                     >
                                         {{ formatCurrency(monthData.expected) }}
                                     </td>
                                     <td
-                                        class="px-4 py-4 text-right text-green-600 sm:px-6 dark:text-green-400"
+                                        class="px-4 py-4 text-right text-emerald-700 tabular-nums sm:px-6 dark:text-emerald-400"
                                     >
                                         {{
                                             formatCurrency(monthData.collected)
                                         }}
                                     </td>
                                     <td
-                                        class="hidden px-6 py-4 text-right text-amber-600 md:table-cell dark:text-amber-400"
+                                        class="hidden px-6 py-4 text-right text-amber-700 tabular-nums md:table-cell dark:text-amber-400"
                                     >
                                         {{
                                             formatCurrency(
@@ -433,15 +450,17 @@ function getBarHeight(amount: number): string {
                                             )
                                         }}
                                     </td>
-                                    <td class="px-4 py-4 text-right sm:px-6">
+                                    <td
+                                        class="px-4 py-4 text-right tabular-nums sm:px-6"
+                                    >
                                         <span
                                             :class="
                                                 monthData.collection_rate >= 80
-                                                    ? 'text-green-600 dark:text-green-400'
+                                                    ? 'text-emerald-700 dark:text-emerald-400'
                                                     : monthData.collection_rate >=
                                                         50
-                                                      ? 'text-amber-600 dark:text-amber-400'
-                                                      : 'text-red-600 dark:text-red-400'
+                                                      ? 'text-amber-700 dark:text-amber-400'
+                                                      : 'text-red-700 dark:text-red-400'
                                             "
                                         >
                                             {{ monthData.collection_rate }}%
@@ -525,17 +544,17 @@ function getBarHeight(amount: number): string {
                                         >Collected</span
                                     >
                                     <span
-                                        class="font-medium text-green-600 dark:text-green-400"
+                                        class="font-medium text-emerald-700 tabular-nums dark:text-emerald-400"
                                     >
                                         {{ formatCurrency(category.collected) }}
                                     </span>
                                 </div>
                                 <div class="flex justify-between">
-                                    <span class="text-neutral-500"
+                                    <span class="text-muted-foreground"
                                         >Outstanding</span
                                     >
                                     <span
-                                        class="font-medium text-amber-600 dark:text-amber-400"
+                                        class="font-medium text-amber-700 tabular-nums dark:text-amber-400"
                                     >
                                         {{
                                             formatCurrency(category.outstanding)
@@ -545,10 +564,23 @@ function getBarHeight(amount: number): string {
                                 <!-- Progress bar -->
                                 <div class="mt-2">
                                     <div
-                                        class="h-2 w-full rounded-full bg-neutral-200 dark:bg-neutral-700"
+                                        role="progressbar"
+                                        :aria-label="`${category.label} collection progress`"
+                                        :aria-valuenow="
+                                            category.expected > 0
+                                                ? Math.round(
+                                                      (category.collected /
+                                                          category.expected) *
+                                                          100,
+                                                  )
+                                                : 0
+                                        "
+                                        aria-valuemin="0"
+                                        aria-valuemax="100"
+                                        class="h-2 w-full rounded-full bg-muted"
                                     >
                                         <div
-                                            class="h-2 rounded-full bg-green-500"
+                                            class="h-2 rounded-full bg-emerald-600 dark:bg-emerald-400"
                                             :style="{
                                                 width:
                                                     category.expected > 0

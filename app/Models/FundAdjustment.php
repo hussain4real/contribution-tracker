@@ -18,6 +18,7 @@ use LogicException;
 /**
  * @property int $id
  * @property int $family_id
+ * @property int|null $branch_id
  * @property int $amount
  * @property Carbon|null $created_at
  * @property string $description
@@ -42,6 +43,7 @@ class FundAdjustment extends Model
      */
     protected $fillable = [
         'family_id',
+        'branch_id',
         'amount',
         'description',
         'recorded_at',
@@ -74,6 +76,12 @@ class FundAdjustment extends Model
     public function family(): BelongsTo
     {
         return $this->belongsTo(Family::class);
+    }
+
+    /** @return BelongsTo<FamilyBranch, $this> */
+    public function branch(): BelongsTo
+    {
+        return $this->belongsTo(FamilyBranch::class, 'branch_id');
     }
 
     /**

@@ -109,6 +109,7 @@ class SendContributionReminders extends Command
 
     /**
      * @param  'follow_up'|'reminder'  $type
+     * @return 'follow_up_sent_at'|'reminder_sent_at'
      */
     private function sentAtColumnFor(string $type): string
     {
@@ -116,6 +117,7 @@ class SendContributionReminders extends Command
     }
 
     /**
+     * @param  'follow_up_sent_at'|'reminder_sent_at'  $sentAtColumn
      * @param  'follow_up'|'reminder'  $type
      */
     private function sendReminderIfUnsent(Contribution $contribution, string $sentAtColumn, string $type): bool

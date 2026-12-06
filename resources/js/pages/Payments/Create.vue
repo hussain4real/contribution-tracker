@@ -8,6 +8,14 @@ import StatusBadge from '@/components/contributions/StatusBadge.vue';
 import HeadingSmall from '@/components/HeadingSmall.vue';
 import InputError from '@/components/InputError.vue';
 import { Button } from '@/components/ui/button';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -17,6 +25,8 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
+import { useNetworkStatus } from '@/composables/useNetworkStatus';
+import { useOfflineQueue } from '@/composables/useOfflineQueue';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { useCurrencyFormatter } from '@/lib/currency';
 import { dashboard } from '@/routes';
@@ -24,6 +34,7 @@ import type { AppPageProps, BreadcrumbItem } from '@/types';
 import type { FormComponentOptions, VisitOptions } from '@inertiajs/core';
 import { Form, Head, Link, useHttp, usePage } from '@inertiajs/vue3';
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
+import { toast } from 'vue-sonner';
 
 interface Member {
     id: number;
@@ -89,7 +100,7 @@ const amount = ref<string>(props.aiDraft?.amount.toString() ?? '');
 const selectedMonth = ref<string>(
     props.aiDraft?.target_year && props.aiDraft.target_month
         ? `${props.aiDraft.target_year}-${String(props.aiDraft.target_month).padStart(2, '0')}`
-        : '',
+        : '__auto__',
 );
 const paidAt = ref<string>(
     props.aiDraft?.paid_at ?? new Date().toISOString().split('T')[0],
@@ -98,6 +109,56 @@ const notes = ref<string>(props.aiDraft?.notes ?? '');
 const method = ref<string>(props.paymentMethods[0]?.value ?? 'cash');
 const reference = ref<string>('');
 const { currency, formatCurrency: formatAmount } = useCurrencyFormatter();
+const { isOnline } = useNetworkStatus();
+const { enqueue: enqueueOffline, drawerOpen: offlineDrawerOpen } =
+    useOfflineQueue();
+const offlineQueueError = ref('');
+const queuingOffline = ref(false);
+
+async function queueOfflinePayment(): Promise<void> {
+    offlineQueueError.value = '';
+    const parsedAmount = Number.parseInt(amount.value, 10);
+
+    if (Number.isNaN(parsedAmount) || parsedAmount < 1 || !paidAt.value) {
+        offlineQueueError.value =
+            'Enter a valid whole-number amount and payment date before queueing offline.';
+
+        return;
+    }
+
+    queuingOffline.value = true;
+
+    try {
+        await enqueueOffline(
+            'manual_payment',
+            {
+                member_id: props.member.id,
+                amount: parsedAmount,
+                paid_at: paidAt.value,
+                method: method.value,
+                reference: reference.value.trim() || null,
+                notes: notes.value.trim() || null,
+                target_year: targetYear.value,
+                target_month: targetMonth.value,
+            },
+            {
+                title: props.member.name,
+                subtitle: method.value,
+                amount: parsedAmount,
+                date: paidAt.value,
+                currency: currency.value,
+            },
+        );
+        toast.success('Manual payment queued for offline sync.');
+        amount.value = '';
+        reference.value = '';
+        notes.value = '';
+        selectedMonth.value = '__auto__';
+        offlineDrawerOpen.value = true;
+    } finally {
+        queuingOffline.value = false;
+    }
+}
 
 const quickAmounts = computed(() => [
     { label: '1 Month', value: props.category_amount },
@@ -112,13 +173,13 @@ const setQuickAmount = (value: number) => {
 
 // Parse selected month
 const targetYear = computed(() => {
-    if (!selectedMonth.value) return null;
+    if (!selectedMonth.value || selectedMonth.value === '__auto__') return null;
     const [year] = selectedMonth.value.split('-');
     return parseInt(year);
 });
 
 const targetMonth = computed(() => {
-    if (!selectedMonth.value) return null;
+    if (!selectedMonth.value || selectedMonth.value === '__auto__') return null;
     const [, month] = selectedMonth.value.split('-');
     return parseInt(month);
 });
@@ -220,17 +281,18 @@ function paymentRejected(): void {
     storageReady.value = saveRequestKey(paymentUnconfirmed.value);
 }
 
+const confirmNewPaymentOpen = ref(false);
+
 function startNewPayment(): void {
     if (props.aiDraft) {
         window.location.assign(paymentsIndex().url);
         return;
     }
-    if (
-        !window.confirm(
-            'Have you checked Payments for the earlier receipt? Starting a new payment can create another receipt.',
-        )
-    )
-        return;
+    confirmNewPaymentOpen.value = true;
+}
+
+function confirmStartNewPayment(): void {
+    confirmNewPaymentOpen.value = false;
     requestKey.value = crypto.randomUUID();
     paymentUnconfirmed.value = false;
     reviewed.value = null;
@@ -418,7 +480,7 @@ async function reviewPayment(): Promise<void> {
                         required
                         min="1"
                         step="1"
-                        @change="validate('amount')"
+                        @change="if (isOnline) validate('amount');"
                     />
                     <InputError :message="errors.amount" />
                     <p class="text-xs text-muted-foreground">
@@ -448,12 +510,15 @@ async function reviewPayment(): Promise<void> {
                 <div v-if="pending_contributions.length > 0" class="grid gap-2">
                     <Label for="target_month">Target Month (Optional)</Label>
                     <Select v-model="selectedMonth">
-                        <SelectTrigger>
+                        <SelectTrigger id="target_month">
                             <SelectValue
                                 placeholder="Auto-allocate to oldest unpaid month"
                             />
                         </SelectTrigger>
                         <SelectContent>
+                            <SelectItem value="__auto__">
+                                Auto-allocate to oldest unpaid month
+                            </SelectItem>
                             <SelectItem
                                 v-for="contribution in pending_contributions"
                                 :key="`${contribution.year}-${contribution.month}`"
@@ -492,7 +557,7 @@ async function reviewPayment(): Promise<void> {
                             v-model="method"
                             name="method"
                             required
-                            class="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm"
+                            class="flex min-h-10 w-full rounded-md border border-input bg-background px-3 py-1.5 text-sm text-foreground shadow-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                         >
                             <option
                                 v-for="paymentMethod in paymentMethods"
@@ -528,7 +593,7 @@ async function reviewPayment(): Promise<void> {
                         v-model="notes"
                         placeholder="e.g., Cash payment, Bank transfer ref: ABC123"
                         maxlength="500"
-                        @change="validate('notes')"
+                        @change="if (isOnline) validate('notes');"
                     />
 
                     <p
@@ -554,7 +619,7 @@ async function reviewPayment(): Promise<void> {
                     >
                         Review payment
                     </h2>
-                    <p class="mt-2 text-sm">
+                    <p class="mt-2 text-sm tabular-nums">
                         {{ member.name }} · {{ formatAmount(Number(amount)) }} ·
                         {{
                             paymentMethods.find((item) => item.value === method)
@@ -562,7 +627,7 @@ async function reviewPayment(): Promise<void> {
                         }}
                         · {{ paidAt }}
                     </p>
-                    <ul class="mt-3 space-y-1 text-sm">
+                    <ul class="mt-3 space-y-1 text-sm tabular-nums">
                         <li
                             v-for="allocation in reviewed.allocations"
                             :key="`${allocation.year}-${allocation.month}`"
@@ -573,7 +638,7 @@ async function reviewPayment(): Promise<void> {
                     </ul>
                     <p
                         v-if="reviewed.advance > 0"
-                        class="mt-3 text-sm text-amber-700 dark:text-amber-300"
+                        class="mt-3 text-sm text-amber-700 tabular-nums dark:text-amber-300"
                     >
                         {{ formatAmount(reviewed.advance) }} exceeds recorded
                         outstanding contributions and will be applied in
@@ -587,21 +652,25 @@ async function reviewPayment(): Promise<void> {
                         for a duplicate before recording.
                     </p>
                 </section>
-                <p v-if="reviewError" role="alert" class="text-sm text-red-600">
+                <p
+                    v-if="reviewError"
+                    role="alert"
+                    class="text-sm text-red-700 dark:text-red-400"
+                >
                     {{ reviewError }}
                 </p>
                 <InputError :message="errors.review" />
                 <p
                     v-if="storageError"
                     role="alert"
-                    class="text-sm text-red-600"
+                    class="text-sm text-red-700 dark:text-red-400"
                 >
                     {{ storageError }}
                 </p>
                 <p
                     v-if="paymentUnconfirmed"
                     role="alert"
-                    class="text-sm text-red-600"
+                    class="text-sm text-red-700 dark:text-red-400"
                 >
                     We couldn't confirm whether this payment was recorded.
                     <Link :href="paymentsIndex().url" class="underline">
@@ -618,9 +687,38 @@ async function reviewPayment(): Promise<void> {
                 >
                     Start a new payment
                 </Button>
+                <div
+                    v-if="!isOnline"
+                    class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100"
+                    role="status"
+                >
+                    You're offline. Manual payments queued here will sync
+                    sequentially once connected — canonical balances update only
+                    after server verification.
+                </div>
+                <p
+                    v-if="offlineQueueError"
+                    role="alert"
+                    class="text-sm text-red-700 dark:text-red-400"
+                >
+                    {{ offlineQueueError }}
+                </p>
                 <div class="flex items-center gap-4">
                     <Button
-                        v-if="!reviewed"
+                        v-if="!isOnline"
+                        type="button"
+                        :disabled="queuingOffline"
+                        data-test="queue-offline-payment-btn"
+                        @click="queueOfflinePayment"
+                    >
+                        {{
+                            queuingOffline
+                                ? 'Queueing...'
+                                : 'Queue Offline Payment'
+                        }}
+                    </Button>
+                    <Button
+                        v-else-if="!reviewed"
                         type="button"
                         :disabled="reviewRequest.processing || !storageReady"
                         @click="reviewPayment"
@@ -646,13 +744,37 @@ async function reviewPayment(): Promise<void> {
                     >
                         <p
                             v-show="recentlySuccessful"
-                            class="text-sm text-green-600"
+                            class="text-sm text-emerald-700 dark:text-emerald-400"
                         >
                             Payment recorded successfully.
                         </p>
                     </Transition>
                 </div>
             </Form>
+
+            <Dialog v-model:open="confirmNewPaymentOpen">
+                <DialogContent class="sm:max-w-md">
+                    <DialogHeader>
+                        <DialogTitle>Start a new payment?</DialogTitle>
+                        <DialogDescription>
+                            Have you checked Payments for the earlier receipt?
+                            Starting a new payment can create another receipt.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <DialogFooter class="gap-2">
+                        <Button
+                            type="button"
+                            variant="outline"
+                            @click="confirmNewPaymentOpen = false"
+                        >
+                            Cancel
+                        </Button>
+                        <Button type="button" @click="confirmStartNewPayment">
+                            Confirm new payment
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
         </div>
     </AppLayout>
 </template>

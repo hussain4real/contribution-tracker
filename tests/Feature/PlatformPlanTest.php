@@ -367,7 +367,10 @@ it('prevents deleting a plan with assigned families', function (string $planColu
         'sort_order' => 1,
     ]);
 
-    Family::factory()->create()->forceFill([$planColumn => $plan->id])->save();
+    $attributes = $planColumn === 'platform_plan_override_id'
+        ? ['platform_plan_override_id' => $plan->id]
+        : ['platform_plan_id' => $plan->id];
+    Family::factory()->create()->forceFill($attributes)->save();
 
     $this->actingAs($admin);
 
@@ -391,7 +394,10 @@ it('prevents deleting an assigned plan from the edit page header action', functi
         'sort_order' => 1,
     ]);
 
-    Family::factory()->create()->forceFill([$planColumn => $plan->id])->save();
+    $attributes = $planColumn === 'platform_plan_override_id'
+        ? ['platform_plan_override_id' => $plan->id]
+        : ['platform_plan_id' => $plan->id];
+    Family::factory()->create()->forceFill($attributes)->save();
 
     $this->actingAs($admin);
 

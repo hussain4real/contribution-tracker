@@ -22,6 +22,7 @@ use LogicException;
 /**
  * @property int $id
  * @property int $family_id
+ * @property int|null $branch_id
  * @property int|null $family_membership_id
  * @property string $member_name
  * @property int $total_amount
@@ -37,6 +38,7 @@ use LogicException;
  * @property-read FamilyMembership|null $membership
  * @property-read User|null $recorder
  * @property-read Collection<int, Payment> $allocations
+ * @property-read Collection<int, CampaignPaymentAllocation> $campaignAllocations
  * @property-read Collection<int, PaymentReceiptDelivery> $receiptDeliveries
  * @property-read PaystackTransaction|null $paystackTransaction
  * @property-read FinancialReversal|null $reversal
@@ -51,6 +53,7 @@ class PaymentBatch extends Model
     /** @var list<string> */
     protected $fillable = [
         'family_id',
+        'branch_id',
         'family_membership_id',
         'member_name',
         'total_amount',
@@ -82,6 +85,12 @@ class PaymentBatch extends Model
         return $this->belongsTo(Family::class);
     }
 
+    /** @return BelongsTo<FamilyBranch, $this> */
+    public function branch(): BelongsTo
+    {
+        return $this->belongsTo(FamilyBranch::class, 'branch_id');
+    }
+
     /** @return BelongsTo<FamilyMembership, $this> */
     public function membership(): BelongsTo
     {
@@ -98,6 +107,12 @@ class PaymentBatch extends Model
     public function allocations(): HasMany
     {
         return $this->hasMany(Payment::class);
+    }
+
+    /** @return HasMany<CampaignPaymentAllocation, $this> */
+    public function campaignAllocations(): HasMany
+    {
+        return $this->hasMany(CampaignPaymentAllocation::class);
     }
 
     /** @return HasMany<PaymentReceiptDelivery, $this> */

@@ -5,6 +5,7 @@ import {
     storeCategory,
 } from '@/actions/App/Http/Controllers/ExpenseBudgetController';
 import { index as expenses } from '@/actions/App/Http/Controllers/ExpenseController';
+import ExpenseSubNav from '@/components/expenses/ExpenseSubNav.vue';
 import InputError from '@/components/InputError.vue';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -23,11 +24,17 @@ interface BudgetRow {
     actual_url: string;
     committed_url: string;
 }
-const props = defineProps<{
-    month: string;
-    rows: BudgetRow[];
-    can_manage: boolean;
-}>();
+const props = withDefaults(
+    defineProps<{
+        month: string;
+        rows: BudgetRow[];
+        can_manage: boolean;
+        can_manage_templates?: boolean;
+    }>(),
+    {
+        can_manage_templates: false,
+    },
+);
 const { formatCurrency, currency } = useCurrencyFormatter();
 const selectedMonth = ref(props.month);
 const budget = useForm({
@@ -70,6 +77,10 @@ function editBudget(row: BudgetRow) {
                     do not change the family balance.
                 </p>
             </header>
+            <ExpenseSubNav
+                current="budgets"
+                :show-templates="props.can_manage_templates"
+            />
             <form
                 class="flex flex-wrap items-end gap-3"
                 @submit.prevent="changeMonth"
@@ -86,18 +97,20 @@ function editBudget(row: BudgetRow) {
                 <Button type="submit" variant="outline">View month</Button>
             </form>
             <div class="grid gap-4 sm:grid-cols-2">
-                <div class="rounded-xl border p-4">
-                    <p>Actual spending</p>
-                    <p class="text-2xl font-semibold">
+                <div class="rounded-xl border border-border bg-card p-4">
+                    <p class="text-sm text-muted-foreground">Actual spending</p>
+                    <p class="text-2xl font-semibold tabular-nums">
                         {{ formatCurrency(totals.actual) }}
                     </p>
                     <p class="text-sm text-muted-foreground">
                         Posted expenses, excluding reversals.
                     </p>
                 </div>
-                <div class="rounded-xl border p-4">
-                    <p>Committed spending</p>
-                    <p class="text-2xl font-semibold">
+                <div class="rounded-xl border border-border bg-card p-4">
+                    <p class="text-sm text-muted-foreground">
+                        Committed spending
+                    </p>
+                    <p class="text-2xl font-semibold tabular-nums">
                         {{ formatCurrency(totals.committed) }}
                     </p>
                     <p class="text-sm text-muted-foreground">
@@ -114,12 +127,12 @@ function editBudget(row: BudgetRow) {
                 <article
                     v-for="row in rows"
                     :key="row.category_id ?? 'uncategorized'"
-                    class="space-y-3 rounded-xl border p-4"
+                    class="space-y-3 rounded-xl border border-border bg-card p-4"
                 >
                     <h2 class="text-lg font-semibold">{{ row.category }}</h2>
                     <dl class="grid grid-cols-2 gap-2 text-sm">
                         <dt>Monthly budget</dt>
-                        <dd>
+                        <dd class="tabular-nums">
                             {{
                                 row.budget === null
                                     ? 'Not set'
@@ -127,7 +140,7 @@ function editBudget(row: BudgetRow) {
                             }}
                         </dd>
                         <dt>Actual</dt>
-                        <dd>
+                        <dd class="tabular-nums">
                             <Link
                                 :href="row.actual_url"
                                 :aria-label="`View ${row.category} actual spending`"
@@ -136,7 +149,7 @@ function editBudget(row: BudgetRow) {
                             >
                         </dd>
                         <dt>Committed</dt>
-                        <dd>
+                        <dd class="tabular-nums">
                             <Link
                                 :href="row.committed_url"
                                 :aria-label="`View ${row.category} committed spending`"
@@ -145,7 +158,7 @@ function editBudget(row: BudgetRow) {
                             >
                         </dd>
                         <dt>Remaining</dt>
-                        <dd>
+                        <dd class="tabular-nums">
                             {{
                                 row.remaining === null
                                     ? 'No limit set'
@@ -187,7 +200,7 @@ function editBudget(row: BudgetRow) {
                             id="budget-category"
                             v-model="budget.expense_category_id"
                             required
-                            class="min-h-11 w-full rounded-md border bg-background px-3"
+                            class="min-h-11 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                         >
                             <option value="" disabled>Select category</option>
                             <option

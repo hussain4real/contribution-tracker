@@ -15,6 +15,7 @@ use App\Models\PaymentBatch;
 use App\Models\PaymentReceiptDelivery;
 use App\Models\User;
 use App\Services\AiActionDrafts;
+use App\Services\BranchScope;
 use App\Services\PaymentAllocationPreview;
 use App\Services\PaymentAllocationService;
 use App\Support\CurrencyFormatter;
@@ -34,7 +35,8 @@ use InvalidArgumentException;
 class PaymentController extends Controller
 {
     public function __construct(
-        private PaymentAllocationService $allocationService
+        private PaymentAllocationService $allocationService,
+        private BranchScope $branchScope,
     ) {}
 
     /**
@@ -46,8 +48,10 @@ class PaymentController extends Controller
 
         $currentUser = $this->authUser();
         $family = $this->currentFamilyFor($currentUser);
+        $requestedBranchId = $request->filled('branch_id') ? $request->integer('branch_id') : null;
+        $branchIds = $this->branchScope->resolveForRequest($currentUser, $family, $requestedBranchId);
 
-        $members = $this->payingMemberships($family)
+        $members = $this->payingMemberships($family, $branchIds)
             ->map(function (FamilyMembership $membership): array {
                 $member = $membership->user;
 
@@ -63,6 +67,10 @@ class PaymentController extends Controller
 
         $receipts = PaymentBatch::query()
             ->where('family_id', $family->id)
+            ->when(
+                $branchIds !== null,
+                fn (Builder $query): Builder => $query->whereIntegerInRaw('branch_id', $branchIds ?? []),
+            )
             ->with(['recorder:id,name', 'reversal:id,reversible_type,reversible_id,reason', 'membership.user', 'receiptDeliveries.whatsappMessage'])
             ->withCount('allocations')
             ->orderByRaw('case when id = ? then 0 else 1 end', [$request->integer('receipt')])
@@ -109,8 +117,10 @@ class PaymentController extends Controller
     public function create(Request $request, User $member): Response
     {
         $this->authorize('create', Payment::class);
-        $family = $this->currentFamilyFor($this->authUser());
+        $actor = $this->authUser();
+        $family = $this->currentFamilyFor($actor);
         $membership = $this->membershipForMember($member, $family);
+        $this->branchScope->ensureBranchAccessible($actor, $family, $membership->primary_branch_id);
         $draft = app(AiActionDrafts::class)->read($request, $this->authUser(), $family, AiActionKind::Payment);
         abort_if($draft !== null && $draft['values']['member_id'] !== $member->id, 403);
         $currency = $family->currency;
@@ -168,6 +178,7 @@ class PaymentController extends Controller
         $family = $this->currentFamilyFor($user);
         $member = User::query()->findOrFail($request->integer('member_id'));
         $membership = $this->membershipForMember($member, $family);
+        $this->branchScope->ensureBranchAccessible($user, $family, $membership->primary_branch_id);
         try {
             $result = $preview->preview($member, $family, $membership, $request->integer('amount'),
                 $request->filled('target_year') ? $request->integer('target_year') : null,
@@ -195,7 +206,8 @@ class PaymentController extends Controller
         $member = User::query()
             ->whereKey($request->integer('member_id'))
             ->firstOrFail();
-        $this->membershipForMember($member, $family);
+        $membership = $this->membershipForMember($member, $family);
+        $this->branchScope->ensureBranchAccessible($recordedBy, $family, $membership->primary_branch_id);
         if (! $request->filled('review_token') || ! $request->filled('idempotency_key')) {
             throw ValidationException::withMessages(['review' => 'Review the payment before recording it.']);
         }
@@ -285,13 +297,18 @@ class PaymentController extends Controller
     }
 
     /**
+     * @param  list<int>|null  $branchIds
      * @return EloquentCollection<int, FamilyMembership>
      */
-    private function payingMemberships(Family $family): EloquentCollection
+    private function payingMemberships(Family $family, ?array $branchIds = null): EloquentCollection
     {
         return $family->memberships()
             ->with(['familyCategory:id,name,monthly_amount', 'user'])
             ->active()
+            ->when(
+                $branchIds !== null,
+                fn (Builder $query): Builder => $query->whereIntegerInRaw('family_members.primary_branch_id', $branchIds ?? []),
+            )
             ->where(function (Builder $query): void {
                 $query->whereNotNull('family_members.family_category_id')
                     ->orWhereNotNull('family_members.category');

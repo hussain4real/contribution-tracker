@@ -113,12 +113,13 @@ class ReconciliationPeriodService
         }, attempts: 3);
     }
 
-    public function create(Family $family, string $startsAt, string $endsAt): ReconciliationPeriod
+    public function create(Family $family, string $startsAt, string $endsAt, ?int $branchId = null): ReconciliationPeriod
     {
-        return DB::transaction(function () use ($family, $startsAt, $endsAt): ReconciliationPeriod {
+        return DB::transaction(function () use ($family, $startsAt, $endsAt, $branchId): ReconciliationPeriod {
             Family::query()->lockForUpdate()->findOrFail($family->id);
             $overlaps = ReconciliationPeriod::query()
                 ->where('family_id', $family->id)
+                ->when($branchId !== null, fn ($query) => $query->where('branch_id', $branchId))
                 ->whereDate('starts_at', '<=', $endsAt)
                 ->whereDate('ends_at', '>=', $startsAt)
                 ->exists();
@@ -129,6 +130,7 @@ class ReconciliationPeriodService
 
             return ReconciliationPeriod::query()->create([
                 'family_id' => $family->id,
+                'branch_id' => $branchId,
                 'starts_at' => $startsAt,
                 'ends_at' => $endsAt,
                 'status' => ReconciliationPeriodStatus::Open,

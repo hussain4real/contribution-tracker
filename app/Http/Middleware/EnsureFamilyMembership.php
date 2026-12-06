@@ -18,6 +18,13 @@ class EnsureFamilyMembership
     public function handle(Request $request, Closure $next): Response
     {
         $user = $request->user();
+        if ($user instanceof User && ! $request->attributes->get('family_memberships_refreshed')) {
+            $user->load([
+                'familyMemberships.family:id,name,slug',
+                'familyMemberships.familyCategory:id,name,monthly_amount',
+            ]);
+            $request->attributes->set('family_memberships_refreshed', true);
+        }
         $family = $this->family($request);
         $membership = $user instanceof User && $family instanceof Family
             ? $user->membershipForFamily($family)

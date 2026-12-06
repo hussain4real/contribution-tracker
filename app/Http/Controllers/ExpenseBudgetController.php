@@ -13,6 +13,7 @@ use App\Models\ExpenseCategory;
 use App\Models\ExpenseRequest;
 use App\Models\Family;
 use App\Services\ExpenseBudgetSpending;
+use App\Services\ExpenseGovernance;
 use App\Support\AuditEventRecorder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -31,14 +32,16 @@ class ExpenseBudgetController extends Controller
         return $family;
     }
 
-    public function index(ExpenseBudgetQueryRequest $request, ExpenseBudgetSpending $spending): Response
+    public function index(ExpenseBudgetQueryRequest $request, ExpenseBudgetSpending $spending, ExpenseGovernance $governance): Response
     {
         $family = $this->family();
         $month = $request->string('month', now()->format('Y-m'))->toString();
+        $user = $this->authUser();
 
         return Inertia::render('Expenses/Budgets', [
             'month' => $month, 'rows' => $spending->summary($family, $month),
-            'can_manage' => $this->authUser()->isAdmin(),
+            'can_manage' => $user->isAdmin(),
+            'can_manage_templates' => $governance->supportsApprovals($family) && $user->isAdmin(),
         ]);
     }
 

@@ -18,8 +18,12 @@ class EnsureFamilySubscription
      *
      * @param  Closure(Request): (Response)  $next
      */
-    public function handle(Request $request, Closure $next, ?string $feature = null): Response
-    {
+    public function handle(
+        Request $request,
+        Closure $next,
+        ?string $feature = null,
+        ?string $planRequirement = null,
+    ): Response {
         $user = $request->user();
 
         if (! $user instanceof User) {
@@ -36,6 +40,10 @@ class EnsureFamilySubscription
         $entitlements = app(FamilyEntitlements::class);
         $access = $entitlements->forFamily($family);
         if (! $access['configured']) {
+            if ($feature !== null && $planRequirement === 'strict') {
+                return $this->blocked($request, $family->slug, 'This feature is not available on your current plan. Please upgrade.');
+            }
+
             return $next($request);
         }
 

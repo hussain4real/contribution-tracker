@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Concerns\HasFamilies;
+use App\Enums\FamilyPermission;
 use App\Enums\MemberCategory;
 use App\Enums\Role;
 use Database\Factories\UserFactory;
@@ -318,7 +319,8 @@ class User extends Authenticatable implements FilamentUser, MustVerifyEmail, OAu
      */
     public function canRecordPayments(): bool
     {
-        return $this->activeRole()->canRecordPayments();
+        return $this->hasFamilyPermission(FamilyPermission::PaymentsRecord)
+            || $this->hasFamilyPermission(FamilyPermission::ExpensesRecord);
     }
 
     /**
@@ -326,7 +328,7 @@ class User extends Authenticatable implements FilamentUser, MustVerifyEmail, OAu
      */
     public function canManageMembers(): bool
     {
-        return $this->activeRole()->canManageMembers();
+        return $this->hasFamilyPermission(FamilyPermission::MembersManage);
     }
 
     /**
@@ -334,7 +336,8 @@ class User extends Authenticatable implements FilamentUser, MustVerifyEmail, OAu
      */
     public function canAddMembers(): bool
     {
-        return $this->activeRole()->canAddMembers();
+        return $this->hasFamilyPermission(FamilyPermission::MembersManage)
+            || $this->hasFamilyPermission(FamilyPermission::PaymentsRecord);
     }
 
     /**
@@ -342,7 +345,7 @@ class User extends Authenticatable implements FilamentUser, MustVerifyEmail, OAu
      */
     public function canManageRoles(): bool
     {
-        return $this->activeRole()->canManageRoles();
+        return $this->hasFamilyPermission(FamilyPermission::RolesManage);
     }
 
     /**
@@ -350,7 +353,107 @@ class User extends Authenticatable implements FilamentUser, MustVerifyEmail, OAu
      */
     public function canViewAllMembers(): bool
     {
-        return $this->activeRole()->canViewAllMembers();
+        return $this->hasFamilyPermission(FamilyPermission::MembersView);
+    }
+
+    public function hasFamilyPermission(FamilyPermission $permission, ?Family $family = null): bool
+    {
+        $family ??= $this->currentFamily ?? $this->family;
+
+        if (! $family instanceof Family) {
+            return match ($this->role) {
+                Role::Admin => true,
+                Role::FinancialSecretary => in_array($permission, [
+                    FamilyPermission::MembersView,
+                    FamilyPermission::PaymentsRecord,
+                    FamilyPermission::ExpensesRecord,
+                    FamilyPermission::ExpensesApprove,
+                    FamilyPermission::ReportsView,
+                    FamilyPermission::ExportsDownload,
+                    FamilyPermission::ReconciliationManage,
+                    FamilyPermission::CampaignsManage,
+                    FamilyPermission::SchedulesManage,
+                    FamilyPermission::AuditsView,
+                ], true),
+                Role::Member => false,
+            };
+        }
+
+        $membership = $this->membershipForFamily($family);
+
+        if (! $membership instanceof FamilyMembership) {
+            return false;
+        }
+
+        if ($membership->family_role_id !== null) {
+            $membership->loadMissing('familyRole');
+
+            if ($membership->familyRole instanceof FamilyRole) {
+                return $membership->familyRole->hasPermission($permission);
+            }
+        }
+
+        return match ($membership->role) {
+            Role::Admin => true,
+            Role::FinancialSecretary => in_array($permission, [
+                FamilyPermission::MembersView,
+                FamilyPermission::PaymentsRecord,
+                FamilyPermission::ExpensesRecord,
+                FamilyPermission::ExpensesApprove,
+                FamilyPermission::ReportsView,
+                FamilyPermission::ExportsDownload,
+                FamilyPermission::ReconciliationManage,
+                FamilyPermission::CampaignsManage,
+                FamilyPermission::SchedulesManage,
+                FamilyPermission::AuditsView,
+            ], true),
+            Role::Member => false,
+        };
+    }
+
+    /**
+     * Returns null when unrestricted across all family branches, or a sorted list of authorized branch IDs.
+     *
+     * @return list<int>|null
+     */
+    public function accessibleBranchIds(Family $family): ?array
+    {
+        if (! $family->branches_enabled) {
+            return null;
+        }
+
+        $membership = $this->membershipForFamily($family);
+
+        if (! $membership instanceof FamilyMembership) {
+            return [];
+        }
+
+        if ($membership->family_role_id !== null) {
+            $membership->loadMissing('familyRole');
+
+            if ($membership->familyRole instanceof FamilyRole && $membership->familyRole->all_branches) {
+                return null;
+            }
+        } elseif ($membership->role === Role::Admin) {
+            return null;
+        }
+
+        $membership->loadMissing('branchMemberships');
+
+        $ids = $membership->branchMemberships
+            ->pluck('branch_id')
+            ->filter(fn (mixed $id): bool => is_int($id) || is_numeric($id))
+            ->map(fn (mixed $id): int => (int) $id)
+            ->all();
+
+        if ($membership->primary_branch_id !== null) {
+            $ids[] = $membership->primary_branch_id;
+        }
+
+        $ids = array_values(array_unique($ids));
+        sort($ids);
+
+        return $ids;
     }
 
     /**
