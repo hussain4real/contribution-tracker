@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\UpdateReminderPreferencesRequest;
+use App\Models\Family;
 use App\Models\User;
+use App\Support\MemberNotificationPreferences;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Http\RedirectResponse;
@@ -22,6 +25,10 @@ class NotificationController extends Controller
     {
         $filters = $this->filters($request);
         $user = $this->user($request);
+        $family = $user->currentFamily ?? $user->family;
+        abort_unless($family instanceof Family, 403);
+        $membership = $user->membershipForFamily($family);
+        abort_if($membership === null, 403);
 
         $notificationFeed = $user
             ->notifications()
@@ -37,7 +44,55 @@ class NotificationController extends Controller
             'notificationFeed' => $notificationFeed,
             'notificationSummary' => $this->summary($request),
             'notificationFilters' => $filters,
+            'reminderChannels' => $membership->reminder_channels ?? ['mail', 'whatsapp', 'webpush'],
+            'notificationPreferences' => MemberNotificationPreferences::fromMembership($membership)->toArray(),
         ]);
+    }
+
+    public function updateReminderPreferences(UpdateReminderPreferencesRequest $request): RedirectResponse
+    {
+        $user = $this->user($request);
+        $family = $user->currentFamily ?? $user->family;
+        abort_unless($family instanceof Family, 403);
+        $membership = $user->membershipForFamily($family);
+        abort_if($membership === null, 403);
+
+        $current = MemberNotificationPreferences::fromMembership($membership)->toArray();
+        $validated = $request->validated();
+
+        /** @var list<string> $channels */
+        $channels = array_values(is_array($validated['channels'] ?? null) ? $validated['channels'] : $current['channels']);
+        /** @var list<string> $reminderTypes */
+        $reminderTypes = array_key_exists('reminder_types', $validated) && is_array($validated['reminder_types'])
+            ? array_values($validated['reminder_types'])
+            : $current['reminder_types'];
+
+        $membership->update([
+            'reminder_channels' => $channels,
+            'notification_preferences' => [
+                'channels' => $channels,
+                'reminder_types' => $reminderTypes,
+                'digest_frequency' => is_string($validated['digest_frequency'] ?? null)
+                    ? $validated['digest_frequency']
+                    : $current['digest_frequency'],
+                'quiet_hours' => [
+                    'enabled' => array_key_exists('quiet_hours_enabled', $validated)
+                        ? (bool) $validated['quiet_hours_enabled']
+                        : $current['quiet_hours']['enabled'],
+                    'start' => is_string($validated['quiet_hours_start'] ?? null)
+                        ? $validated['quiet_hours_start']
+                        : $current['quiet_hours']['start'],
+                    'end' => is_string($validated['quiet_hours_end'] ?? null)
+                        ? $validated['quiet_hours_end']
+                        : $current['quiet_hours']['end'],
+                    'timezone' => is_string($validated['timezone'] ?? null)
+                        ? $validated['timezone']
+                        : $current['quiet_hours']['timezone'],
+                ],
+            ],
+        ]);
+
+        return back()->with('success', 'Reminder preferences updated.');
     }
 
     /**

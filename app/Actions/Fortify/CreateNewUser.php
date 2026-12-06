@@ -9,10 +9,13 @@ use App\Models\Family;
 use App\Models\FamilyCategory;
 use App\Models\FamilyInvitation;
 use App\Models\User;
+use App\Services\FamilyEntitlements;
+use App\Services\FamilyInvitations;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Laravel\Fortify\Contracts\CreatesNewUsers;
 
 class CreateNewUser implements CreatesNewUsers
@@ -59,6 +62,7 @@ class CreateNewUser implements CreatesNewUsers
         $familyName = $input['family_name'] ?? 'Family';
 
         $family = Family::create([
+            ...FamilyEntitlements::newTrial(),
             'name' => $familyName,
             'slug' => Str::slug($familyName).'-'.Str::random(5),
             'currency' => '₦',
@@ -97,12 +101,14 @@ class CreateNewUser implements CreatesNewUsers
      */
     private function createViaInvitation(array $input): User
     {
-        $invitation = FamilyInvitation::query()
-            ->where('token', $input['invitation_token'])
-            ->whereNull('accepted_at')
-            ->where('expires_at', '>', now())
-            ->with(['family', 'familyCategory'])
-            ->firstOrFail();
+        $candidate = FamilyInvitation::query()->pending()->where('token', $input['invitation_token'])->firstOrFail();
+        $family = Family::query()->lockForUpdate()->findOrFail($candidate->family_id);
+        $invitation = $family->invitations()->pending()->whereKey($candidate->id)->lockForUpdate()->firstOrFail();
+        app(FamilyInvitations::class)->checkAcceptance($family);
+
+        if ($invitation->email !== null && strcasecmp($invitation->email, $input['email']) !== 0) {
+            throw ValidationException::withMessages(['email' => 'Use the email address that received this invitation.']);
+        }
 
         $user = User::create([
             'name' => $input['name'],
@@ -115,15 +121,10 @@ class CreateNewUser implements CreatesNewUsers
             'whatsapp_phone' => $invitation->whatsapp_phone,
         ]);
 
-        if ($invitation->family) {
-            $user->ensureFamilyMembership(
-                $invitation->family,
-                $invitation->role,
-                familyCategoryId: $invitation->family_category_id,
-            );
-        }
+        $user->ensureFamilyMembership($family, $invitation->role, familyCategoryId: $invitation->family_category_id);
 
         $invitation->update(['accepted_at' => now()]);
+        session()->forget('url.intended');
 
         return $user;
     }

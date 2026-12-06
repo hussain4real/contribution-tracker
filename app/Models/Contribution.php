@@ -19,6 +19,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 /**
  * @property int $id
  * @property int $family_id
+ * @property int|null $branch_id
  * @property int|null $family_category_id
  * @property string|null $category_name
  * @property string|null $category_slug
@@ -28,6 +29,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property int $month
  * @property int $year
  * @property \Illuminate\Support\Carbon|null $created_at
+ * @property \Illuminate\Support\Carbon|null $reminder_sent_at
+ * @property \Illuminate\Support\Carbon|null $follow_up_sent_at
  * @property Carbon $due_date
  * @property PaymentStatus $status
  * @property string $period_label
@@ -35,6 +38,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property FamilyCategory|null $familyCategory
  * @property User|null $user
  * @property Collection<int, Payment> $payments
+ * @property-read int|null $paid_amount
  * @property-read int $total_paid
  * @property-read int $balance
  */
@@ -65,6 +69,7 @@ class Contribution extends Model
      */
     protected $fillable = [
         'family_id',
+        'branch_id',
         'family_category_id',
         'category_name',
         'category_slug',
@@ -108,6 +113,16 @@ class Contribution extends Model
     public function family(): BelongsTo
     {
         return $this->belongsTo(Family::class);
+    }
+
+    /**
+     * The branch this contribution belongs to.
+     *
+     * @return BelongsTo<FamilyBranch, $this>
+     */
+    public function branch(): BelongsTo
+    {
+        return $this->belongsTo(FamilyBranch::class, 'branch_id');
     }
 
     /**

@@ -354,7 +354,7 @@ it('deletes a plan with no families', function () {
     expect(PlatformPlan::find($plan->id))->toBeNull();
 });
 
-it('prevents deleting a plan with assigned families', function () {
+it('prevents deleting a plan with assigned families', function (string $planColumn) {
     $admin = createSuperAdmin();
 
     $plan = PlatformPlan::create([
@@ -367,7 +367,10 @@ it('prevents deleting a plan with assigned families', function () {
         'sort_order' => 1,
     ]);
 
-    Family::factory()->create(['platform_plan_id' => $plan->id]);
+    $attributes = $planColumn === 'platform_plan_override_id'
+        ? ['platform_plan_override_id' => $plan->id]
+        : ['platform_plan_id' => $plan->id];
+    Family::factory()->create()->forceFill($attributes)->save();
 
     $this->actingAs($admin);
 
@@ -376,9 +379,9 @@ it('prevents deleting a plan with assigned families', function () {
         ->assertNotified('Cannot delete a plan that has families assigned to it.');
 
     expect(PlatformPlan::find($plan->id))->not->toBeNull();
-});
+})->with(['platform_plan_id', 'platform_plan_override_id']);
 
-it('prevents deleting an assigned plan from the edit page header action', function () {
+it('prevents deleting an assigned plan from the edit page header action', function (string $planColumn) {
     $admin = createSuperAdmin();
 
     $plan = PlatformPlan::create([
@@ -391,7 +394,10 @@ it('prevents deleting an assigned plan from the edit page header action', functi
         'sort_order' => 1,
     ]);
 
-    Family::factory()->create(['platform_plan_id' => $plan->id]);
+    $attributes = $planColumn === 'platform_plan_override_id'
+        ? ['platform_plan_override_id' => $plan->id]
+        : ['platform_plan_id' => $plan->id];
+    Family::factory()->create()->forceFill($attributes)->save();
 
     $this->actingAs($admin);
 
@@ -400,7 +406,7 @@ it('prevents deleting an assigned plan from the edit page header action', functi
         ->assertNotified('Cannot delete a plan that has families assigned to it.');
 
     expect(PlatformPlan::find($plan->id))->not->toBeNull();
-});
+})->with(['platform_plan_id', 'platform_plan_override_id']);
 
 it('deletes an unassigned plan from the edit page header action', function () {
     $admin = createSuperAdmin();

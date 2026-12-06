@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FamilySwitcher from '@/components/FamilySwitcher.vue';
 import NotificationBell from '@/components/NotificationBell.vue';
 import ThemeToggle from '@/components/ThemeToggle.vue';
 import { Button } from '@/components/ui/button';
@@ -37,21 +38,27 @@ function goBack(): void {
         class="sticky top-0 z-40 border-b bg-background/95 pt-[env(safe-area-inset-top)] backdrop-blur supports-[backdrop-filter]:bg-background/80 md:hidden"
     >
         <div class="flex h-14 items-center gap-2 px-3">
-            <Button
-                v-if="canGoBack"
-                variant="ghost"
-                size="icon"
-                class="app-tap -ml-1 size-10"
-                aria-label="Go back"
-                @click="goBack"
-            >
-                <ChevronLeft class="size-5" />
-            </Button>
-            <div v-else class="w-1" />
+            <template v-if="canGoBack">
+                <Button
+                    variant="ghost"
+                    size="icon"
+                    class="app-tap -ml-1 size-10"
+                    aria-label="Go back"
+                    @click="goBack"
+                >
+                    <ChevronLeft class="size-5" />
+                </Button>
 
-            <h1 class="min-w-0 flex-1 truncate text-base font-semibold">
-                {{ title || 'FamilyFunds' }}
-            </h1>
+                <h1 class="min-w-0 flex-1 truncate text-base font-semibold">
+                    {{ title || 'FamilyFund' }}
+                </h1>
+            </template>
+            <div v-else class="flex min-w-0 flex-1 items-center gap-2">
+                <FamilySwitcher variant="compact" />
+                <h1 v-if="title" class="sr-only">
+                    {{ title }}
+                </h1>
+            </div>
 
             <NotificationBell />
             <ThemeToggle />

@@ -9,7 +9,6 @@ use App\Ai\Agents\ExpenseRecordingAgent;
 use App\Ai\Agents\FamilySubAgent;
 use App\Ai\Agents\FundAdjustmentRecordingAgent;
 use App\Ai\Agents\FundBalanceAgent;
-use App\Ai\Agents\InvitationAgent;
 use App\Ai\Agents\MemberStatusAgent;
 use App\Ai\Agents\PaymentRecordingAgent;
 use App\Ai\Middleware\LogPrompts;
@@ -18,10 +17,10 @@ use App\Ai\Tools\GetContributionSummary;
 use App\Ai\Tools\GetExpenseSummary;
 use App\Ai\Tools\GetFundBalance;
 use App\Ai\Tools\GetMemberOverview;
+use App\Ai\Tools\GetMyOutstanding;
 use App\Ai\Tools\RecordExpense;
 use App\Ai\Tools\RecordFundAdjustment;
 use App\Ai\Tools\RecordPayment;
-use App\Ai\Tools\SendInvitation;
 use App\Models\Family;
 use App\Models\User;
 use Laravel\Ai\Enums\Lab;
@@ -34,8 +33,8 @@ use Laravel\Ai\Tools\Request as ToolRequest;
  */
 it('uses shared configuration for every family sub-agent', function (string $agentClass) {
     config([
-        'ai.agent.provider' => 'ollama',
-        'ai.agent.model' => 'llama3.2',
+        'ai.agent.provider' => 'openai',
+        'ai.agent.model' => 'gpt-6.1-terra',
     ]);
 
     $agent = makeFamilySubAgent(
@@ -43,8 +42,8 @@ it('uses shared configuration for every family sub-agent', function (string $age
         User::factory()->admin()->create(),
     );
 
-    expect($agent->provider())->toBe('ollama')
-        ->and($agent->model())->toBe('llama3.2')
+    expect($agent->provider())->toBe('openai')
+        ->and($agent->model())->toBe('gpt-6.1-terra')
         ->and($agent->maxSteps())->toBe(6)
         ->and($agent->temperature())->toBe(1.0)
         ->and($agent->timeout())->toBe(120)
@@ -56,6 +55,21 @@ it('uses shared configuration for every family sub-agent', function (string $age
         ])
         ->and($agent->providerOptions(Lab::OpenAI))->toBe([])
         ->and($agent->providerOptions('custom-provider'))->toBe([]);
+})->with('family sub agents');
+
+/**
+ * @param  class-string<FamilySubAgent>  $agentClass
+ */
+it('defaults every family sub-agent to OpenAI Terra', function (string $agentClass) {
+    config(['ai.agent' => null]);
+
+    $agent = makeFamilySubAgent(
+        classStringOf($agentClass, FamilySubAgent::class),
+        User::factory()->admin()->create(),
+    );
+
+    expect($agent->provider())->toBe('openai')
+        ->and($agent->model())->toBe('gpt-6.1-terra');
 })->with('family sub agents');
 
 it('defines tool metadata, instructions, and underlying tools', function (
@@ -100,7 +114,7 @@ it('defines tool metadata, instructions, and underlying tools', function (
         'contribution_analysis',
         'contribution expectations',
         ['contribution analysis specialist', 'collection rates', 'data gaps'],
-        [GetContributionSummary::class],
+        [GetContributionSummary::class, GetMyOutstanding::class],
     ],
     'expense analysis' => [
         ExpenseAnalysisAgent::class,
@@ -127,36 +141,29 @@ it('defines tool metadata, instructions, and underlying tools', function (
         PaymentRecordingAgent::class,
         'payment_recording',
         'family member payments',
-        ['payment recording specialist', 'Confirm-first rule', 'member name and amount'],
+        ['payment recording specialist', 'Financial tools only prepare drafts', 'member name and amount'],
         [RecordPayment::class],
     ],
     'expense recording' => [
         ExpenseRecordingAgent::class,
         'expense_recording',
         'family expenses',
-        ['expense recording specialist', 'Confirm-first rule', 'amount and description'],
+        ['expense recording specialist', 'Financial tools only prepare drafts', 'amount and description'],
         [RecordExpense::class],
     ],
     'fund adjustment recording' => [
         FundAdjustmentRecordingAgent::class,
         'fund_adjustment_recording',
         'fund adjustments',
-        ['fund adjustment recording specialist', 'Confirm-first rule', 'donations, corrections, interest earned'],
+        ['fund adjustment recording specialist', 'Financial tools only prepare drafts', 'donations, corrections, interest earned'],
         [RecordFundAdjustment::class],
     ],
     'contribution generation' => [
         ContributionGenerationAgent::class,
         'contribution_generation',
         'monthly contribution records',
-        ['contribution generation specialist', 'Confirm-first rule', 'creates expected contribution entries'],
+        ['contribution generation specialist', 'Financial tools only prepare drafts', 'creates expected contribution entries'],
         [GenerateContributions::class],
-    ],
-    'invitation management' => [
-        InvitationAgent::class,
-        'invitation_management',
-        'family invitations',
-        ['invitation management specialist', 'Confirm-first rule', 'admin, financial_secretary, or member'],
-        [SendInvitation::class],
     ],
 ]);
 
@@ -193,7 +200,7 @@ it('can delegate a confirm-first operation request through the Laravel sub-agent
     ]));
 
     expect($tool->name())->toBe('payment_recording')
-        ->and($tool->description())->toContain('confirm-first workflow')
+        ->and($tool->description())->toContain('human review in FamilyFund')
         ->and($result)->toBe('Preview ready: record payment after confirmation.');
 
     PaymentRecordingAgent::assertPrompted(
@@ -211,5 +218,4 @@ dataset('family sub agents', [
     ExpenseRecordingAgent::class,
     FundAdjustmentRecordingAgent::class,
     ContributionGenerationAgent::class,
-    InvitationAgent::class,
 ]);

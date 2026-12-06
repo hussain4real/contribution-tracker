@@ -18,7 +18,7 @@ class FamiliesTable
     {
         return $table
             ->modifyQueryUsing(fn (Builder $query): Builder => $query
-                ->with(['owner', 'platformPlan'])
+                ->with(['owner', 'platformPlan', 'platformPlanOverride'])
                 ->withCount('members')
                 ->latest())
             ->columns([
@@ -32,8 +32,9 @@ class FamiliesTable
                     ->label('Owner')
                     ->searchable()
                     ->placeholder('None'),
-                TextColumn::make('platformPlan.name')
+                TextColumn::make('plan')
                     ->label('Plan')
+                    ->state(fn (Family $record): ?string => ($record->platformPlanOverride ?? $record->platformPlan)?->name)
                     ->placeholder('None')
                     ->toggleable(),
                 TextColumn::make('currency')

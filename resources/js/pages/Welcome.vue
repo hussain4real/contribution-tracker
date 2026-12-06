@@ -157,10 +157,7 @@ function featureLabel(feature: string): string {
 </script>
 
 <template>
-    <Head title="FamilyFund | Contribution Tracking">
-        <link rel="preconnect" href="https://rsms.me/" />
-        <link rel="stylesheet" href="https://rsms.me/inter/inter.css" />
-    </Head>
+    <Head title="FamilyFund | Contribution Tracking" />
 
     <div
         ref="pageRoot"
@@ -184,24 +181,39 @@ function featureLabel(feature: string): string {
                     >
                 </div>
 
-                <nav class="flex items-center gap-2 sm:gap-3">
+                <nav class="flex items-center gap-1 sm:gap-3">
                     <Link
                         :href="pricing()"
-                        class="hidden rounded-md px-3 py-2 text-sm font-medium text-slate-600 transition-colors hover:text-slate-900 md:inline-flex dark:text-slate-300 dark:hover:text-white"
+                        class="inline-flex rounded-md px-2 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:text-slate-900 sm:px-3 sm:py-2 sm:text-sm dark:text-slate-300 dark:hover:text-white"
                     >
                         Pricing
                     </Link>
                     <ThemeToggle />
-                    <Link v-if="$page.props.auth.user" :href="dashboard()">
-                        <Button variant="default" size="sm"> Dashboard </Button>
-                    </Link>
+                    <Button
+                        v-if="$page.props.auth.user"
+                        as-child
+                        variant="default"
+                        size="sm"
+                    >
+                        <Link :href="dashboard()"> Dashboard </Link>
+                    </Button>
                     <template v-else>
-                        <Link :href="login()" class="hidden sm:inline-flex">
-                            <Button variant="ghost" size="sm"> Log in </Button>
-                        </Link>
-                        <Link v-if="props.canRegister" :href="register()">
-                            <Button size="sm"> Get started </Button>
-                        </Link>
+                        <Button
+                            as-child
+                            variant="ghost"
+                            size="sm"
+                            class="px-2 text-xs sm:px-3 sm:text-sm"
+                        >
+                            <Link :href="login()"> Log in </Link>
+                        </Button>
+                        <Button
+                            v-if="props.canRegister"
+                            as-child
+                            size="sm"
+                            class="px-2.5 text-xs sm:px-3 sm:text-sm"
+                        >
+                            <Link :href="register()"> Get started </Link>
+                        </Button>
                     </template>
                 </nav>
             </div>
@@ -701,6 +713,12 @@ function featureLabel(feature: string): string {
                             class="text-sm text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
                         >
                             Terms
+                        </Link>
+                        <Link
+                            href="/data-deletion"
+                            class="text-sm text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
+                        >
+                            Data Deletion
                         </Link>
                     </div>
                 </div>

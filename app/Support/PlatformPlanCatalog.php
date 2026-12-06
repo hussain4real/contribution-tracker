@@ -30,6 +30,18 @@ final class PlatformPlanCatalog
 
     public const Exports = 'exports';
 
+    public const Reconciliation = 'reconciliation';
+
+    public const Campaigns = 'campaigns';
+
+    public const PaymentProofs = 'payment_proofs';
+
+    public const Disputes = 'disputes';
+
+    public const Autopay = 'autopay';
+
+    public const ExpenseApprovals = 'expense_approvals';
+
     public const AiAssistant = 'ai_assistant';
 
     public const WhatsappReminders = 'whatsapp_reminders';
@@ -37,6 +49,32 @@ final class PlatformPlanCatalog
     public const WhatsappMessaging = 'whatsapp_messaging';
 
     public const PrioritySupport = 'priority_support';
+
+    public const Branches = 'branches';
+
+    public const CustomRoles = 'custom_roles';
+
+    public const FreeMemberLimit = 5;
+
+    public const GrowthMemberLimit = 75;
+
+    public const FreeFeatures = [self::BasicContributions, self::ManualPayments];
+
+    public const GrowthFeatures = [
+        ...self::FreeFeatures,
+        self::OnlinePayments,
+        self::EmailReminders,
+        self::WebPushReminders,
+        self::WhatsappReminders,
+        self::Reports,
+        self::Exports,
+        self::AiAssistant,
+        self::Reconciliation,
+        self::Campaigns,
+        self::PaymentProofs,
+        self::Disputes,
+        self::Autopay,
+    ];
 
     /**
      * @return array<string, string>
@@ -51,10 +89,18 @@ final class PlatformPlanCatalog
             self::WebPushReminders => 'Browser Push Reminders',
             self::Reports => 'Financial Reports',
             self::Exports => 'CSV Exports',
+            self::Reconciliation => 'Bank Reconciliation',
+            self::Campaigns => 'Campaigns & Special Contributions',
+            self::PaymentProofs => 'Payment Proofs',
+            self::Disputes => 'Member Disputes',
+            self::Autopay => 'Paystack Autopay',
+            self::ExpenseApprovals => 'Expense Approvals & Templates',
             self::AiAssistant => 'AI Agent & Report Summaries',
             self::WhatsappReminders => 'WhatsApp Reminders',
             self::WhatsappMessaging => 'WhatsApp Inbox & Replies',
             self::PrioritySupport => 'Priority Support',
+            self::Branches => 'Branches & Multi-Site Scoping',
+            self::CustomRoles => 'Custom Roles & Permissions',
         ];
     }
 
@@ -76,12 +122,12 @@ final class PlatformPlanCatalog
             ],
             self::Growth => [
                 'audience' => 'Large families and small groups',
-                'summary' => 'Unlock exports, WhatsApp reminders, and AI-assisted answers when the AI feature flag is active.',
+                'summary' => 'Unlock CSV/PDF exports, bank reconciliation, WhatsApp reminders, and AI-assisted answers when the AI feature flag is active.',
                 'is_recommended' => false,
             ],
             self::Organization => [
                 'audience' => 'Associations, NGOs, churches, alumni groups, and workplace funds',
-                'summary' => 'Add WhatsApp inbox workflows, priority support, and assisted onboarding.',
+                'summary' => 'Add expense approval workflows, WhatsApp inbox workflows, priority support, and assisted onboarding.',
                 'is_recommended' => false,
             ],
         ];

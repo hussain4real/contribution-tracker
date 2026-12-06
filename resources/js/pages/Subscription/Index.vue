@@ -4,6 +4,7 @@ import {
     subscribe as subscribeAction,
     callback as subscriptionCallback,
 } from '@/actions/App/Http/Controllers/SubscriptionController';
+import FamilyTrialNotice from '@/components/FamilyTrialNotice.vue';
 import HeadingSmall from '@/components/HeadingSmall.vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -17,7 +18,7 @@ import {
 } from '@/components/ui/card';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { dashboard } from '@/routes';
-import type { BreadcrumbItem } from '@/types';
+import type { BreadcrumbItem, FamilyTrial } from '@/types';
 import { Head, router } from '@inertiajs/vue3';
 import { Check } from '@lucide/vue';
 import { computed, ref } from 'vue';
@@ -39,12 +40,16 @@ interface Plan {
 
 interface Props {
     plans?: Plan[];
+    trial?: FamilyTrial | null;
     current_plan?: {
         id: number;
         name: string;
         slug: string;
         price: number;
     } | null;
+    admin_assigned_plan?: boolean;
+    billed_plan_name?: string | null;
+    can_cancel_subscription?: boolean;
     subscription_status?: string;
     current_period_end?: string | null;
     member_count?: number;
@@ -55,7 +60,11 @@ interface Props {
 
 const props = withDefaults(defineProps<Props>(), {
     plans: () => [],
+    trial: null,
     current_plan: null,
+    admin_assigned_plan: false,
+    billed_plan_name: null,
+    can_cancel_subscription: false,
     subscription_status: 'free',
     current_period_end: null,
     member_count: 0,
@@ -71,8 +80,51 @@ const breadcrumbs: BreadcrumbItem[] = [
 
 const processing = ref(false);
 const processingPlanId = ref<number | null>(null);
+const cancelling = ref(false);
+
+const xsrfToken = () =>
+    decodeURIComponent(
+        document.cookie
+            .split('; ')
+            .find((row) => row.startsWith('XSRF-TOKEN='))
+            ?.split('=')
+            .slice(1)
+            .join('=') ?? '',
+    );
+
+const cancelSubscription = () => {
+    if (cancelling.value) {
+        return;
+    }
+
+    router.post(
+        cancel().url,
+        {},
+        {
+            onStart: () => {
+                cancelling.value = true;
+            },
+            onFinish: () => {
+                cancelling.value = false;
+            },
+        },
+    );
+};
 
 const featureLabels = computed(() => props.available_features);
+const trialActive = computed(() => props.trial?.active === true);
+
+function planBadge(plan: Plan): string | null {
+    if (!trialActive.value) {
+        return plan.is_current ? 'Current' : null;
+    }
+
+    if (plan.slug === 'growth') {
+        return 'Trial active';
+    }
+
+    return plan.is_current && plan.price > 0 ? 'Paid plan' : null;
+}
 
 const memberLimitLabel = (plan: Plan) => {
     if (plan.max_members) {
@@ -83,6 +135,14 @@ const memberLimitLabel = (plan: Plan) => {
 };
 
 const statusLabel = computed(() => {
+    if (props.admin_assigned_plan) {
+        return 'Admin-assigned plan';
+    }
+
+    if (trialActive.value) {
+        return 'Growth trial';
+    }
+
     const map: Record<string, string> = {
         free: 'Free Plan',
         active: 'Active',
@@ -94,6 +154,10 @@ const statusLabel = computed(() => {
 });
 
 const statusVariant = computed(() => {
+    if (trialActive.value || props.admin_assigned_plan) {
+        return 'default';
+    }
+
     const map: Record<string, string> = {
         free: 'secondary',
         active: 'default',
@@ -119,18 +183,17 @@ const subscribeToPlan = async (planId: number) => {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
-                'X-CSRF-TOKEN':
-                    (
-                        document.querySelector(
-                            'meta[name="csrf-token"]',
-                        ) as HTMLMetaElement
-                    )?.content || '',
+                'X-XSRF-TOKEN': xsrfToken(),
                 Accept: 'application/json',
             },
+            credentials: 'same-origin',
             body: JSON.stringify({ plan_id: planId }),
         });
 
-        const data = await response.json();
+        const contentType = response.headers.get('content-type') ?? '';
+        const data = contentType.includes('application/json')
+            ? await response.json()
+            : {};
 
         if (!response.ok) {
             toast.error(data.message || 'Failed to initialize subscription.');
@@ -175,29 +238,72 @@ const subscribeToPlan = async (planId: number) => {
 </script>
 
 <template>
-    <Head title="Subscription" />
-
     <AppLayout :breadcrumbs="breadcrumbs">
+        <Head title="Subscription" />
+
         <div class="mx-auto max-w-4xl space-y-6 p-4">
-            <div class="flex items-center justify-between">
+            <div class="flex items-center justify-between gap-3">
                 <HeadingSmall
                     title="Subscription Plans"
-                    description="Choose the monthly plan that fits your family or organization."
+                    :description="
+                        admin_assigned_plan
+                            ? 'Your plan is managed by the platform team.'
+                            : 'Choose the monthly plan that fits your family or organization.'
+                    "
                 />
                 <Badge :variant="statusVariant">
                     {{ statusLabel }}
                 </Badge>
             </div>
 
+            <FamilyTrialNotice v-if="trial" :trial="trial" />
+
+            <div
+                v-if="admin_assigned_plan && current_plan"
+                class="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/30 p-4"
+            >
+                <div>
+                    <p class="text-sm text-muted-foreground">Current plan</p>
+                    <p class="font-semibold">{{ current_plan.name }}</p>
+                    <p
+                        v-if="
+                            billed_plan_name && subscription_status === 'active'
+                        "
+                        class="text-sm text-muted-foreground"
+                    >
+                        Paid subscription: {{ billed_plan_name }}
+                        <span v-if="current_period_end">
+                            · Renews on {{ current_period_end }}
+                        </span>
+                    </p>
+                </div>
+                <Button
+                    v-if="can_cancel_subscription"
+                    variant="outline"
+                    :disabled="cancelling"
+                    @click="cancelSubscription"
+                >
+                    {{
+                        cancelling
+                            ? 'Cancelling...'
+                            : 'Cancel paid subscription'
+                    }}
+                </Button>
+            </div>
+
             <!-- Current Plan Info -->
             <div
-                v-if="current_plan && subscription_status === 'active'"
+                v-else-if="
+                    current_plan &&
+                    subscription_status === 'active' &&
+                    (!trialActive || current_plan.price > 0)
+                "
                 class="rounded-lg border bg-muted/30 p-4"
             >
                 <div class="flex items-center justify-between">
                     <div>
                         <p class="text-sm text-muted-foreground">
-                            Current plan
+                            {{ trialActive ? 'Paid plan' : 'Current plan' }}
                         </p>
                         <p class="font-semibold">
                             {{ current_plan.name }}
@@ -226,7 +332,7 @@ const subscribeToPlan = async (planId: number) => {
                     :key="plan.id"
                     :class="[
                         'relative flex flex-col',
-                        plan.is_current
+                        planBadge(plan)
                             ? 'border-primary ring-2 ring-primary/20'
                             : plan.is_recommended
                               ? 'border-primary/60'
@@ -234,10 +340,10 @@ const subscribeToPlan = async (planId: number) => {
                     ]"
                 >
                     <div
-                        v-if="plan.is_current"
+                        v-if="planBadge(plan)"
                         class="absolute -top-3 left-1/2 -translate-x-1/2"
                     >
-                        <Badge variant="default"> Current </Badge>
+                        <Badge variant="default">{{ planBadge(plan) }}</Badge>
                     </div>
 
                     <CardHeader class="pb-2">
@@ -253,12 +359,18 @@ const subscribeToPlan = async (planId: number) => {
                             </Badge>
                         </div>
                         <CardDescription class="space-y-2">
-                            <span class="text-2xl font-bold text-foreground">
-                                {{ plan.formatted_price }}
-                            </span>
-                            <span v-if="plan.price > 0" class="text-sm">
-                                /month
-                            </span>
+                            <template
+                                v-if="!admin_assigned_plan || !plan.is_current"
+                            >
+                                <span
+                                    class="text-2xl font-bold text-foreground"
+                                >
+                                    {{ plan.formatted_price }}
+                                </span>
+                                <span v-if="plan.price > 0" class="text-sm">
+                                    /month
+                                </span>
+                            </template>
                             <span class="block text-sm">
                                 {{ plan.audience }}
                             </span>
@@ -286,14 +398,15 @@ const subscribeToPlan = async (planId: number) => {
                         </ul>
                     </CardContent>
 
-                    <CardFooter>
+                    <CardFooter v-if="!admin_assigned_plan">
                         <Button
                             v-if="plan.is_current && plan.price > 0 && is_admin"
                             variant="outline"
                             class="w-full"
-                            @click="$inertia.post(cancel().url)"
+                            :disabled="cancelling"
+                            @click="cancelSubscription"
                         >
-                            Cancel Plan
+                            {{ cancelling ? 'Cancelling...' : 'Cancel Plan' }}
                         </Button>
                         <Button
                             v-else-if="
@@ -308,9 +421,7 @@ const subscribeToPlan = async (planId: number) => {
                             {{
                                 processing && processingPlanId === plan.id
                                     ? 'Processing...'
-                                    : plan.is_current
-                                      ? 'Current Plan'
-                                      : 'Subscribe'
+                                    : 'Subscribe'
                             }}
                         </Button>
                         <div
@@ -319,7 +430,9 @@ const subscribeToPlan = async (planId: number) => {
                         >
                             {{
                                 plan.is_current
-                                    ? 'Your current plan'
+                                    ? trialActive
+                                        ? 'Plan after trial'
+                                        : 'Your current plan'
                                     : 'Default plan'
                             }}
                         </div>
@@ -327,7 +440,11 @@ const subscribeToPlan = async (planId: number) => {
                             v-else
                             class="w-full text-center text-sm text-muted-foreground"
                         >
-                            Ask your admin to upgrade
+                            {{
+                                trialActive && plan.slug === 'growth'
+                                    ? 'Included in your trial'
+                                    : 'Ask your admin to upgrade'
+                            }}
                         </div>
                     </CardFooter>
                 </Card>

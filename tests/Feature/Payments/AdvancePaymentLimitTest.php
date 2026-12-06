@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Models\User;
+use Illuminate\Support\Carbon;
 
 /**
  * FR-018: Advance Payment Limit
@@ -12,14 +13,15 @@ use App\Models\User;
 describe('Advance Payment Limit (FR-018)', function () {
     beforeEach(function () {
         $this->financialSecretary = User::factory()->financialSecretary()->create();
-        $this->member = User::factory()->member()->employed()->create();
+        $this->member = User::factory()->member()->employed()->create(['family_id' => $this->financialSecretary->family_id]);
     });
 
     it('rejects payment targeting more than 6 months ahead', function () {
-        $sevenMonthsAhead = now()->addMonths(7);
+        $this->travelTo(now()->setDate(2026, 10, 31));
+        $sevenMonthsAhead = now()->startOfMonth()->addMonths(7);
 
         $this->actingAs($this->financialSecretary)
-            ->post(route('payments.store'), [
+            ->postReviewedPayment(route('payments.store'), [
                 'member_id' => $this->member->id,
                 'amount' => 4000,
                 'paid_at' => now()->toDateString(),
@@ -29,11 +31,25 @@ describe('Advance Payment Limit (FR-018)', function () {
             ->assertSessionHasErrors('target_month');
     });
 
+    it('rejects seven months ahead when today is the last day of a month', function () {
+        $this->travelTo(Carbon::parse('2026-08-31 12:00:00'));
+        $member = User::factory()->member()->employed()->create(['family_id' => $this->financialSecretary->family_id]);
+
+        $this->actingAs($this->financialSecretary)
+            ->post(route('payments.store'), [
+                'member_id' => $member->id,
+                'amount' => 4000,
+                'paid_at' => now()->toDateString(),
+                'target_year' => 2027,
+                'target_month' => 3,
+            ])->assertSessionHasErrors('target_month');
+    });
+
     it('rejects payment targeting 12 months ahead', function () {
         $yearAhead = now()->addYear();
 
         $this->actingAs($this->financialSecretary)
-            ->post(route('payments.store'), [
+            ->postReviewedPayment(route('payments.store'), [
                 'member_id' => $this->member->id,
                 'amount' => 4000,
                 'paid_at' => now()->toDateString(),
@@ -44,10 +60,11 @@ describe('Advance Payment Limit (FR-018)', function () {
     });
 
     it('allows exactly 6 months ahead', function () {
-        $exactlySixMonths = now()->addMonths(6);
+        $this->travelTo(now()->setDate(2026, 10, 31));
+        $exactlySixMonths = now()->startOfMonth()->addMonths(6);
 
         $this->actingAs($this->financialSecretary)
-            ->post(route('payments.store'), [
+            ->postReviewedPayment(route('payments.store'), [
                 'member_id' => $this->member->id,
                 'amount' => 4000,
                 'paid_at' => now()->toDateString(),
@@ -59,10 +76,10 @@ describe('Advance Payment Limit (FR-018)', function () {
     });
 
     it('allows payment for past months with unpaid contributions', function () {
-        $pastMonth = now()->subMonth();
+        $pastMonth = now()->startOfMonth()->subMonth();
 
         $this->actingAs($this->financialSecretary)
-            ->post(route('payments.store'), [
+            ->postReviewedPayment(route('payments.store'), [
                 'member_id' => $this->member->id,
                 'amount' => 4000,
                 'paid_at' => now()->toDateString(),

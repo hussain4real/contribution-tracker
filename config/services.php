@@ -24,6 +24,11 @@ return [
         'key' => env('RESEND_API_KEY'),
     ],
 
+    'cloudflare' => [
+        'account_id' => env('CLOUDFLARE_MAIL_ACCOUNT_ID'),
+        'token' => env('CLOUDFLARE_MAIL_TOKEN'),
+    ],
+
     'ses' => [
         'key' => env('AWS_ACCESS_KEY_ID'),
         'secret' => env('AWS_SECRET_ACCESS_KEY'),
@@ -58,6 +63,7 @@ return [
         'secret_key' => env('PAYSTACK_SECRET_KEY'),
         'public_key' => env('PAYSTACK_PUBLIC_KEY'),
         'webhook_secret' => env('PAYSTACK_WEBHOOK_SECRET'),
+        'webhook_signing_secret' => env('PAYSTACK_WEBHOOK_SIGNING_SECRET', ''),
         'base_url' => env('PAYSTACK_BASE_URL', 'https://api.paystack.co'),
         'fee_policy' => env('PAYSTACK_FEE_POLICY', 'payer_pays'),
         'local_fee_basis_points' => (int) env('PAYSTACK_LOCAL_FEE_BASIS_POINTS', 150),
@@ -76,6 +82,10 @@ return [
         'app_secret' => env('WHATSAPP_APP_SECRET'),
         'rate_limit_per_minute' => (int) env('WHATSAPP_RATE_LIMIT_PER_MINUTE', 60),
         'templates' => [
+            'payment_receipt' => [
+                'name' => env('WHATSAPP_PAYMENT_RECEIPT_TEMPLATE_NAME', 'payment_receipt'),
+                'language' => env('WHATSAPP_PAYMENT_RECEIPT_TEMPLATE_LANGUAGE', 'en'),
+            ],
             'invitation' => [
                 'name' => env('WHATSAPP_INVITATION_TEMPLATE_NAME'),
                 'language' => env('WHATSAPP_INVITATION_TEMPLATE_LANGUAGE', 'en'),

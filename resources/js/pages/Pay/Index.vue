@@ -7,12 +7,14 @@ import StatusBadge from '@/components/contributions/StatusBadge.vue';
 import HeadingSmall from '@/components/HeadingSmall.vue';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { useCurrencyFormatter } from '@/lib/currency';
 import { dashboard } from '@/routes';
 import type { BreadcrumbItem } from '@/types';
 import { Head, router } from '@inertiajs/vue3';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { toast } from 'vue-sonner';
 
 interface PendingContribution {
@@ -24,6 +26,21 @@ interface PendingContribution {
     balance: number;
     status: 'paid' | 'partial' | 'unpaid' | 'overdue';
     period_label: string;
+    can_pay_online: boolean;
+}
+
+interface PendingCampaignObligation {
+    id: number;
+    campaign_id: number;
+    campaign_name: string;
+    installment_number: number;
+    subject_type: string;
+    subject_name: string;
+    expected_amount: number;
+    paid_amount: number;
+    waived_amount: number;
+    remaining_amount: number;
+    due_date: string;
 }
 
 interface PaystackFeeConfig {
@@ -36,6 +53,7 @@ interface PaystackFeeConfig {
 
 interface Props {
     pending_contributions?: PendingContribution[];
+    pending_campaign_obligations?: PendingCampaignObligation[];
     category_amount?: number;
     formatted_amount?: string;
     has_paystack?: boolean;
@@ -46,10 +64,12 @@ interface Props {
         | 'missing_paystack_key';
     paystack_public_key?: string;
     paystack_fee?: PaystackFeeConfig;
+    can_save_card?: boolean;
 }
 
 const props = withDefaults(defineProps<Props>(), {
     pending_contributions: () => [],
+    pending_campaign_obligations: () => [],
     category_amount: 0,
     formatted_amount: '',
     has_paystack: false,
@@ -62,6 +82,7 @@ const props = withDefaults(defineProps<Props>(), {
         waiver_threshold_kobo: 250000,
         cap_kobo: 200000,
     }),
+    can_save_card: false,
 });
 
 const breadcrumbs: BreadcrumbItem[] = [
@@ -69,18 +90,98 @@ const breadcrumbs: BreadcrumbItem[] = [
     { title: 'Pay Contributions', href: '#' },
 ];
 
+const mode = ref<'contributions' | 'campaign'>(
+    props.pending_contributions.length === 0 &&
+        props.pending_campaign_obligations.length > 0
+        ? 'campaign'
+        : 'contributions',
+);
 const selectedIds = ref<number[]>([]);
+const selectedCampaignObligationId = ref<number | null>(
+    props.pending_campaign_obligations[0]?.id ?? null,
+);
+const usePartialAmount = ref(false);
+const customAmount = ref<number>(0);
+const saveAuthorization = ref(false);
 const processing = ref(false);
+const paymentUnconfirmed = ref(false);
 const { formatCurrency: formatAmount } = useCurrencyFormatter();
+const payableContributions = computed(() =>
+    props.pending_contributions.filter(
+        (contribution) => contribution.can_pay_online,
+    ),
+);
 
-const totalSelected = computed(() => {
+const totalSelectedBalance = computed(() => {
     return props.pending_contributions
         .filter((c) => selectedIds.value.includes(c.id))
         .reduce((sum, c) => sum + c.balance, 0);
 });
 
+const selectedCampaignObligation = computed(
+    () =>
+        props.pending_campaign_obligations.find(
+            (o) => o.id === selectedCampaignObligationId.value,
+        ) ?? null,
+);
+
+const maxPayableAmount = computed(() =>
+    mode.value === 'campaign'
+        ? (selectedCampaignObligation.value?.remaining_amount ?? 0)
+        : totalSelectedBalance.value,
+);
+
+const minPartialAmount = computed(() =>
+    maxPayableAmount.value > 0 ? Math.min(100, maxPayableAmount.value) : 0,
+);
+
+watch(maxPayableAmount, (maxVal) => {
+    if (!usePartialAmount.value) {
+        customAmount.value = maxVal;
+    } else if (customAmount.value > maxVal) {
+        customAmount.value = maxVal;
+    }
+});
+
+watch(usePartialAmount, (enabled) => {
+    if (enabled) {
+        customAmount.value = maxPayableAmount.value;
+    }
+});
+
+const totalSelected = computed(() => {
+    if (maxPayableAmount.value <= 0) {
+        return 0;
+    }
+
+    if (!usePartialAmount.value) {
+        return maxPayableAmount.value;
+    }
+
+    const parsed = Math.floor(Number(customAmount.value || 0));
+
+    return parsed;
+});
+
+const isAmountValid = computed(() => {
+    if (maxPayableAmount.value <= 0) {
+        return false;
+    }
+
+    if (!usePartialAmount.value) {
+        return true;
+    }
+
+    return (
+        totalSelected.value >= minPartialAmount.value &&
+        totalSelected.value <= maxPayableAmount.value
+    );
+});
+
 const selectedContributionKobo = computed(() => {
-    return Math.max(0, Math.round(totalSelected.value * 100));
+    return isAmountValid.value
+        ? Math.max(0, Math.round(totalSelected.value * 100))
+        : 0;
 });
 
 const paystackFeeForGrossAmountKobo = (grossAmountKobo: number): number => {
@@ -157,17 +258,17 @@ const toggleContribution = (id: number, checked: boolean) => {
 };
 
 const selectAll = () => {
-    if (selectedIds.value.length === props.pending_contributions.length) {
+    if (allSelected.value) {
         selectedIds.value = [];
     } else {
-        selectedIds.value = props.pending_contributions.map((c) => c.id);
+        selectedIds.value = payableContributions.value.map((c) => c.id);
     }
 };
 
 const allSelected = computed(
     () =>
-        props.pending_contributions.length > 0 &&
-        selectedIds.value.length === props.pending_contributions.length,
+        payableContributions.value.length > 0 &&
+        selectedIds.value.length === payableContributions.value.length,
 );
 
 const setupMessage = computed(() => {
@@ -183,35 +284,71 @@ const setupMessage = computed(() => {
 });
 
 const payWithPaystack = async () => {
-    if (selectedIds.value.length === 0) {
+    if (mode.value === 'contributions' && selectedIds.value.length === 0) {
         toast.error('Please select at least one contribution to pay.');
         return;
     }
 
+    if (mode.value === 'campaign' && !selectedCampaignObligation.value) {
+        toast.error('Please select a campaign obligation to pay.');
+        return;
+    }
+
+    if (!isAmountValid.value) {
+        toast.error(
+            `Enter a valid amount between ${formatAmount(minPartialAmount.value)} and ${formatAmount(maxPayableAmount.value)}.`,
+        );
+        return;
+    }
+
+    paymentUnconfirmed.value = false;
     processing.value = true;
+
+    const payload: Record<string, unknown> = {
+        expected_contribution_amount_kobo: selectedContributionKobo.value,
+        expected_gross_amount_kobo: grossAmountKobo.value,
+        save_authorization: props.can_save_card && saveAuthorization.value,
+    };
+
+    if (mode.value === 'campaign' && selectedCampaignObligation.value) {
+        payload.campaign_obligation_id = selectedCampaignObligation.value.id;
+    } else {
+        payload.contribution_ids = selectedIds.value;
+    }
+
+    if (usePartialAmount.value) {
+        payload.custom_amount = totalSelected.value;
+    }
 
     try {
         const response = await fetch(initiate.url(), {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
-                'X-CSRF-TOKEN':
-                    (
-                        document.querySelector(
-                            'meta[name="csrf-token"]',
-                        ) as HTMLMetaElement
-                    )?.content || '',
+                'X-XSRF-TOKEN': decodeURIComponent(
+                    document.cookie
+                        .split('; ')
+                        .find((row) => row.startsWith('XSRF-TOKEN='))
+                        ?.split('=')
+                        .slice(1)
+                        .join('=') ?? '',
+                ),
                 Accept: 'application/json',
             },
-            body: JSON.stringify({
-                contribution_ids: selectedIds.value,
-            }),
+            credentials: 'same-origin',
+            body: JSON.stringify(payload),
         });
 
-        const data = await response.json();
+        const contentType = response.headers.get('content-type') ?? '';
+        const data = contentType.includes('application/json')
+            ? await response.json()
+            : {};
 
-        if (!response.ok) {
-            toast.error(data.message || 'Failed to initialize payment.');
+        if (!response.ok || !data.access_code) {
+            toast.error(
+                data.message ||
+                    'Failed to initialize payment. Please refresh and try again.',
+            );
             processing.value = false;
             return;
         }
@@ -219,32 +356,41 @@ const payWithPaystack = async () => {
         // Open Paystack Popup (dynamic import to avoid SSR window error)
         const { default: PaystackPop } = await import('@paystack/inline-js');
         const popup = new PaystackPop();
+        let verificationStarted = false;
+        const verifyPayment = () => {
+            if (verificationStarted) return;
+            verificationStarted = true;
+
+            const showUnconfirmed = () => {
+                paymentUnconfirmed.value = true;
+                return false;
+            };
+
+            router.visit(
+                payCallback.url(undefined, {
+                    query: { reference: data.reference },
+                }),
+                {
+                    onNetworkError: showUnconfirmed,
+                    onHttpException: showUnconfirmed,
+                    onFinish: () => {
+                        processing.value = false;
+                    },
+                },
+            );
+        };
         popup.resumeTransaction(data.access_code, {
-            onSuccess: () => {
-                router.visit(
-                    payCallback.url(undefined, {
-                        query: { reference: data.reference },
-                    }),
-                );
-            },
+            onSuccess: verifyPayment,
             onCancel: () => {
                 processing.value = false;
-                toast.error('Payment was cancelled.');
+                toast.info('Payment cancelled.');
             },
-            onClose: () => {
-                if (processing.value) {
-                    processing.value = false;
-                    // If still processing when popup closes, check via callback
-                    router.visit(
-                        payCallback.url(undefined, {
-                            query: { reference: data.reference },
-                        }),
-                    );
-                }
-            },
+            onError: verifyPayment,
         });
     } catch {
-        toast.error('An error occurred. Please try again.');
+        toast.error(
+            'Could not reach payment service. Please check your connection and try again.',
+        );
         processing.value = false;
     }
 };
@@ -260,6 +406,15 @@ const payWithPaystack = async () => {
                 :description="`Monthly contribution: ${formatted_amount}`"
             />
 
+            <div
+                v-if="paymentUnconfirmed"
+                role="alert"
+                class="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200"
+            >
+                Could not confirm your payment. Check your payment history or
+                contact your family admin before trying again.
+            </div>
+
             <!-- No Paystack Setup -->
             <div
                 v-if="!has_paystack"
@@ -270,44 +425,177 @@ const payWithPaystack = async () => {
                 </p>
             </div>
 
-            <!-- No Pending Contributions -->
+            <!-- No Pending Obligations -->
             <div
-                v-else-if="pending_contributions.length === 0"
+                v-else-if="
+                    pending_contributions.length === 0 &&
+                    pending_campaign_obligations.length === 0
+                "
                 class="rounded-lg border p-8 text-center"
             >
                 <p class="text-muted-foreground">
-                    You have no pending contributions. You're all caught up! 🎉
+                    You have no pending contributions or campaign dues. You're
+                    all caught up! 🎉
                 </p>
             </div>
 
-            <!-- Contributions List -->
+            <!-- Paystack Checkout Section -->
             <div v-else class="space-y-4">
-                <div class="flex items-center justify-between">
+                <div
+                    v-if="pending_campaign_obligations.length > 0"
+                    class="flex flex-wrap gap-2"
+                    role="tablist"
+                    aria-label="Payment target"
+                >
                     <button
                         type="button"
-                        class="text-sm text-primary hover:underline"
-                        @click="selectAll"
+                        role="tab"
+                        :aria-selected="mode === 'contributions'"
+                        class="min-h-9 rounded-full border px-4 py-1.5 text-sm font-medium transition"
+                        :class="
+                            mode === 'contributions'
+                                ? 'border-foreground bg-foreground text-background'
+                                : 'border-border bg-card text-muted-foreground hover:text-foreground'
+                        "
+                        @click="mode = 'contributions'"
                     >
-                        {{ allSelected ? 'Deselect All' : 'Select All' }}
+                        Monthly contributions ({{
+                            pending_contributions.length
+                        }})
                     </button>
-                    <p
-                        v-if="selectedIds.length > 0"
-                        class="text-sm font-medium"
+                    <button
+                        type="button"
+                        role="tab"
+                        :aria-selected="mode === 'campaign'"
+                        class="min-h-9 rounded-full border px-4 py-1.5 text-sm font-medium transition"
+                        :class="
+                            mode === 'campaign'
+                                ? 'border-foreground bg-foreground text-background'
+                                : 'border-border bg-card text-muted-foreground hover:text-foreground'
+                        "
+                        @click="mode = 'campaign'"
                     >
-                        Contribution:
-                        {{ formatAmount(totalSelected) }}
+                        Campaign dues ({{
+                            pending_campaign_obligations.length
+                        }})
+                    </button>
+                </div>
+
+                <div v-if="mode === 'contributions'" class="space-y-4">
+                    <div
+                        v-if="pending_contributions.length === 0"
+                        class="rounded-lg border p-6 text-center text-sm text-muted-foreground"
+                    >
+                        No pending monthly contributions. Switch to Campaign
+                        dues above.
+                    </div>
+                    <template v-else>
+                        <p class="text-sm text-muted-foreground">
+                            The periods you select set the payment amount. You
+                            can pay the full balance or choose a partial amount
+                            from
+                            {{ formatAmount(100) }}.
+                        </p>
+                        <div class="flex items-center justify-between">
+                            <button
+                                type="button"
+                                class="text-sm text-primary hover:underline disabled:opacity-50"
+                                :disabled="payableContributions.length === 0"
+                                @click="selectAll"
+                            >
+                                {{
+                                    allSelected ? 'Deselect All' : 'Select All'
+                                }}
+                            </button>
+                            <p
+                                v-if="selectedIds.length > 0"
+                                class="text-sm font-medium"
+                            >
+                                Selected balance:
+                                {{ formatAmount(totalSelectedBalance) }}
+                            </p>
+                        </div>
+                    </template>
+                </div>
+
+                <div v-else class="space-y-3">
+                    <p class="text-sm text-muted-foreground">
+                        Select an active campaign obligation to pay full or
+                        partial dues online.
                     </p>
+                    <label
+                        v-for="obligation in pending_campaign_obligations"
+                        :key="obligation.id"
+                        class="flex cursor-pointer items-center justify-between gap-4 rounded-lg border p-4 transition hover:bg-muted/50"
+                        :class="{
+                            'border-primary bg-primary/5':
+                                selectedCampaignObligationId === obligation.id,
+                        }"
+                    >
+                        <div class="flex items-center gap-3">
+                            <input
+                                v-model="selectedCampaignObligationId"
+                                type="radio"
+                                name="campaign_obligation"
+                                :value="obligation.id"
+                                class="size-4"
+                            />
+                            <div>
+                                <p class="font-medium">
+                                    {{ obligation.campaign_name }}
+                                </p>
+                                <p class="text-xs text-muted-foreground">
+                                    {{ obligation.subject_name }} · Installment
+                                    #{{ obligation.installment_number }} · Due
+                                    {{ obligation.due_date }}
+                                </p>
+                            </div>
+                        </div>
+                        <span class="font-semibold tabular-nums">
+                            {{ formatAmount(obligation.remaining_amount) }}
+                        </span>
+                    </label>
                 </div>
 
                 <div
-                    v-if="selectedIds.length > 0"
+                    v-if="maxPayableAmount > 0"
+                    class="space-y-3 rounded-lg border p-4"
+                >
+                    <label
+                        class="flex cursor-pointer items-center gap-2 text-sm"
+                    >
+                        <input
+                            v-model="usePartialAmount"
+                            type="checkbox"
+                            class="size-4 rounded border-input"
+                        />
+                        <span>Pay a partial amount instead</span>
+                    </label>
+                    <div v-if="usePartialAmount" class="space-y-1.5">
+                        <Label for="partial-payment-amount">
+                            Amount to pay (min
+                            {{ formatAmount(minPartialAmount) }}, max
+                            {{ formatAmount(maxPayableAmount) }})
+                        </Label>
+                        <Input
+                            id="partial-payment-amount"
+                            v-model.number="customAmount"
+                            type="number"
+                            :min="minPartialAmount"
+                            :max="maxPayableAmount"
+                        />
+                    </div>
+                </div>
+
+                <div
+                    v-if="isAmountValid"
                     class="space-y-2 rounded-lg border bg-muted/30 p-4 text-sm"
                 >
                     <div class="flex items-center justify-between gap-4">
                         <span class="text-muted-foreground">
-                            Contribution due
+                            Payment amount
                         </span>
-                        <span class="font-medium">
+                        <span class="font-medium tabular-nums">
                             {{ formatAmount(totalSelected) }}
                         </span>
                     </div>
@@ -315,7 +603,7 @@ const payWithPaystack = async () => {
                         <span class="text-muted-foreground">
                             Paystack fee
                         </span>
-                        <span class="font-medium">
+                        <span class="font-medium tabular-nums">
                             {{ formatKobo(estimatedFeeKobo) }}
                         </span>
                     </div>
@@ -323,11 +611,33 @@ const payWithPaystack = async () => {
                         class="flex items-center justify-between gap-4 border-t pt-2 text-base font-semibold"
                     >
                         <span>Total to pay</span>
-                        <span>{{ formatKobo(grossAmountKobo) }}</span>
+                        <span class="tabular-nums">{{
+                            formatKobo(grossAmountKobo)
+                        }}</span>
                     </div>
+                    <label
+                        v-if="can_save_card"
+                        class="flex cursor-pointer items-center gap-2 border-t pt-3 text-xs text-muted-foreground"
+                    >
+                        <input
+                            v-model="saveAuthorization"
+                            type="checkbox"
+                            class="size-4 rounded border-input"
+                        />
+                        <span>
+                            Save this card securely for future Paystack Autopay
+                            enrollment
+                        </span>
+                    </label>
                 </div>
 
-                <div class="space-y-2">
+                <div
+                    v-if="
+                        mode === 'contributions' &&
+                        pending_contributions.length > 0
+                    "
+                    class="space-y-2"
+                >
                     <label
                         v-for="contribution in pending_contributions"
                         :key="contribution.id"
@@ -340,6 +650,7 @@ const payWithPaystack = async () => {
                     >
                         <Checkbox
                             :model-value="selectedIds.includes(contribution.id)"
+                            :disabled="!contribution.can_pay_online"
                             @update:model-value="
                                 (v: boolean | 'indeterminate') =>
                                     toggleContribution(
@@ -379,23 +690,31 @@ const payWithPaystack = async () => {
                                 Paid so far:
                                 {{ formatAmount(contribution.total_paid) }}
                             </div>
+                            <p
+                                v-if="!contribution.can_pay_online"
+                                class="mt-1 text-xs text-muted-foreground"
+                            >
+                                Available when this period is within six months.
+                            </p>
                         </div>
                     </label>
                 </div>
 
                 <!-- Pay Button -->
-                <div class="sticky bottom-4 pt-4">
+                <div class="sticky bottom-20 pt-4 md:bottom-4">
                     <Button
                         class="w-full"
                         size="lg"
-                        :disabled="selectedIds.length === 0 || processing"
+                        :disabled="!isAmountValid || processing"
                         @click="payWithPaystack"
                     >
                         {{
                             processing
                                 ? 'Processing...'
-                                : selectedIds.length === 0
-                                  ? 'Select contributions to pay'
+                                : !isAmountValid
+                                  ? mode === 'campaign'
+                                      ? 'Select a campaign obligation to pay'
+                                      : 'Select contributions to pay'
                                   : `Pay ${formatKobo(grossAmountKobo)} with Paystack`
                         }}
                     </Button>

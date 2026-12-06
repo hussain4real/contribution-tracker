@@ -48,6 +48,7 @@ class GenerateReportRequest extends FormRequest
             'category' => ['nullable', 'string', 'max:100'],
             'status' => ['nullable', Rule::enum(PaymentStatus::class)],
             'min_outstanding' => ['nullable', 'integer', 'min:0'],
+            'branch_id' => ['nullable', 'integer'],
             'search' => ['nullable', 'string', 'max:100'],
         ];
     }
