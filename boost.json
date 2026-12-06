@@ -11,7 +11,9 @@
     "packages": [
         "barryvdh/laravel-debugbar",
         "spatie/laravel-backup",
-        "filament/filament"
+        "filament/filament",
+        "spatie/laravel-pdf",
+        "pestphp/pest-plugin-agent"
     ],
     "sail": false,
     "skills": [
@@ -19,16 +21,19 @@
         "ai-sdk-development",
         "fortify-development",
         "laravel-best-practices",
+        "testing-best-practices",
         "mcp-development",
         "configure-nightwatch",
         "passport-development",
         "pennant-development",
         "wayfinder-development",
-        "pest-testing",
         "inertia-vue-development",
         "tailwindcss-development",
+        "filament-development",
         "laravel-backup",
+        "laravel-pdf",
         "debug-using-debugbar",
+        "pest-plugin-agent",
         "starter-kit-upgrade"
     ]
 }

@@ -169,11 +169,13 @@ describe('Payment Recording Flow (Browser)', function () {
             ->assertSee("We couldn't confirm whether this payment was recorded.");
         expect(PaymentBatch::count())->toBe(1)->and(Payment::count())->toBe(1)
             ->and($queue->pushed(SendPaymentReceipt::class)->count())->toBe($queuedCount);
-        $page->script('() => { window.confirm = () => false; }');
-        $page->click('Start a new payment');
+        $page->click('Start a new payment')
+            ->assertSee('Have you checked Payments for the earlier receipt? Starting a new payment can create another receipt.')
+            ->click('Cancel');
         expect($page->script('() => document.querySelector("[name=idempotency_key]")?.value'))->toBe($key);
-        $page->script('() => { window.confirm = () => true; }');
-        $page->click('Start a new payment')->assertDontSee("We couldn't confirm whether this payment was recorded.")
+        $page->click('Start a new payment')
+            ->click('Confirm new payment')
+            ->assertDontSee("We couldn't confirm whether this payment was recorded.")
             ->assertNoJavaScriptErrors();
         expect($page->script('() => document.querySelector("[name=idempotency_key]")?.value'))->not->toBe($key);
     });
@@ -246,16 +248,15 @@ describe('Payment Recording Flow (Browser)', function () {
         $page->navigate(route('payments.index', ['current_family' => $this->family->slug]))
             ->assertSee('Delivery could not be confirmed')
             ->assertSee('The delivery attempt did not complete. Check the recipient details and provider before retrying.');
-        $page->script('() => { window.confirm = message => { sessionStorage.setItem("retry-warning", message); return false; }; }');
-
-        $page->click('Retry')->assertSee('Delivery could not be confirmed');
-        expect($page->script('() => sessionStorage.getItem("retry-warning")'))
-            ->toBe('The earlier delivery may have succeeded. Retry and possibly send another receipt?');
+        $page->click('table button:has-text("Retry")')
+            ->assertSee('The earlier delivery may have succeeded. Retry and possibly send another receipt?')
+            ->click('Cancel')
+            ->assertSee('Delivery could not be confirmed');
         expect($delivery->refresh()->status)->toBe('failed')
             ->and(DB::table('jobs')->count())->toBe($jobsBefore);
-        $page->script('() => { window.confirm = () => true; }');
 
-        $page->click('Retry')
+        $page->click('table button:has-text("Retry")')
+            ->click('Retry delivery')
             ->assertSee('Receipt delivery queued again. The payment was not changed.')
             ->assertSee('Email: Queued')
             ->assertNoJavaScriptErrors();

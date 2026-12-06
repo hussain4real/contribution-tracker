@@ -298,8 +298,7 @@ function cancelRoleChange() {
                             You are about to change
                             <strong>{{ member.name }}'s</strong> role from
                             <strong>{{ oldRoleLabel }}</strong> to
-                            <strong>{{ newRoleLabel }}</strong
-                            >.
+                            <strong>{{ newRoleLabel }}</strong>.
                         </p>
                         <p class="text-amber-600 dark:text-amber-400">
                             This will affect their permissions and access within

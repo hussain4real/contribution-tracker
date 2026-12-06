@@ -1,7 +1,8 @@
 import { currentFamilySlug } from '@/lib/familyRouteDefaults';
+import { INERTIA_PAGES_CACHE } from '@/lib/offlineStorage';
 import { onMounted } from 'vue';
 
-const CACHE_NAME = 'inertia-pages-v3';
+const CACHE_NAME = INERTIA_PAGES_CACHE;
 const SESSION_FLAG = 'pwa-cache-warmed';
 
 /**

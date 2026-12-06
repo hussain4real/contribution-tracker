@@ -3,7 +3,14 @@
 declare(strict_types=1);
 
 use App\Features\AiAssistant;
+use App\Features\PaystackAutopay;
+use App\Features\PredictiveAnalytics;
 use App\Http\Controllers\AiChatController;
+use App\Http\Controllers\AutopayController;
+use App\Http\Controllers\BranchController;
+use App\Http\Controllers\CampaignController;
+use App\Http\Controllers\CampaignObligationWaiverController;
+use App\Http\Controllers\CampaignPaymentController;
 use App\Http\Controllers\ChangelogController;
 use App\Http\Controllers\ChangelogSeenController;
 use App\Http\Controllers\ContributionController;
@@ -22,18 +29,24 @@ use App\Http\Controllers\FamilyActivityController;
 use App\Http\Controllers\FamilyArchiveController;
 use App\Http\Controllers\FamilyGoalController;
 use App\Http\Controllers\FamilyOnboardingController;
+use App\Http\Controllers\FamilyRoleController;
 use App\Http\Controllers\FamilySettingsController;
 use App\Http\Controllers\FinancialGovernanceSettingsController;
 use App\Http\Controllers\FundAdjustmentController;
 use App\Http\Controllers\FundAdjustmentReversalController;
+use App\Http\Controllers\HouseholdController;
 use App\Http\Controllers\InvitationController;
 use App\Http\Controllers\MemberController;
 use App\Http\Controllers\MemberPaymentController;
 use App\Http\Controllers\NotificationController;
+use App\Http\Controllers\OfflineSyncController;
 use App\Http\Controllers\PaymentBatchReversalController;
 use App\Http\Controllers\PaymentController;
+use App\Http\Controllers\PaymentDisputeController;
+use App\Http\Controllers\PaymentProofController;
 use App\Http\Controllers\PaymentReceiptController;
 use App\Http\Controllers\PaymentReceiptDeliveryRetryController;
+use App\Http\Controllers\PaymentRiskController;
 use App\Http\Controllers\PaystackWebhookController;
 use App\Http\Controllers\PlatformAdminController;
 use App\Http\Controllers\PricingController;
@@ -149,6 +162,9 @@ Route::prefix('{current_family}')
         Route::put('goals/{family_goal}', [FamilyGoalController::class, 'update'])->name('family.goals.update');
         Route::patch('goals/{family_goal}/archive', [FamilyGoalController::class, 'archive'])->name('family.goals.archive');
 
+        // Offline sync queue (manual financial entries only)
+        Route::post('offline-sync', OfflineSyncController::class)->name('offline-sync.store');
+
         // Dashboard
         Route::get('dashboard', [DashboardController::class, 'index'])->name('dashboard');
 
@@ -228,6 +244,38 @@ Route::prefix('{current_family}')
         });
         Route::get('pay/callback', [MemberPaymentController::class, 'callback'])->name('pay.callback');
 
+        // Paystack Autopay (Growth plan + Pennant feature flag)
+        Route::prefix('pay/autopay')->name('pay.autopay.')->middleware([
+            'subscription:'.PlatformPlanCatalog::Autopay,
+            EnsureFeaturesAreActive::using(PaystackAutopay::class),
+        ])->group(function () {
+            Route::get('/', [AutopayController::class, 'index'])->name('index');
+            Route::post('/', [AutopayController::class, 'store'])->name('store');
+            Route::post('{autopay_mandate}/pause', [AutopayController::class, 'pause'])->name('pause');
+            Route::post('{autopay_mandate}/resume', [AutopayController::class, 'resume'])->name('resume');
+            Route::post('{autopay_mandate}/revoke', [AutopayController::class, 'revoke'])->name('revoke');
+            Route::delete('authorizations/{paystack_authorization}', [AutopayController::class, 'revokeAuthorization'])->name('authorizations.revoke');
+        });
+
+        // Payment Proofs (Family plan and above)
+        Route::prefix('payment-proofs')->name('payment-proofs.')->middleware('subscription:'.PlatformPlanCatalog::PaymentProofs)->group(function () {
+            Route::get('/', [PaymentProofController::class, 'index'])->name('index');
+            Route::post('/', [PaymentProofController::class, 'store'])->name('store');
+            Route::get('{payment_proof}/download', [PaymentProofController::class, 'download'])->name('download');
+            Route::post('{payment_proof}/approve', [PaymentProofController::class, 'approve'])->name('approve');
+            Route::post('{payment_proof}/reject', [PaymentProofController::class, 'reject'])->name('reject');
+        });
+
+        // Member Disputes (Family plan and above)
+        Route::prefix('disputes')->name('disputes.')->middleware('subscription:'.PlatformPlanCatalog::Disputes)->group(function () {
+            Route::get('/', [PaymentDisputeController::class, 'index'])->name('index');
+            Route::post('/', [PaymentDisputeController::class, 'store'])->name('store');
+            Route::get('{payment_dispute}', [PaymentDisputeController::class, 'show'])->name('show');
+            Route::post('{payment_dispute}/messages', [PaymentDisputeController::class, 'reply'])->name('messages.store');
+            Route::post('{payment_dispute}/resolve', [PaymentDisputeController::class, 'resolve'])->name('resolve');
+            Route::post('{payment_dispute}/reject', [PaymentDisputeController::class, 'reject'])->name('reject');
+        });
+
         // Subscription Management
         Route::get('subscription', [SubscriptionController::class, 'index'])->name('subscription.index');
         Route::post('subscription/subscribe', [SubscriptionController::class, 'subscribe'])->name('subscription.subscribe');
@@ -270,7 +318,7 @@ Route::prefix('{current_family}')
         // Money-in and money-out reconciliation (family officers only)
         Route::prefix('reconciliation')->name('reconciliation.')->middleware([
             'can:reconcile-family-funds',
-            'subscription:'.PlatformPlanCatalog::Reports,
+            'subscription:'.PlatformPlanCatalog::Reconciliation,
         ])->group(function () {
             Route::get('/', [ReconciliationController::class, 'index'])->name('index');
             Route::post('imports', [ReconciliationImportController::class, 'store'])->name('imports.store');
@@ -295,10 +343,62 @@ Route::prefix('{current_family}')
             Route::get('/', [ReportController::class, 'index'])->name('index');
             Route::get('monthly', [ReportController::class, 'monthly'])->name('monthly');
             Route::get('annual', [ReportController::class, 'annual'])->name('annual');
-            Route::get('export', ReportExportController::class)->name('export');
+            Route::get('export', ReportExportController::class)->name('export')
+                ->middleware('subscription:'.PlatformPlanCatalog::Exports);
             Route::get('artifacts/{reportArtifact}', [ReportArtifactController::class, 'show'])->name('artifacts.show');
             Route::post('schedules', [ReportScheduleController::class, 'store'])->name('schedules.store');
             Route::delete('schedules/{reportSchedule}', [ReportScheduleController::class, 'destroy'])->name('schedules.destroy');
+        });
+
+        // Officer-only advisory predictions (Reports entitlement plus Pennant flag)
+        Route::prefix('payment-risk')->name('payment-risk.')->middleware([
+            'can:generate-reports',
+            'subscription:'.PlatformPlanCatalog::Reports.',strict',
+            EnsureFeaturesAreActive::using(PredictiveAnalytics::class),
+        ])->group(function () {
+            Route::get('/', [PaymentRiskController::class, 'index'])->name('index');
+            Route::post('refresh', [PaymentRiskController::class, 'refresh'])->name('refresh');
+        });
+
+        // Households
+        Route::prefix('households')->name('households.')->group(function () {
+            Route::get('/', [HouseholdController::class, 'index'])->name('index');
+            Route::post('/', [HouseholdController::class, 'store'])->name('store');
+            Route::put('{household}', [HouseholdController::class, 'update'])->name('update');
+            Route::put('{household}/members', [HouseholdController::class, 'syncMembers'])->name('members.sync');
+            Route::post('{household}/archive', [HouseholdController::class, 'archive'])->name('archive');
+        });
+
+        // Organization Branches (Organization plan)
+        Route::prefix('branches')->name('branches.')->middleware('subscription:'.PlatformPlanCatalog::Branches)->group(function () {
+            Route::get('/', [BranchController::class, 'index'])->name('index');
+            Route::post('enable', [BranchController::class, 'enable'])->name('enable');
+            Route::post('/', [BranchController::class, 'store'])->name('store');
+            Route::put('{branch}', [BranchController::class, 'update'])->name('update');
+            Route::post('{branch}/archive', [BranchController::class, 'archive'])->name('archive');
+            Route::post('{branch}/members', [BranchController::class, 'syncMembers'])->name('members.sync');
+        });
+
+        // Custom Roles & Permissions (Organization plan)
+        Route::prefix('roles')->name('roles.')->middleware('subscription:'.PlatformPlanCatalog::CustomRoles)->group(function () {
+            Route::get('/', [FamilyRoleController::class, 'index'])->name('index');
+            Route::post('/', [FamilyRoleController::class, 'store'])->name('store');
+            Route::put('{family_role}', [FamilyRoleController::class, 'update'])->name('update');
+            Route::delete('{family_role}', [FamilyRoleController::class, 'destroy'])->name('destroy');
+            Route::put('members/{membership}/role', [FamilyRoleController::class, 'assignMember'])->name('members.assign');
+        });
+
+        // Campaigns & Special Contributions (Growth and above)
+        Route::prefix('campaigns')->name('campaigns.')->middleware('subscription:'.PlatformPlanCatalog::Campaigns)->group(function () {
+            Route::get('/', [CampaignController::class, 'index'])->name('index');
+            Route::post('/', [CampaignController::class, 'store'])->name('store');
+            Route::get('{campaign}', [CampaignController::class, 'show'])->name('show');
+            Route::put('{campaign}', [CampaignController::class, 'update'])->name('update');
+            Route::post('{campaign}/activate', [CampaignController::class, 'activate'])->name('activate');
+            Route::post('{campaign}/close', [CampaignController::class, 'close'])->name('close');
+            Route::post('{campaign}/cancel', [CampaignController::class, 'cancel'])->name('cancel');
+            Route::post('obligations/{campaign_obligation}/payments', [CampaignPaymentController::class, 'store'])->name('obligations.payments.store');
+            Route::post('obligations/{campaign_obligation}/waivers', [CampaignObligationWaiverController::class, 'store'])->name('obligations.waivers.store');
         });
 
         // Family Settings (Admin only)

@@ -80,6 +80,36 @@ const breadcrumbs: BreadcrumbItem[] = [
 
 const processing = ref(false);
 const processingPlanId = ref<number | null>(null);
+const cancelling = ref(false);
+
+const xsrfToken = () =>
+    decodeURIComponent(
+        document.cookie
+            .split('; ')
+            .find((row) => row.startsWith('XSRF-TOKEN='))
+            ?.split('=')
+            .slice(1)
+            .join('=') ?? '',
+    );
+
+const cancelSubscription = () => {
+    if (cancelling.value) {
+        return;
+    }
+
+    router.post(
+        cancel().url,
+        {},
+        {
+            onStart: () => {
+                cancelling.value = true;
+            },
+            onFinish: () => {
+                cancelling.value = false;
+            },
+        },
+    );
+};
 
 const featureLabels = computed(() => props.available_features);
 const trialActive = computed(() => props.trial?.active === true);
@@ -153,18 +183,17 @@ const subscribeToPlan = async (planId: number) => {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
-                'X-CSRF-TOKEN':
-                    (
-                        document.querySelector(
-                            'meta[name="csrf-token"]',
-                        ) as HTMLMetaElement
-                    )?.content || '',
+                'X-XSRF-TOKEN': xsrfToken(),
                 Accept: 'application/json',
             },
+            credentials: 'same-origin',
             body: JSON.stringify({ plan_id: planId }),
         });
 
-        const data = await response.json();
+        const contentType = response.headers.get('content-type') ?? '';
+        const data = contentType.includes('application/json')
+            ? await response.json()
+            : {};
 
         if (!response.ok) {
             toast.error(data.message || 'Failed to initialize subscription.');
@@ -251,9 +280,14 @@ const subscribeToPlan = async (planId: number) => {
                 <Button
                     v-if="can_cancel_subscription"
                     variant="outline"
-                    @click="$inertia.post(cancel().url)"
+                    :disabled="cancelling"
+                    @click="cancelSubscription"
                 >
-                    Cancel paid subscription
+                    {{
+                        cancelling
+                            ? 'Cancelling...'
+                            : 'Cancel paid subscription'
+                    }}
                 </Button>
             </div>
 
@@ -369,9 +403,10 @@ const subscribeToPlan = async (planId: number) => {
                             v-if="plan.is_current && plan.price > 0 && is_admin"
                             variant="outline"
                             class="w-full"
-                            @click="$inertia.post(cancel().url)"
+                            :disabled="cancelling"
+                            @click="cancelSubscription"
                         >
-                            Cancel Plan
+                            {{ cancelling ? 'Cancelling...' : 'Cancel Plan' }}
                         </Button>
                         <Button
                             v-else-if="

@@ -1,7 +1,7 @@
 # FamilyFund Product Completion Roadmap
 
-**Status:** Phase 1 through Phase 3 implemented; Phase 4 through Phase 9 planned
-**Last updated:** 2026-07-14
+**Status:** Phase 1 through Phase 9 implemented
+**Last updated:** 2026-12-05
 
 ## Summary
 
@@ -10,9 +10,9 @@ Deliver the missing capabilities as nine independently deployable phases. The se
 Plan entitlements:
 
 - All plans: membership isolation, category history, contribution register, immutable financial records, reversals, audit trail, and core offline entry.
-- Family: CSV/PDF reports, receipts, member statements, payment proofs, and disputes.
-- Growth: bank reconciliation, campaigns, scheduled reports, and Paystack autopay.
-- Organization: expense approvals, branches, custom roles, and permissions.
+- Family: online self-pay (Paystack), email/push/WhatsApp reminders, financial reports, receipts, member statements, payment proofs, and disputes.
+- Growth: CSV/PDF exports, bank reconciliation, campaigns, scheduled reports, and Paystack autopay.
+- Organization: expense approvals & templates, WhatsApp inbox, priority support, branches, custom roles, and permissions.
 
 Use additive migrations, Laravel policies, Form Requests, domain actions, Inertia v3 with Wayfinder, queued idempotent jobs, private file storage, and Pennant-backed plan gates.
 
@@ -21,9 +21,12 @@ Use additive migrations, Laravel policies, Form Requests, domain actions, Inerti
 - Phase 1 is complete: family membership is canonical for role, category, display name, and lifecycle; category history and contribution snapshots are live; invitations and managed accounts use family categories; compatibility fields are mirrored during the transition.
 - Phase 2 is complete: payment batches, contribution allocations, sequential receipts, immutable financial entries, linked corrections and reversals, audit events, effective-ledger reads, and verified/idempotent Paystack settlement are live.
 - Phase 3 is complete: the shared contribution register, reconciled report suite, private CSV/PDF artifacts and receipts, member statements, scheduled email/WhatsApp delivery, and 30-day archive/restore/export/purge lifecycle with platform legal holds are live.
-- The additive migrations and chunked compatibility backfill have been applied locally. A replay completed with zero changes, confirming idempotency.
-- The full repository quality gate passes with PHPStan, Pint, Prettier, ESLint, client and SSR production builds, 1,198 tests, 5,602 assertions, and 100.0% coverage.
-- Phase 4 through Phase 9 remain planned and are not included in the current implementation slice.
+- Phase 4 is complete: CSV bank statement import with mapping preview, normalized bank transactions, exact auto-matching and manual/split linking, Paystack settlement grouping, reconciliation periods, and Growth-tier plan gating are live.
+- Phase 5 is complete: expense categories, budgets, attachment uploads, recurring expense templates, and Organization-tier expense approval workflows (self-approval prevention, multi-approver thresholds, and direct posting enforcement) are live.
+- Phase 6 is complete: households (with primary payer assignment), Growth-gated one-time and installment campaigns, idempotent obligation materialization across member/category/household scopes, manual officer campaign payments backed by canonical payment batches and sequential receipts, audited obligation waivers, and campaign progress/velocity/household reporting are live.
+- Phase 7 is complete: partial online payments, campaign Paystack self-pay, Family-gated payment proof submissions with private storage and atomic batch approval, member-scoped disputes with private threads, expanded per-member notification preferences with quiet hours, and Growth + Pennant-isolated Paystack Autopay (encrypted authorizations, consent history, bounded retries, challenge handling, and webhook-only allocation) are live.
+- Phase 8 is complete: per-user/per-family partitioned IndexedDB and service-worker cache isolation (cleared on logout, account switch, and family switch), sequential idempotent `client_request_id` offline synchronization for manual payments, direct expenses, expense requests, and fund adjustments (`POST /offline-sync`), full server-side reauthorization and balance recalculation, separate pending totals, and visible `pending`/`syncing`/`completed`/`conflict` queue recovery UI are live.
+- Phase 9 is complete: Organization-gated multi-branch support with automated Head Office backfill, branch-isolated ledgers/exports/reports/signed links/scheduled deliveries, immutable built-in Owner/Administrator/Financial Secretary/Member role templates, custom branch-scoped roles with granular permissions, and UI management screens (`Branches` and `Roles`) are live.
 
 ## Implementation Phases
 

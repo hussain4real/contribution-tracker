@@ -1,7 +1,8 @@
+import { INERTIA_PAGES_CACHE } from '@/lib/offlineStorage';
 import { router } from '@inertiajs/vue3';
 import { ref } from 'vue';
 
-const CACHE_NAME = 'inertia-pages-v3';
+const CACHE_NAME = INERTIA_PAGES_CACHE;
 
 function getInitialOnlineStatus(): boolean {
     if (typeof window === 'undefined' || typeof navigator === 'undefined') {

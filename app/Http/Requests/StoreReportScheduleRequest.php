@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Requests;
 
+use App\Enums\FamilyPermission;
 use App\Enums\ReportFormat;
 use App\Enums\ReportScheduleFrequency;
 use App\Enums\ReportType;
@@ -18,7 +19,7 @@ class StoreReportScheduleRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user()?->can('generate-reports') === true;
+        return $this->user()?->hasFamilyPermission(FamilyPermission::SchedulesManage) === true;
     }
 
     /** @return array<string, mixed> */
@@ -32,6 +33,7 @@ class StoreReportScheduleRequest extends FormRequest
             'report_type' => ['required', Rule::enum(ReportType::class)],
             'format' => ['required', Rule::enum(ReportFormat::class)],
             'filters' => ['required', 'array'],
+            'branch_id' => ['nullable', 'integer'],
             'filters.date_from' => ['required', 'date_format:Y-m-d'],
             'filters.date_to' => ['required', 'date_format:Y-m-d', 'after_or_equal:filters.date_from'],
             'filters.member_id' => [

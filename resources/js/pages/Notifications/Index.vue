@@ -70,19 +70,58 @@ interface NotificationFilters {
     type: NotificationType;
 }
 
+interface NotificationPreferencesPayload {
+    channels: string[];
+    reminder_types: string[];
+    digest_frequency: string;
+    quiet_hours: {
+        enabled: boolean;
+        start: string;
+        end: string;
+        timezone: string;
+    };
+}
+
 interface Props {
     family: Family;
     reminderChannels?: string[];
+    notificationPreferences?: NotificationPreferencesPayload;
     notificationFeed?: PaginatedNotifications;
     notificationSummary?: NotificationSummary;
     notificationFilters?: NotificationFilters;
 }
 
 const props = defineProps<Props>();
+const defaultPrefs = props.notificationPreferences;
 const reminderPreferences = useForm({
     channels: [...(props.reminderChannels ?? ['mail', 'whatsapp', 'webpush'])],
+    reminder_types: [
+        ...(defaultPrefs?.reminder_types ?? [
+            'contribution_due',
+            'contribution_follow_up',
+            'campaign_due',
+            'receipt',
+            'proof_update',
+            'dispute_update',
+            'autopay_notice',
+        ]),
+    ],
+    digest_frequency: defaultPrefs?.digest_frequency ?? 'immediate',
+    quiet_hours_enabled: defaultPrefs?.quiet_hours.enabled ?? false,
+    quiet_hours_start: defaultPrefs?.quiet_hours.start ?? '22:00',
+    quiet_hours_end: defaultPrefs?.quiet_hours.end ?? '07:00',
+    timezone: defaultPrefs?.quiet_hours.timezone ?? 'UTC',
 });
 const reminderSaveUnconfirmed = ref(false);
+
+const reminderTypeOptions = [
+    { value: 'contribution_due', label: 'Contribution due reminders' },
+    { value: 'contribution_follow_up', label: 'Overdue follow-ups' },
+    { value: 'campaign_due', label: 'Campaign updates' },
+    { value: 'proof_update', label: 'Payment proof updates' },
+    { value: 'dispute_update', label: 'Dispute replies' },
+    { value: 'autopay_notice', label: 'Autopay notices' },
+];
 
 function saveReminderPreferences(): void {
     reminderSaveUnconfirmed.value = false;
@@ -348,6 +387,101 @@ function toDate(dateString?: string | null): Date | null {
                                 Browser notifications</label
                             >
                         </fieldset>
+                        <div class="grid gap-4 border-t pt-3 sm:grid-cols-2">
+                            <fieldset class="space-y-2">
+                                <legend
+                                    class="text-xs font-medium text-muted-foreground uppercase"
+                                >
+                                    Notification types
+                                </legend>
+                                <label
+                                    v-for="item in reminderTypeOptions"
+                                    :key="item.value"
+                                    class="flex items-center gap-2 text-sm"
+                                >
+                                    <input
+                                        v-model="
+                                            reminderPreferences.reminder_types
+                                        "
+                                        type="checkbox"
+                                        :value="item.value"
+                                    />
+                                    {{ item.label }}
+                                </label>
+                            </fieldset>
+                            <div class="space-y-3">
+                                <div class="space-y-1">
+                                    <label
+                                        for="digest-frequency"
+                                        class="text-xs font-medium text-muted-foreground uppercase"
+                                    >
+                                        Digest cadence
+                                    </label>
+                                    <select
+                                        id="digest-frequency"
+                                        v-model="
+                                            reminderPreferences.digest_frequency
+                                        "
+                                        class="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
+                                    >
+                                        <option value="immediate">
+                                            Immediate
+                                        </option>
+                                        <option value="daily">
+                                            Daily digest
+                                        </option>
+                                        <option value="weekly">
+                                            Weekly digest
+                                        </option>
+                                    </select>
+                                </div>
+                                <div class="space-y-2">
+                                    <label
+                                        class="flex items-center gap-2 text-sm font-medium"
+                                    >
+                                        <input
+                                            v-model="
+                                                reminderPreferences.quiet_hours_enabled
+                                            "
+                                            type="checkbox"
+                                        />
+                                        Enable quiet hours
+                                    </label>
+                                    <div
+                                        v-if="
+                                            reminderPreferences.quiet_hours_enabled
+                                        "
+                                        class="grid grid-cols-3 gap-2 text-xs"
+                                    >
+                                        <input
+                                            v-model="
+                                                reminderPreferences.quiet_hours_start
+                                            "
+                                            type="time"
+                                            aria-label="Quiet hours start"
+                                            class="h-9 rounded-md border border-input bg-background px-2"
+                                        />
+                                        <input
+                                            v-model="
+                                                reminderPreferences.quiet_hours_end
+                                            "
+                                            type="time"
+                                            aria-label="Quiet hours end"
+                                            class="h-9 rounded-md border border-input bg-background px-2"
+                                        />
+                                        <input
+                                            v-model="
+                                                reminderPreferences.timezone
+                                            "
+                                            type="text"
+                                            aria-label="Quiet hours timezone"
+                                            placeholder="UTC"
+                                            class="h-9 rounded-md border border-input bg-background px-2"
+                                        />
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
                         <ContributionReminderPreview
                             :family-name="family.name"
                         />
