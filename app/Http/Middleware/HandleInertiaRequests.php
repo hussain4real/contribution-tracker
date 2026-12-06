@@ -54,9 +54,12 @@ class HandleInertiaRequests extends Middleware
                 'currentFamily:id,name,slug,currency,due_day,bank_name,bank_code,account_name,account_number,platform_plan_id,platform_plan_override_id,subscription_status,current_period_end,trial_started_at,trial_ends_at,member_financial_visibility,expense_approval_settings,branches_enabled,created_by',
                 'family:id,name,slug,currency,due_day,bank_name,bank_code,account_name,account_number,platform_plan_id,platform_plan_override_id,subscription_status,current_period_end,trial_started_at,trial_ends_at,member_financial_visibility,expense_approval_settings,branches_enabled,created_by',
                 'familyCategory:id,name,monthly_amount',
+            ]);
+            $user->load([
                 'familyMemberships.family:id,name,slug',
                 'familyMemberships.familyCategory:id,name,monthly_amount',
             ]);
+            $request->attributes->set('family_memberships_refreshed', true);
         }
 
         $boundFamily = app()->bound('current-family') ? app('current-family') : null;
