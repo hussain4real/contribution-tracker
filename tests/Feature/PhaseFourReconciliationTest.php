@@ -57,13 +57,17 @@ function reconciliationImport(Family $family, ?User $actor = null): Reconciliati
     ]);
 }
 
-it('requires the reports subscription feature for reconciliation routes', function () {
+it('requires the reconciliation subscription feature for reconciliation routes', function () {
     $plan = PlatformPlan::query()->create([
         'name' => 'Reconciliation Restricted',
         'slug' => 'reconciliation-restricted',
         'price' => 0,
         'max_members' => 10,
-        'features' => [PlatformPlanCatalog::BasicContributions, PlatformPlanCatalog::ManualPayments],
+        'features' => [
+            PlatformPlanCatalog::BasicContributions,
+            PlatformPlanCatalog::ManualPayments,
+            PlatformPlanCatalog::Reports,
+        ],
         'is_active' => true,
         'sort_order' => 99,
     ]);

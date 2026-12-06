@@ -39,7 +39,7 @@ namespace Inertia\Testing {
 class AssertableInertia
 {
     /**
-     * @param  \Illuminate\Testing\TestResponse<\Illuminate\Http\Response>  $response
+     * @param  \Illuminate\Testing\TestResponse  $response
      */
     public static function fromTestResponse(\Illuminate\Testing\TestResponse $response): self {}
 
@@ -66,7 +66,7 @@ class AssertableInertia
 class TestResponseMacros
 {
     /**
-     * @return \Closure((\Closure(\Inertia\Testing\AssertableInertia): mixed)|null): \Illuminate\Testing\TestResponse<\Symfony\Component\HttpFoundation\Response>
+     * @return \Closure((\Closure(\Inertia\Testing\AssertableInertia): mixed)|null): \Illuminate\Testing\TestResponse
      */
     public function assertInertia(): \Closure {}
 
@@ -84,41 +84,6 @@ class TestResponseMacros
 }
 
 namespace Illuminate\Testing {
-
-/**
- * @template TResponse of \Symfony\Component\HttpFoundation\Response
- */
-class TestResponse
-{
-    /**
-     * @var \Symfony\Component\HttpFoundation\ResponseHeaderBag
-     */
-    public $headers;
-
-    /**
-     * @param  \Closure(\Inertia\Testing\AssertableInertia): mixed|null  $callback
-     */
-    public function assertInertia(?\Closure $callback = null): static {}
-
-    public function getContent(): string {}
-
-    public function getStatusCode(): int {}
-
-    public function assertOk(): static {}
-
-    public function assertSuccessful(): static {}
-
-    public function assertForbidden(): static {}
-
-    public function assertBadRequest(): static {}
-
-    public function assertStatus(int $status): static {}
-
-    /**
-     * @param  array<string, mixed>  $data
-     */
-    public function assertJson(array $data): static {}
-}
 
 class PendingCommand
 {

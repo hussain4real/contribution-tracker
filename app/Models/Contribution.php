@@ -19,6 +19,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 /**
  * @property int $id
  * @property int $family_id
+ * @property int|null $branch_id
  * @property int|null $family_category_id
  * @property string|null $category_name
  * @property string|null $category_slug
@@ -68,6 +69,7 @@ class Contribution extends Model
      */
     protected $fillable = [
         'family_id',
+        'branch_id',
         'family_category_id',
         'category_name',
         'category_slug',
@@ -114,6 +116,16 @@ class Contribution extends Model
     }
 
     /**
+     * The branch this contribution belongs to.
+     *
+     * @return BelongsTo<FamilyBranch, $this>
+     */
+    public function branch(): BelongsTo
+    {
+        return $this->belongsTo(FamilyBranch::class, 'branch_id');
+    }
+
+    /**
      * The user this contribution belongs to.
      *
      * @return BelongsTo<User, $this>
@@ -143,6 +155,12 @@ class Contribution extends Model
     public function allPayments(): HasMany
     {
         return $this->hasMany(Payment::class);
+    }
+
+    /** @return HasMany<PaymentRiskPrediction, $this> */
+    public function paymentRiskPredictions(): HasMany
+    {
+        return $this->hasMany(PaymentRiskPrediction::class);
     }
 
     // =========================================================================

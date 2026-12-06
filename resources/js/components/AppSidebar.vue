@@ -17,7 +17,7 @@ import { dashboard } from '@/routes';
 import { Link } from '@inertiajs/vue3';
 import AppLogo from './AppLogo.vue';
 
-const { primaryItems, adminItems, platformItems, footerItems } =
+const { sidebarGroups, adminItems, platformItems, footerItems } =
     useAppNavigation();
 </script>
 
@@ -37,7 +37,12 @@ const { primaryItems, adminItems, platformItems, footerItems } =
         </SidebarHeader>
 
         <SidebarContent>
-            <NavMain :items="primaryItems" />
+            <NavMain
+                v-for="group in sidebarGroups"
+                :key="group.label"
+                :items="group.items"
+                :label="group.label"
+            />
             <NavMain
                 v-if="adminItems.length"
                 :items="adminItems"

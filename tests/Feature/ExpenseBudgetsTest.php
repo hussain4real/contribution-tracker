@@ -95,9 +95,11 @@ it('saves one monthly category limit with audit history and no ledger movement',
     $payload = ['expense_category_id' => $this->category->id, 'month' => '2026-11', 'amount' => 2500];
     $this->actingAs($this->owner)->post(route('expense-budgets.store'), $payload)->assertRedirect();
     $this->post(route('expense-budgets.store'), $payload)->assertRedirect();
+    $budgetFamily = $this->budget->family;
+    $categoryFamily = $this->category->family;
     expect(ExpenseBudget::count())->toBe(1)->and($this->budget->refresh()->amount)->toBe(2500)
-        ->and($this->budget->family?->is($this->family))->toBeTrue()
-        ->and($this->category->family?->is($this->family))->toBeTrue()
+        ->and($budgetFamily instanceof Family && $budgetFamily->is($this->family))->toBeTrue()
+        ->and($categoryFamily instanceof Family && $categoryFamily->is($this->family))->toBeTrue()
         ->and(AuditEvent::where('action', 'expense_budget.saved')->count())->toBe(1)
         ->and(app(EffectiveLedger::class)->balance($this->family->id))->toBe(0);
     $this->post(route('expense-budgets.store'), [...$payload, 'month' => '2026-12', 'amount' => 0])->assertRedirect();

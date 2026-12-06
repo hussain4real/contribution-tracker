@@ -19,6 +19,7 @@ describe('Mobile app shell', function () {
             'features' => [
                 PlatformPlanCatalog::BasicContributions,
                 PlatformPlanCatalog::ManualPayments,
+                PlatformPlanCatalog::OnlinePayments,
                 PlatformPlanCatalog::AiAssistant,
             ],
             'is_active' => true,
@@ -47,9 +48,9 @@ describe('Mobile app shell', function () {
             ->fill('password', 'password')
             ->click('Log in')
             ->assertSee('Dashboard')
-            ->assertSee('Members')
-            ->assertSee('My Contributions')
+            ->assertSee('Register')
             ->assertSee('Payments')
+            ->assertSee('Notifications')
             ->assertSee('More')
             ->click('Payments')
             ->assertAttribute(
@@ -73,7 +74,8 @@ describe('Mobile app shell', function () {
             ->assertSee('admin@test.com')
             ->assertSee('Settings')
             ->assertSee('Log out')
-            ->assertSee('Notifications')
+            ->assertSee('Members')
+            ->assertSee('My Contributions')
             ->assertSee('Family Admin')
             ->assertSee('Get started')
             ->assertSee('Goals')
@@ -141,7 +143,7 @@ describe('Mobile app shell', function () {
                     await new Promise((resolve) => requestAnimationFrame(resolve));
 
                     const after = button.getBoundingClientRect();
-                    const stored = localStorage.getItem('familyfunds_floating_ai_position');
+                    const stored = localStorage.getItem('familyfunds_floating_ai_position_mobile');
 
                     return stored !== null && Math.abs(after.left - before.left) > 20;
                 }
@@ -151,7 +153,7 @@ describe('Mobile app shell', function () {
             ->assertNoJavaScriptErrors();
     });
 
-    it('shows notification badges in the mobile more menu', function () {
+    it('shows notification badges in the mobile bottom navigation', function () {
         $this->admin->notifications()->create([
             'id' => (string) Str::uuid(),
             'type' => 'App\\Notifications\\ContributionReminderNotification',
@@ -170,9 +172,7 @@ describe('Mobile app shell', function () {
         $page->fill('email', 'admin@test.com')
             ->fill('password', 'password')
             ->click('Log in')
-            ->click('More')
-            ->assertSee('Notifications')
-            ->assertSee('1')
+            ->assertSeeIn('nav[aria-label="Mobile navigation"] a[href$="/notifications"]', '1')
             ->assertNoJavaScriptErrors();
     });
 
@@ -198,17 +198,17 @@ describe('Mobile app shell', function () {
             ->click('Log in')
             ->assertSee('Dashboard')
             ->click('More')
-            ->assertSee('Notifications')
+            ->assertSee('Goals')
             ->assertScript(<<<'JS'
                 () => {
                     const links = Array.from(document.querySelectorAll('[role="dialog"] a'));
                     const urls = links.map((link) => link.getAttribute('href'));
                     return new Set(urls).size === urls.length
-                        && urls.filter((url) => url?.endsWith('/goals')).length === 1
-                        && urls.filter((url) => url?.endsWith('/notifications')).length === 1;
+                        && urls.filter((url) => url?.endsWith('/goals')).length === 1;
                 }
             JS)
-            ->click('[role="dialog"] a[href$="/notifications"]')
+            ->click('[role="dialog"] button[aria-label="Close"], [data-slot="sheet-close"]')
+            ->click('nav[aria-label="Mobile navigation"] a[href$="/notifications"]')
             ->assertPathIs("/{$this->family->slug}/notifications")
             ->assertSee('Notification Center')
             ->assertSee('Example email reminder')
@@ -252,6 +252,7 @@ describe('Mobile app shell', function () {
         $page->fill('email', 'super@test.com')
             ->fill('password', 'password')
             ->click('Log in')
+            ->assertSee('Dashboard')
             ->navigate("/{$this->family->slug}/family/invitations")
             ->assertScript(<<<'JS'
                 () => {

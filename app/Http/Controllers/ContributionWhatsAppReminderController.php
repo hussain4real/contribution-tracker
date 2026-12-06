@@ -46,7 +46,9 @@ class ContributionWhatsAppReminderController extends Controller
             return back()->with('error', 'This contribution is already fully paid.');
         }
 
-        $type = CarbonImmutable::now()->day >= 28 ? 'follow_up' : 'reminder';
+        $type = CarbonImmutable::now()->startOfDay()->greaterThanOrEqualTo($contribution->due_date->startOfDay())
+            ? 'follow_up'
+            : 'reminder';
 
         $notification = (new ContributionReminderNotification($contribution, $type))->onlyChannels(['whatsapp']);
         if ($notification->via($member) === []) {

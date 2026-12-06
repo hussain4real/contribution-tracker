@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { index as paymentsIndex } from '@/actions/App/Http/Controllers/PaymentController';
+import { Button } from '@/components/ui/button';
 import {
     Dialog,
     DialogContent,
@@ -10,6 +11,13 @@ import {
 import { useCurrencyFormatter } from '@/lib/currency';
 import type { MonthlyBreakdown } from '@/types/dashboard';
 import { Link } from '@inertiajs/vue3';
+import {
+    AlertTriangle,
+    CheckCircle2,
+    CircleDollarSign,
+    Clock,
+    Users,
+} from '@lucide/vue';
 import { ref } from 'vue';
 
 defineProps<{
@@ -43,33 +51,17 @@ function formatMonth(month: number, year: number): string {
 <template>
     <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <!-- Total Members -->
-        <div
-            class="rounded-xl border border-sidebar-border/70 bg-white p-6 dark:border-sidebar-border dark:bg-neutral-900"
-        >
+        <div class="rounded-xl border border-border bg-card p-6">
             <div class="flex items-center gap-3">
                 <div
-                    class="flex h-12 w-12 items-center justify-center rounded-lg bg-blue-100 dark:bg-blue-900/30"
+                    class="flex h-12 w-12 items-center justify-center rounded-lg bg-muted text-foreground"
                 >
-                    <svg
-                        class="h-6 w-6 text-blue-600 dark:text-blue-400"
-                        fill="none"
-                        stroke="currentColor"
-                        viewBox="0 0 24 24"
-                    >
-                        <path
-                            stroke-linecap="round"
-                            stroke-linejoin="round"
-                            stroke-width="2"
-                            d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"
-                        />
-                    </svg>
+                    <Users class="h-6 w-6" aria-hidden="true" />
                 </div>
                 <div>
-                    <p class="text-sm text-neutral-600 dark:text-neutral-400">
-                        Total Members
-                    </p>
+                    <p class="text-sm text-muted-foreground">Total Members</p>
                     <p
-                        class="text-2xl font-semibold text-neutral-900 dark:text-neutral-100"
+                        class="text-2xl font-semibold text-foreground tabular-nums"
                     >
                         {{ totalMembers }}
                     </p>
@@ -80,38 +72,24 @@ function formatMonth(month: number, year: number): string {
         <!-- Total Collected -->
         <button
             type="button"
-            class="cursor-pointer rounded-xl border border-sidebar-border/70 bg-white p-6 text-left transition-all duration-200 hover:border-green-300 hover:shadow-md active:scale-[0.98] dark:border-sidebar-border dark:bg-neutral-900 dark:hover:border-green-700"
+            class="cursor-pointer rounded-xl border border-border bg-card p-6 text-left transition-all duration-200 hover:border-emerald-300 hover:shadow-sm active:scale-[0.98] dark:hover:border-emerald-700"
             @click="showBreakdownModal = true"
         >
             <div class="flex items-center gap-3">
                 <div
-                    class="flex h-12 w-12 items-center justify-center rounded-lg bg-green-100 dark:bg-green-900/30"
+                    class="flex h-12 w-12 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
                 >
-                    <svg
-                        class="h-6 w-6 text-green-600 dark:text-green-400"
-                        fill="none"
-                        stroke="currentColor"
-                        viewBox="0 0 24 24"
-                    >
-                        <path
-                            stroke-linecap="round"
-                            stroke-linejoin="round"
-                            stroke-width="2"
-                            d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-                        />
-                    </svg>
+                    <CircleDollarSign class="h-6 w-6" aria-hidden="true" />
                 </div>
                 <div>
-                    <p class="text-sm text-neutral-600 dark:text-neutral-400">
-                        Total Collected
-                    </p>
+                    <p class="text-sm text-muted-foreground">Total Collected</p>
                     <p
-                        class="text-2xl font-semibold text-green-600 dark:text-green-400"
+                        class="text-2xl font-semibold text-emerald-700 tabular-nums dark:text-emerald-400"
                     >
                         {{ formatCurrency(totalCollected) }}
                     </p>
                     <p
-                        class="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400"
+                        class="mt-0.5 text-xs text-muted-foreground tabular-nums"
                     >
                         This month:
                         {{ formatCurrency(currentMonthCollected) }}
@@ -121,33 +99,17 @@ function formatMonth(month: number, year: number): string {
         </button>
 
         <!-- Outstanding -->
-        <div
-            class="rounded-xl border border-sidebar-border/70 bg-white p-6 dark:border-sidebar-border dark:bg-neutral-900"
-        >
+        <div class="rounded-xl border border-border bg-card p-6">
             <div class="flex items-center gap-3">
                 <div
-                    class="flex h-12 w-12 items-center justify-center rounded-lg bg-amber-100 dark:bg-amber-900/30"
+                    class="flex h-12 w-12 items-center justify-center rounded-lg bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
                 >
-                    <svg
-                        class="h-6 w-6 text-amber-600 dark:text-amber-400"
-                        fill="none"
-                        stroke="currentColor"
-                        viewBox="0 0 24 24"
-                    >
-                        <path
-                            stroke-linecap="round"
-                            stroke-linejoin="round"
-                            stroke-width="2"
-                            d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
-                        />
-                    </svg>
+                    <Clock class="h-6 w-6" aria-hidden="true" />
                 </div>
                 <div>
-                    <p class="text-sm text-neutral-600 dark:text-neutral-400">
-                        Outstanding
-                    </p>
+                    <p class="text-sm text-muted-foreground">Outstanding</p>
                     <p
-                        class="text-2xl font-semibold text-amber-600 dark:text-amber-400"
+                        class="text-2xl font-semibold text-amber-700 tabular-nums dark:text-amber-400"
                     >
                         {{ formatCurrency(totalOutstanding) }}
                     </p>
@@ -159,10 +121,10 @@ function formatMonth(month: number, year: number): string {
         <button
             type="button"
             :disabled="overdueCount === 0"
-            class="rounded-xl border border-sidebar-border/70 bg-white p-6 text-left transition-all duration-200 dark:border-sidebar-border dark:bg-neutral-900"
+            class="rounded-xl border border-border bg-card p-6 text-left transition-all duration-200"
             :class="
                 overdueCount > 0
-                    ? 'cursor-pointer hover:border-red-300 hover:shadow-md active:scale-[0.98] dark:hover:border-red-700'
+                    ? 'cursor-pointer hover:border-red-300 hover:shadow-sm active:scale-[0.98] dark:hover:border-red-700'
                     : 'cursor-default'
             "
             @click="emit('overdueClick')"
@@ -172,39 +134,20 @@ function formatMonth(month: number, year: number): string {
                     class="flex h-12 w-12 items-center justify-center rounded-lg"
                     :class="
                         overdueCount > 0
-                            ? 'bg-red-100 dark:bg-red-900/30'
-                            : 'bg-neutral-100 dark:bg-neutral-800'
+                            ? 'bg-red-50 text-red-700 dark:bg-red-950/60 dark:text-red-300'
+                            : 'bg-muted text-muted-foreground'
                     "
                 >
-                    <svg
-                        class="h-6 w-6"
-                        :class="
-                            overdueCount > 0
-                                ? 'text-red-600 dark:text-red-400'
-                                : 'text-neutral-600 dark:text-neutral-400'
-                        "
-                        fill="none"
-                        stroke="currentColor"
-                        viewBox="0 0 24 24"
-                    >
-                        <path
-                            stroke-linecap="round"
-                            stroke-linejoin="round"
-                            stroke-width="2"
-                            d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
-                        />
-                    </svg>
+                    <AlertTriangle class="h-6 w-6" aria-hidden="true" />
                 </div>
                 <div>
-                    <p class="text-sm text-neutral-600 dark:text-neutral-400">
-                        Overdue Members
-                    </p>
+                    <p class="text-sm text-muted-foreground">Overdue Members</p>
                     <p
-                        class="text-2xl font-semibold"
+                        class="text-2xl font-semibold tabular-nums"
                         :class="
                             overdueCount > 0
-                                ? 'text-red-600 dark:text-red-400'
-                                : 'text-neutral-900 dark:text-neutral-100'
+                                ? 'text-red-700 dark:text-red-400'
+                                : 'text-foreground'
                         "
                     >
                         {{ overdueCount }}
@@ -215,39 +158,36 @@ function formatMonth(month: number, year: number): string {
     </div>
 
     <!-- Collection Rate Bar -->
-    <div
-        class="mt-4 rounded-xl border border-sidebar-border/70 bg-white p-6 dark:border-sidebar-border dark:bg-neutral-900"
-    >
-        <div class="flex items-center justify-between">
+    <div class="mt-4 rounded-xl border border-border bg-card p-6">
+        <div class="flex items-center justify-between gap-3">
             <div>
-                <h3
-                    class="text-sm font-medium text-neutral-600 dark:text-neutral-400"
-                >
+                <h3 class="text-sm font-medium text-muted-foreground">
                     Collection Rate
                 </h3>
                 <p
-                    class="mt-1 text-lg font-semibold text-neutral-900 dark:text-neutral-100"
+                    class="mt-1 text-lg font-semibold text-foreground tabular-nums"
                 >
                     {{ collectionRate }}%
                 </p>
             </div>
-            <Link
-                v-if="canRecordPayments"
-                :href="paymentsIndex().url"
-                class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-600"
-            >
-                Record Payment
-            </Link>
+            <Button v-if="canRecordPayments" as-child>
+                <Link :href="paymentsIndex().url">Record Payment</Link>
+            </Button>
         </div>
         <div
-            class="mt-3 h-3 overflow-hidden rounded-full bg-neutral-200 dark:bg-neutral-700"
+            role="progressbar"
+            aria-label="Collection rate"
+            :aria-valuenow="collectionRate"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            class="mt-3 h-3 overflow-hidden rounded-full bg-muted"
         >
             <div
                 class="h-full rounded-full transition-all duration-500"
                 :class="{
-                    'bg-green-500': collectionRate >= 80,
+                    'bg-emerald-600 dark:bg-emerald-400': collectionRate >= 80,
                     'bg-amber-500': collectionRate >= 50 && collectionRate < 80,
-                    'bg-red-500': collectionRate < 50,
+                    'bg-red-600 dark:bg-red-400': collectionRate < 50,
                 }"
                 :style="{ width: `${collectionRate}%` }"
             />
@@ -300,19 +240,33 @@ function formatMonth(month: number, year: number): string {
                                 {{ formatMonth(row.month, row.year) }}
                             </td>
                             <td
-                                class="px-3 py-2 text-right text-neutral-600 dark:text-neutral-400"
+                                class="px-3 py-2 text-right text-muted-foreground tabular-nums"
                             >
                                 {{ formatCurrency(row.expected) }}
                             </td>
                             <td
-                                class="px-3 py-2 text-right font-medium"
+                                class="px-3 py-2 text-right font-medium tabular-nums"
                                 :class="
                                     row.collected >= row.expected
-                                        ? 'text-green-600 dark:text-green-400'
-                                        : 'text-amber-600 dark:text-amber-400'
+                                        ? 'text-emerald-700 dark:text-emerald-400'
+                                        : 'text-amber-700 dark:text-amber-400'
                                 "
                             >
-                                {{ formatCurrency(row.collected) }}
+                                <span
+                                    class="inline-flex items-center justify-end gap-1"
+                                >
+                                    <CheckCircle2
+                                        v-if="row.collected >= row.expected"
+                                        class="size-3.5 shrink-0"
+                                        aria-hidden="true"
+                                    />
+                                    <Clock
+                                        v-else
+                                        class="size-3.5 shrink-0"
+                                        aria-hidden="true"
+                                    />
+                                    {{ formatCurrency(row.collected) }}
+                                </span>
                             </td>
                         </tr>
                     </tbody>

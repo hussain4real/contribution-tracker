@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Providers;
 
 use App\Ai\RecordUsage;
+use App\Enums\FamilyPermission;
 use App\Http\Responses\LoginResponse;
 use App\Http\Responses\PasskeyLoginResponse;
 use App\Http\Responses\RedirectAsIntendedToCurrentFamily;
@@ -104,8 +105,8 @@ class AppServiceProvider extends ServiceProvider
         PaystackTransaction::observe(PaystackTransactionObserver::class);
 
         // Gate for generating reports
-        Gate::define('generate-reports', function (User $user) {
-            return $user->activeRole()->canGenerateReports();
+        Gate::define('generate-reports', function (User $user): bool {
+            return $user->hasFamilyPermission(FamilyPermission::ReportsView);
         });
         Gate::define('reconcile-family-funds', [ReconciliationPolicy::class, 'manage']);
         Gate::define('reopen-reconciliation', [ReconciliationPolicy::class, 'reopen']);

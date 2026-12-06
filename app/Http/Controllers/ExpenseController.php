@@ -11,6 +11,8 @@ use App\Models\ExpenseCategory;
 use App\Models\ExpenseDocument;
 use App\Models\Family;
 use App\Services\AiActionDrafts;
+use App\Services\BranchScope;
+use App\Services\ExpenseGovernance;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -24,7 +26,7 @@ class ExpenseController extends Controller
     /**
      * Display a listing of all expenses.
      */
-    public function index(Request $request): Response
+    public function index(Request $request, ExpenseGovernance $governance, BranchScope $branchScope): Response
     {
         $this->authorize('viewAny', Expense::class);
 
@@ -33,8 +35,12 @@ class ExpenseController extends Controller
 
         abort_unless($family !== null, 403);
 
+        $requestedBranchId = $request->filled('branch_id') ? $request->integer('branch_id') : null;
+        $branchIds = $branchScope->resolveForRequest($user, $family, $requestedBranchId);
+
         $expenses = Expense::query()
             ->where('family_id', $family->id)
+            ->when($branchIds !== null, fn ($query) => $query->whereIntegerInRaw('branch_id', $branchIds ?? []))
             ->when($request->filled('entry'), fn ($query) => $query->whereKey($request->integer('entry')))
             ->with(['recorder', 'reversal', 'documents', 'category'])
             ->latestFirst()
@@ -59,6 +65,7 @@ class ExpenseController extends Controller
         return Inertia::render('Expenses/Index', [
             'expenses' => $expenses,
             'can_create' => $user->canRecordPayments(),
+            'can_manage_templates' => $governance->supportsApprovals($family) && $user->isAdmin(),
         ]);
     }
 
@@ -92,7 +99,13 @@ class ExpenseController extends Controller
 
         abort_unless($family !== null, 403);
 
-        $wasReversed = DB::transaction(function () use ($family, $request, $user): bool {
+        $branchId = app(BranchScope::class)->resolveWriteBranchId(
+            $user,
+            $family,
+            $request->filled('branch_id') ? $request->integer('branch_id') : null,
+        );
+
+        $wasReversed = DB::transaction(function () use ($family, $request, $user, $branchId): bool {
             Family::query()->lockForUpdate()->findOrFail($family->id);
             $key = $request->string('idempotency_key')->toString();
             $existing = Expense::query()->where('family_id', $family->id)->where('idempotency_key', $key)->first();
@@ -109,6 +122,7 @@ class ExpenseController extends Controller
 
             Expense::create([
                 'family_id' => $family->id,
+                'branch_id' => $branchId,
                 'expense_category_id' => $request->filled('expense_category_id') ? $request->integer('expense_category_id') : null,
                 'amount' => $request->integer('amount'),
                 'description' => $request->string('description')->toString(),

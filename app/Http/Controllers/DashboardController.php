@@ -8,13 +8,16 @@ use App\Enums\PaymentStatus;
 use App\Models\Contribution;
 use App\Models\ExpenseRequest;
 use App\Models\Family;
+use App\Models\FamilyMembership;
 use App\Models\Payment;
 use App\Models\User;
+use App\Services\BranchScope;
 use App\Services\FamilyFinancialOverview;
 use App\Services\FamilyFinancialVisibility;
 use App\Services\FamilyOnboarding;
 use App\Support\EffectiveLedger;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Inertia\Inertia;
@@ -29,6 +32,7 @@ class DashboardController extends Controller
     public function __construct(
         private readonly EffectiveLedger $ledger,
         private readonly FamilyFinancialOverview $financialOverview,
+        private readonly BranchScope $branchScope,
     ) {}
 
     /**
@@ -37,97 +41,146 @@ class DashboardController extends Controller
      * - Admin & Financial Secretary: See all members, summary stats, recent payments
      * - Member: See personal status and family aggregate only (FR-015, FR-016)
      */
-    public function index(): Response
+    public function index(Request $request): Response
     {
-        $user = $this->authUser();
+        $user = $this->user($request);
         $family = $user->currentFamily ?? $user->family;
         $currentYear = now()->year;
         $currentMonth = now()->month;
 
         abort_unless($family instanceof Family, 403);
 
+        $requestedBranchId = $request->filled('branch_id') ? $request->integer('branch_id') : null;
+        $branchIds = $this->branchScope->resolveForRequest($user, $family, $requestedBranchId);
+
         // Check if user can see all member details (admin or financial secretary)
         $canSeeAllMembers = $user->canViewAllMembers();
         $canRecordPayments = $user->canRecordPayments();
 
-        $allContributions = $this->dashboardContributions($family, $canSeeAllMembers);
+        $activeMemberships = $canSeeAllMembers
+            ? $family->memberships()
+                ->active()
+                ->when(
+                    $branchIds !== null,
+                    fn (Builder $query): Builder => $query->whereIntegerInRaw('primary_branch_id', $branchIds ?? []),
+                )
+                ->with(['user:id,name', 'familyCategory:id,name,monthly_amount'])
+                ->get()
+            : null;
+
+        $allContributions = $this->dashboardContributions($family, $canSeeAllMembers, $activeMemberships, $branchIds);
 
         $currentMonthContributions = $allContributions
             ->where('year', $currentYear)
             ->where('month', $currentMonth);
 
-        $membersWithContributions = $currentMonthContributions->pluck('user_id');
-        $membersNeedingContributions = $family->memberships()
-            ->active()
-            ->where(function (Builder $query): void {
-                $query->whereNotNull('family_members.family_category_id')
-                    ->orWhereNotNull('family_members.category');
-            })
-            ->whereNotIn('user_id', $membersWithContributions)
-            ->exists();
+        if ($activeMemberships !== null) {
+            $withContributionIds = $currentMonthContributions
+                ->map(fn (array $contribution): int => $contribution['user_id'])
+                ->all();
+            $membersNeedingContributions = $activeMemberships->contains(
+                fn (FamilyMembership $membership): bool => ($membership->family_category_id !== null || $membership->category !== null)
+                    && ! in_array($membership->user_id, $withContributionIds, true),
+            );
+        } else {
+            $membersWithContributions = $currentMonthContributions->pluck('user_id');
+            $membersNeedingContributions = $family->memberships()
+                ->active()
+                ->when(
+                    $branchIds !== null,
+                    fn (Builder $query): Builder => $query->whereIntegerInRaw('primary_branch_id', $branchIds ?? []),
+                )
+                ->where(function (Builder $query): void {
+                    $query->whereNotNull('family_members.family_category_id')
+                        ->orWhereNotNull('family_members.category');
+                })
+                ->whereNotIn('user_id', $membersWithContributions)
+                ->exists();
+        }
+
+        $visibility = app(FamilyFinancialVisibility::class);
+        $canViewTotals = $visibility->totals($user, $family);
 
         $props = [
             'can_record_payments' => $canRecordPayments,
             'can_generate_contributions' => $user->isAdmin(),
             'has_pending_contributions' => $membersNeedingContributions,
-            'fund_balance' => $this->calculateFundBalance($family->id),
+            'selected_branch_id' => $requestedBranchId,
         ];
 
-        $visibility = app(FamilyFinancialVisibility::class);
-        if (! $visibility->totals($user, $family)) {
-            unset($props['fund_balance']);
+        if ($canViewTotals) {
+            $props['fund_balance'] = $this->calculateFundBalance($family->id, $branchIds);
         }
         $props['can_view_financial_activity'] = $visibility->transactions($user, $family);
 
-        if ($canSeeAllMembers) {
+        if ($activeMemberships !== null) {
             // Admin/Financial Secretary view
-            $props['financial_overview'] = $this->financialOverview->forMonth($family->id, now()->startOfMonth());
+            $props['financial_overview'] = $this->financialOverview->forMonth($family->id, now()->startOfMonth(), $branchIds);
             $props['expense_requests_pending'] = ExpenseRequest::query()->where('family_id', $family->id)
                 ->whereIn('status', ['submitted', 'approved'])->whereDoesntHave('expense')->count();
-            $props['summary'] = $this->calculateSummary($family, $currentMonthContributions, $allContributions);
+            $props['summary'] = $this->calculateSummary(
+                $family,
+                $currentMonthContributions,
+                $allContributions,
+                $activeMemberships->count(),
+            );
             $props['member_statuses'] = $this->getMemberStatuses($currentMonthContributions, $allContributions);
-            $props['recent_payments'] = $this->getRecentPayments($family, $allContributions);
+            $props['recent_payments'] = $this->getRecentPayments($family, $allContributions, $branchIds);
             $props['overdue_members'] = Inertia::optional(fn (): array => $this->getOverdueMembers($allContributions));
         } else {
             // Member view (FR-015, FR-016)
-            if ($visibility->totals($user, $family)) {
+            if ($canViewTotals) {
                 $props['family_aggregate'] = $this->calculateFamilyAggregate($currentMonthContributions);
             }
             $props['personal'] = $this->getPersonalStatus($user, $family, $currentYear, $currentMonth);
         }
 
         if ($user->isAdmin()) {
-            $guide = app(FamilyOnboarding::class)->forFamily($family);
+            $hasPayments = $allContributions->sum('total_paid') > 0 ? true : null;
+            $activeMemberCount = $activeMemberships !== null ? $activeMemberships->count() : null;
+            $guide = app(FamilyOnboarding::class)->forFamily($family, $activeMemberCount, $hasPayments);
             $props['onboarding'] = ['completed' => $guide['completed'], 'total' => $guide['total'], 'next' => $guide['next'], 'invitations' => $guide['invitations']];
         }
 
         return Inertia::render('Dashboard/Index', $props);
     }
 
-    /** @return Builder<Contribution> */
-    private function contributionsForFamily(Family $family): Builder
+    /**
+     * @param  list<int>|null  $branchIds
+     * @return Builder<Contribution>
+     */
+    private function contributionsForFamily(Family $family, ?array $branchIds = null): Builder
     {
         return Contribution::query()
             ->where('family_id', $family->id)
+            ->when(
+                $branchIds !== null,
+                fn (Builder $query): Builder => $query->whereIntegerInRaw('branch_id', $branchIds ?? []),
+            )
             ->whereHas('user.familyMemberships', function (Builder $query) use ($family): void {
                 $query->where('family_members.family_id', $family->id)
                     ->whereNull('family_members.archived_at');
             });
     }
 
-    /** @return Collection<int, DashboardContribution> */
-    private function dashboardContributions(Family $family, bool $includeHistory): Collection
+    /**
+     * @param  Collection<int, FamilyMembership>|null  $activeMemberships
+     * @param  list<int>|null  $branchIds
+     * @return Collection<int, DashboardContribution>
+     */
+    private function dashboardContributions(Family $family, bool $includeHistory, ?Collection $activeMemberships = null, ?array $branchIds = null): Collection
     {
         $members = [];
         if ($includeHistory) {
-            foreach ($family->memberships()->active()->with(['user:id,name', 'familyCategory:id,name,monthly_amount'])->get() as $membership) {
+            $memberships = $activeMemberships ?? $family->memberships()->active()->with(['user:id,name', 'familyCategory:id,name,monthly_amount'])->get();
+            foreach ($memberships as $membership) {
                 $members[$membership->user_id] = [
                     'name' => $membership->displayName(),
                     'category_label' => $membership->categoryLabel(),
                 ];
             }
         }
-        $query = $this->contributionsForFamily($family);
+        $query = $this->contributionsForFamily($family, $branchIds);
         if (! $includeHistory) {
             $query->forMonth(now()->year, now()->month);
         }
@@ -170,9 +223,9 @@ class DashboardController extends Controller
      * @param  Collection<int, DashboardContribution>  $allContributions
      * @return array<string, mixed>
      */
-    private function calculateSummary(Family $family, Collection $currentMonthContributions, Collection $allContributions): array
+    private function calculateSummary(Family $family, Collection $currentMonthContributions, Collection $allContributions, ?int $activeMemberCount = null): array
     {
-        $totalMembers = $family->memberships()->active()->count();
+        $totalMembers = $activeMemberCount ?? $family->memberships()->active()->count();
         $totalExpected = (int) $currentMonthContributions->sum(fn (array $contribution): int => $contribution['expected_amount']);
         $currentMonthCollected = (int) $currentMonthContributions->sum(fn (array $contribution): int => $contribution['total_paid']);
         $totalOutstanding = (int) $currentMonthContributions->sum(
@@ -249,15 +302,16 @@ class DashboardController extends Controller
      * Get the latest ten effective payments without hydrating the payment history.
      *
      * @param  Collection<int, DashboardContribution>  $allContributions
+     * @param  list<int>|null  $branchIds
      * @return list<array<string, mixed>>
      */
-    private function getRecentPayments(Family $family, Collection $allContributions): array
+    private function getRecentPayments(Family $family, Collection $allContributions, ?array $branchIds = null): array
     {
         $contributions = $allContributions->keyBy('id');
 
         return array_values(Payment::query()
             ->effective()
-            ->whereIn('contribution_id', $this->contributionsForFamily($family)->select('id'))
+            ->whereIn('contribution_id', $this->contributionsForFamily($family, $branchIds)->select('id'))
             ->with('recorder:id,name')
             ->orderByRaw('date(paid_at) desc')
             ->orderByDesc('id')
@@ -382,10 +436,12 @@ class DashboardController extends Controller
      * Calculate the total family fund balance.
      *
      * Fund Balance = SUM(payments) + SUM(fund_adjustments) - SUM(expenses)
+     *
+     * @param  list<int>|null  $branchIds
      */
-    private function calculateFundBalance(int $familyId): int
+    private function calculateFundBalance(int $familyId, ?array $branchIds = null): int
     {
-        return $this->ledger->balance($familyId);
+        return $this->ledger->balance($familyId, $branchIds);
     }
 
     /**

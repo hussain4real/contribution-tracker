@@ -6,6 +6,7 @@ import {
     resume,
     store,
 } from '@/actions/App/Http/Controllers/ExpenseTemplateController';
+import ExpenseSubNav from '@/components/expenses/ExpenseSubNav.vue';
 import InputError from '@/components/InputError.vue';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -90,6 +91,7 @@ function changeSchedule(template: ExpenseTemplate) {
                     Expense requests.
                 </p>
             </header>
+            <ExpenseSubNav current="templates" />
             <form
                 class="grid gap-4 rounded-xl border p-4"
                 @submit.prevent="saveTemplate"
@@ -145,7 +147,7 @@ function changeSchedule(template: ExpenseTemplate) {
                         <select
                             id="expense-template-category"
                             v-model="form.expense_category_id"
-                            class="min-h-11 w-full rounded-md border bg-background px-3"
+                            class="min-h-11 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                             :aria-invalid="
                                 Boolean(form.errors.expense_category_id)
                             "
@@ -241,7 +243,7 @@ function changeSchedule(template: ExpenseTemplate) {
                     :key="template.id"
                     class="space-y-3 rounded-xl border p-4"
                 >
-                    <h3 class="text-base font-semibold">
+                    <h3 class="text-base font-semibold tabular-nums">
                         {{ template.description }} ·
                         {{ formatCurrency(template.amount) }}
                     </h3>

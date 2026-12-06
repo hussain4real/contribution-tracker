@@ -27,9 +27,9 @@ class DevelopmentSeeder extends Seeder
             DemoCommunicationSeeder::class,
         ]);
 
-        $this->command->newLine();
-        $this->command->info('Demo data is ready. All demo accounts use password: password');
-        $this->command->table(
+        $this->command?->newLine();
+        $this->command?->info('Demo data is ready. All demo accounts use password: password');
+        $this->command?->table(
             ['Account', 'Email', 'Purpose'],
             [
                 ['Platform admin', 'platform@family.test', 'Filament platform administration'],

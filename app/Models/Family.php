@@ -16,6 +16,7 @@ use LogicException;
 
 /**
  * @property string $member_financial_visibility
+ * @property bool $branches_enabled
  * @property array<string, mixed>|null $expense_approval_settings
  * @property int|null $created_by
  * @property int $id
@@ -56,6 +57,10 @@ use LogicException;
  * @property Collection<int, User> $members
  * @property Collection<int, FamilyMembership> $memberships
  * @property Collection<int, FamilyCategory> $categories
+ * @property Collection<int, Household> $households
+ * @property Collection<int, Campaign> $campaigns
+ * @property Collection<int, FamilyBranch> $branches
+ * @property Collection<int, FamilyRole> $familyRoles
  * @property int $members_count
  */
 class Family extends Model
@@ -77,6 +82,7 @@ class Family extends Model
         'due_day',
         'reminder_settings',
         'member_financial_visibility',
+        'branches_enabled',
         'expense_approval_settings',
         'bank_name',
         'account_name',
@@ -115,6 +121,7 @@ class Family extends Model
     {
         return [
             'due_day' => 'integer',
+            'branches_enabled' => 'boolean',
             'reminder_settings' => 'array',
             'expense_approval_settings' => 'array',
             'trial_ends_at' => 'datetime',
@@ -303,6 +310,18 @@ class Family extends Model
         return $this->hasMany(FamilyGoal::class);
     }
 
+    /** @return HasMany<FamilyBranch, $this> */
+    public function branches(): HasMany
+    {
+        return $this->hasMany(FamilyBranch::class);
+    }
+
+    /** @return HasMany<FamilyRole, $this> */
+    public function familyRoles(): HasMany
+    {
+        return $this->hasMany(FamilyRole::class);
+    }
+
     /**
      * Contributions belonging to this family.
      *
@@ -385,6 +404,12 @@ class Family extends Model
         return $this->hasMany(ReportSchedule::class);
     }
 
+    /** @return HasMany<PaymentRiskPrediction, $this> */
+    public function paymentRiskPredictions(): HasMany
+    {
+        return $this->hasMany(PaymentRiskPrediction::class);
+    }
+
     /** @return HasMany<ReconciliationImport, $this> */
     public function reconciliationImports(): HasMany
     {
@@ -409,6 +434,30 @@ class Family extends Model
         return $this->hasMany(ProviderSettlementGroup::class);
     }
 
+    /** @return HasMany<Household, $this> */
+    public function households(): HasMany
+    {
+        return $this->hasMany(Household::class);
+    }
+
+    /** @return HasMany<Campaign, $this> */
+    public function campaigns(): HasMany
+    {
+        return $this->hasMany(Campaign::class);
+    }
+
+    /** @return HasMany<PaymentProof, $this> */
+    public function paymentProofs(): HasMany
+    {
+        return $this->hasMany(PaymentProof::class);
+    }
+
+    /** @return HasMany<PaymentDispute, $this> */
+    public function paymentDisputes(): HasMany
+    {
+        return $this->hasMany(PaymentDispute::class);
+    }
+
     protected static function booted(): void
     {
         static::deleting(function (Family $family): void {
@@ -420,6 +469,7 @@ class Family extends Model
                 || $family->reconciliationImports()->exists()
                 || $family->reconciliationPeriods()->exists()
                 || $family->providerSettlementGroups()->exists()
+                || $family->campaigns()->exists()
             ) {
                 throw new LogicException('A family with financial history cannot be deleted.');
             }

@@ -13,6 +13,7 @@ use App\Models\Family;
 use App\Models\FamilyMembership;
 use App\Models\Payment;
 use App\Models\ReportSchedule;
+use App\Services\BranchScope;
 use App\Services\FamilyContributionReviewService;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
@@ -24,6 +25,7 @@ class ReportController extends Controller
 {
     public function __construct(
         private readonly FamilyContributionReviewService $reviewService,
+        private readonly BranchScope $branchScope,
     ) {}
 
     /**
@@ -36,11 +38,14 @@ class ReportController extends Controller
         $user = $this->user($request);
         $family = $user->currentFamily ?? $user->family;
         abort_unless($family instanceof Family, 403);
+        $requestedBranchId = $request->filled('branch_id') ? $request->integer('branch_id') : null;
+        $branchIds = $this->branchScope->resolveForRequest($user, $family, $requestedBranchId, forCrossBranchReport: true);
 
         return Inertia::render('Reports/Index', [
             'years' => $years,
             'current_year' => $currentYear,
             'current_month' => now()->month,
+            'selected_branch_id' => $requestedBranchId,
             'report_types' => collect(ReportType::cases())
                 ->reject(fn (ReportType $type): bool => $type === ReportType::Receipt)
                 ->map(fn (ReportType $type): array => ['value' => $type->value, 'label' => $type->label()])
@@ -53,10 +58,15 @@ class ReportController extends Controller
                 'value' => $frequency->value,
                 'label' => str($frequency->value)->headline()->toString(),
             ]),
-            'members' => $family->memberships()->active()->with('user:id,name')->get()
+            'members' => $family->memberships()
+                ->active()
+                ->when($branchIds !== null, fn (Builder $query): Builder => $query->whereIntegerInRaw('primary_branch_id', $branchIds ?? []))
+                ->with('user:id,name')->get()
                 ->map(fn (FamilyMembership $membership): array => ['id' => $membership->user_id, 'name' => $membership->displayName()])
                 ->sortBy('name')->values(),
-            'schedules' => $family->reportSchedules()->withCount('deliveries')->latest()->get()
+            'schedules' => $family->reportSchedules()
+                ->when($branchIds !== null, fn (Builder $query): Builder => $query->whereIntegerInRaw('branch_id', $branchIds ?? []))
+                ->withCount('deliveries')->latest()->get()
                 ->map(fn (ReportSchedule $schedule): array => [
                     'id' => $schedule->id,
                     'name' => $schedule->name,
@@ -83,6 +93,8 @@ class ReportController extends Controller
         $family = $currentUser->currentFamily ?? $currentUser->family;
 
         abort_unless($family instanceof Family, 403);
+        $requestedBranchId = $request->filled('branch_id') ? $request->integer('branch_id') : null;
+        $branchIds = $this->branchScope->resolveForRequest($currentUser, $family, $requestedBranchId, forCrossBranchReport: true);
 
         // Get all active members
         $members = $family->memberships()
@@ -91,6 +103,10 @@ class ReportController extends Controller
                 'user.contributions.payments',
             ])
             ->active()
+            ->when(
+                $branchIds !== null,
+                fn (Builder $query): Builder => $query->whereIntegerInRaw('family_members.primary_branch_id', $branchIds ?? []),
+            )
             ->where(function (Builder $query): void {
                 $query->whereNotNull('family_members.family_category_id')
                     ->orWhereNotNull('family_members.category');
@@ -132,7 +148,7 @@ class ReportController extends Controller
                 ];
             });
 
-        $review = $this->reviewService->monthly($currentUser, $year, $month);
+        $review = $this->reviewService->monthly($currentUser, $year, $month, branchIds: $branchIds);
 
         return Inertia::render('Reports/Monthly', [
             'year' => $year,
@@ -155,10 +171,16 @@ class ReportController extends Controller
         $family = $currentUser->currentFamily ?? $currentUser->family;
 
         abort_unless($family instanceof Family, 403);
+        $requestedBranchId = $request->filled('branch_id') ? $request->integer('branch_id') : null;
+        $branchIds = $this->branchScope->resolveForRequest($currentUser, $family, $requestedBranchId, forCrossBranchReport: true);
 
         // Fetch all contributions for the year in a single query
         $allContributions = Contribution::query()
             ->where('contributions.family_id', $family->id)
+            ->when(
+                $branchIds !== null,
+                fn (Builder $query): Builder => $query->whereIntegerInRaw('contributions.branch_id', $branchIds ?? []),
+            )
             ->where('contributions.year', $year)
             ->with('payments')
             ->get()

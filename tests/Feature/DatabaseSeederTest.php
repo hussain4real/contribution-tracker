@@ -71,7 +71,7 @@ it('seeds every implemented product area with coherent demo scenarios', function
         ->and(Expense::query()->count())->toBe(6)
         ->and(FundAdjustment::query()->count())->toBe(4)
         ->and(FinancialReversal::query()->count())->toBe(6)
-        ->and(PaystackTransaction::query()->count())->toBe(10)
+        ->and(PaystackTransaction::query()->count())->toBe(12)
         ->and(ReportArtifact::query()->count())->toBe(10)
         ->and(ReportSchedule::query()->count())->toBe(5)
         ->and(ReportDelivery::query()->count())->toBe(4)

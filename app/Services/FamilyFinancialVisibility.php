@@ -23,7 +23,7 @@ class FamilyFinancialVisibility
 
     public function officer(User $user, Family $family): bool
     {
-        $membership = FamilyMembership::query()->active()->where('family_id', $family->id)->where('user_id', $user->id)->first();
+        $membership = $user->membershipForFamily($family);
 
         return $membership instanceof FamilyMembership && $membership->role->canViewAllMembers();
     }

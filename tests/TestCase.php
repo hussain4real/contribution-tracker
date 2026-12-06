@@ -162,7 +162,7 @@ abstract class TestCase extends BaseTestCase
     /**
      * @param  Model|class-string<Model>|string  $table
      */
-    public function assertDatabaseCount($table, int $count, mixed $connection = null): static
+    public function assertDatabaseCount($table, ?int $count = null, mixed $connection = null): static
     {
         parent::assertDatabaseCount($table, $count, $connection);
 
@@ -247,6 +247,7 @@ abstract class TestCase extends BaseTestCase
     }
 
     /**
+     * @param  view-string  $view
      * @param  array<string, mixed>  $data
      */
     public function renderTestViewWithoutVite(string $view, array $data = []): string

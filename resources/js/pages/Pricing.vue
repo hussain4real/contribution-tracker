@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { index as subscriptionIndex } from '@/actions/App/Http/Controllers/SubscriptionController';
 import AppLogoIcon from '@/components/AppLogoIcon.vue';
 import ThemeToggle from '@/components/ThemeToggle.vue';
 import { Button } from '@/components/ui/button';
@@ -36,6 +37,7 @@ interface Props {
     plans?: Plan[];
     available_features?: Record<string, string>;
     canRegister?: boolean;
+    current_family_slug?: string | null;
 }
 
 interface ComparisonRow {
@@ -74,6 +76,7 @@ const props = withDefaults(defineProps<Props>(), {
     plans: () => [],
     available_features: () => ({}),
     canRegister: true,
+    current_family_slug: null,
 });
 
 const page = usePage();
@@ -118,23 +121,24 @@ const planCopy: Record<string, PlanCopy> = {
     growth: {
         fit: 'More capacity for larger groups and finance reviews.',
         decision:
-            'Use it when exports, summaries, and a bigger member list matter every month.',
+            'Use it when exports, reconciliation, summaries, and a bigger member list matter every month.',
         action: 'Choose Growth',
         highlights: [
-            'CSV exports',
+            'CSV & PDF exports',
+            'Bank & provider reconciliation',
             'AI-assisted report summaries',
-            'Up to 75 members',
         ],
     },
     organization: {
-        fit: 'For associations and groups that need hands-on onboarding.',
+        fit: 'For associations and groups that need governance and hands-on onboarding.',
         decision:
-            'Choose it when WhatsApp replies, priority support, and onboarding help are part of the job.',
+            'Choose it when expense approvals, WhatsApp replies, and priority support are part of the job.',
         action: 'Choose Organization',
         highlights: [
+            'Organization branches & roles',
+            'Expense approvals & templates',
             'WhatsApp inbox and replies',
             'Priority support',
-            'Assisted onboarding review',
         ],
     },
 };
@@ -189,6 +193,12 @@ const comparisonGroups: ComparisonGroup[] = [
                     'Record cash, transfer, and other offline payments.',
                 feature: 'manual_payments',
             },
+            {
+                label: 'Campaigns & special contributions',
+                description:
+                    'Run one-time or installment campaigns by member, category, or household.',
+                feature: 'campaigns',
+            },
         ],
     },
     {
@@ -197,8 +207,26 @@ const comparisonGroups: ComparisonGroup[] = [
             {
                 label: 'Online payments',
                 description:
-                    'Let members pay their own obligations with Paystack.',
+                    'Let members pay full, partial, or campaign obligations with Paystack.',
                 feature: 'online_payments',
+            },
+            {
+                label: 'Payment proofs',
+                description:
+                    'Submit transfer receipts for officer approval into canonical batches.',
+                feature: 'payment_proofs',
+            },
+            {
+                label: 'Member disputes',
+                description:
+                    'Raise and resolve private contribution or receipt disputes.',
+                feature: 'disputes',
+            },
+            {
+                label: 'Paystack Autopay',
+                description:
+                    'Opt-in recurring Paystack charges with consent caps and instant revocation.',
+                feature: 'autopay',
             },
             {
                 label: 'Notification center',
@@ -236,6 +264,30 @@ const comparisonGroups: ComparisonGroup[] = [
                 label: 'CSV exports',
                 description: 'Export contribution data for offline review.',
                 feature: 'exports',
+            },
+            {
+                label: 'Bank reconciliation',
+                description:
+                    'Import statements, match ledger entries, and close periods.',
+                feature: 'reconciliation',
+            },
+            {
+                label: 'Expense approvals & templates',
+                description:
+                    'Require configurable multi-approver sign-off and recurring drafts.',
+                feature: 'expense_approvals',
+            },
+            {
+                label: 'Organization branches',
+                description:
+                    'Separate Head Office and chapter branches with isolated ledgers and officers.',
+                feature: 'branches',
+            },
+            {
+                label: 'Custom roles & permissions',
+                description:
+                    'Define custom permission sets and branch-scoped access beyond built-in templates.',
+                feature: 'custom_roles',
             },
             {
                 label: 'AI summaries',
@@ -348,6 +400,13 @@ function planHref(plan: Plan): ReturnType<typeof register> {
     const options = { query: { plan: plan.slug } };
 
     if (isAuthenticated.value) {
+        if (props.current_family_slug) {
+            return subscriptionIndex(
+                { current_family: props.current_family_slug },
+                options,
+            );
+        }
+
         return dashboard(undefined, options);
     }
 
@@ -381,32 +440,45 @@ function planHref(plan: Plan): ReturnType<typeof register> {
                     <span class="text-lg font-bold">FamilyFund</span>
                 </Link>
 
-                <nav class="flex items-center gap-2 sm:gap-3">
+                <nav class="flex items-center gap-1 sm:gap-3">
                     <Link
                         :href="home()"
-                        class="hidden rounded-md px-3 py-2 text-sm font-medium text-slate-600 transition-colors hover:text-slate-950 md:inline-flex dark:text-slate-300 dark:hover:text-white"
+                        class="inline-flex rounded-md px-2 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:text-slate-950 sm:px-3 sm:py-2 sm:text-sm dark:text-slate-300 dark:hover:text-white"
                     >
                         Overview
                     </Link>
                     <ThemeToggle />
-                    <Link v-if="isAuthenticated" :href="dashboard()">
-                        <Button size="sm">
+                    <Button v-if="isAuthenticated" as-child size="sm">
+                        <Link :href="dashboard()">
                             Dashboard
                             <ArrowRight class="size-4" />
-                        </Button>
-                    </Link>
+                        </Link>
+                    </Button>
                     <template v-else>
-                        <Link :href="login()" class="hidden sm:inline-flex">
-                            <Button variant="ghost" size="sm">Log in</Button>
-                        </Link>
-                        <Link
-                            v-if="props.canRegister"
-                            :href="
-                                primaryPlan ? planHref(primaryPlan) : register()
-                            "
+                        <Button
+                            as-child
+                            variant="ghost"
+                            size="sm"
+                            class="px-2 text-xs sm:px-3 sm:text-sm"
                         >
-                            <Button size="sm">Get started</Button>
-                        </Link>
+                            <Link :href="login()">Log in</Link>
+                        </Button>
+                        <Button
+                            v-if="props.canRegister"
+                            as-child
+                            size="sm"
+                            class="px-2.5 text-xs sm:px-3 sm:text-sm"
+                        >
+                            <Link
+                                :href="
+                                    primaryPlan
+                                        ? planHref(primaryPlan)
+                                        : register()
+                                "
+                            >
+                                Get started
+                            </Link>
+                        </Button>
                     </template>
                 </nav>
             </div>
@@ -735,10 +807,10 @@ function planHref(plan: Plan): ReturnType<typeof register> {
                             More than 250 members? Start with
                             <span
                                 class="font-semibold text-slate-950 dark:text-white"
-                                >{{ organizationPlan.name }}</span
-                            >. The onboarding review confirms support load,
-                            payment volume, and migration needs before the group
-                            scales further.
+                                >{{ organizationPlan.name }}</span>. The
+                            onboarding review confirms support load, payment
+                            volume, and migration needs before the group scales
+                            further.
                         </p>
                         <Link :href="planHref(organizationPlan)">
                             <Button variant="outline" class="w-full sm:w-auto">
@@ -1045,17 +1117,64 @@ function planHref(plan: Plan): ReturnType<typeof register> {
                         </p>
                     </div>
 
-                    <Link :href="planHref(primaryPlan)">
-                        <Button
-                            size="lg"
-                            class="w-full bg-emerald-500 text-emerald-950 hover:bg-emerald-400 sm:w-auto"
-                        >
+                    <Button
+                        as-child
+                        size="lg"
+                        class="w-full bg-emerald-500 text-emerald-950 hover:bg-emerald-400 sm:w-auto"
+                    >
+                        <Link :href="planHref(primaryPlan)">
                             {{ planActionLabel(primaryPlan) }}
                             <ArrowRight class="size-4" />
-                        </Button>
-                    </Link>
+                        </Link>
+                    </Button>
                 </div>
             </section>
         </main>
+
+        <footer
+            class="border-t border-slate-200 bg-white py-10 dark:border-slate-800 dark:bg-slate-950"
+        >
+            <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+                <div
+                    class="flex flex-col items-center justify-between gap-4 sm:flex-row"
+                >
+                    <div class="flex items-center gap-2">
+                        <div
+                            class="flex size-8 items-center justify-center rounded-lg bg-emerald-700 text-white dark:bg-emerald-500 dark:text-emerald-950"
+                        >
+                            <AppLogoIcon class-name="size-4" />
+                        </div>
+                        <span
+                            class="font-semibold text-slate-900 dark:text-white"
+                            >FamilyFund</span
+                        >
+                    </div>
+                    <p class="text-sm text-slate-500 dark:text-slate-400">
+                        © {{ new Date().getFullYear() }} FamilyFund.
+                        Contribution records made clear and accountable.
+                    </p>
+                    <div class="flex items-center gap-4">
+                        <Link
+                            href="/privacy"
+                            class="text-sm text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
+                        >
+                            Privacy
+                        </Link>
+                        <Link
+                            href="/terms"
+                            class="text-sm text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
+                        >
+                            Terms
+                        </Link>
+                        <Link
+                            href="/data-deletion"
+                            class="text-sm text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
+                        >
+                            Data Deletion
+                        </Link>
+                    </div>
+                </div>
+            </div>
+        </footer>
     </div>
 </template>

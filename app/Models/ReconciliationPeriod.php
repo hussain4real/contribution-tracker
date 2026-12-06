@@ -15,6 +15,7 @@ use LogicException;
 /**
  * @property int $id
  * @property int $family_id
+ * @property int|null $branch_id
  * @property Carbon $starts_at
  * @property Carbon $ends_at
  * @property ReconciliationPeriodStatus $status
@@ -36,7 +37,7 @@ class ReconciliationPeriod extends Model
 
     /** @var list<string> */
     protected $fillable = [
-        'family_id', 'starts_at', 'ends_at', 'status', 'opening_balance', 'closing_balance',
+        'family_id', 'branch_id', 'starts_at', 'ends_at', 'status', 'opening_balance', 'closing_balance',
         'bank_net', 'ledger_net', 'variance', 'closed_at', 'closed_by', 'reopened_at',
         'reopened_by', 'reopen_reason',
     ];
@@ -62,6 +63,12 @@ class ReconciliationPeriod extends Model
     public function family(): BelongsTo
     {
         return $this->belongsTo(Family::class);
+    }
+
+    /** @return BelongsTo<FamilyBranch, $this> */
+    public function branch(): BelongsTo
+    {
+        return $this->belongsTo(FamilyBranch::class, 'branch_id');
     }
 
     /** @return BelongsTo<User, $this> */

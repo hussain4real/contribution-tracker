@@ -349,6 +349,20 @@ class DemoLedgerSeeder extends Seeder
                 'status' => TransactionStatus::Success,
                 'amount' => 1000,
             ],
+            [
+                'reference' => 'DEMO-PAYSTACK-CAMPAIGN',
+                'user' => $partial,
+                'type' => TransactionType::Campaign,
+                'status' => TransactionStatus::Success,
+                'amount' => 2500,
+            ],
+            [
+                'reference' => 'DEMO-PAYSTACK-AUTOPAY',
+                'user' => $partial,
+                'type' => TransactionType::Autopay,
+                'status' => TransactionStatus::Success,
+                'amount' => 3000,
+            ],
         ];
 
         foreach ($definitions as $definition) {
