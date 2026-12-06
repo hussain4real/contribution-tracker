@@ -66,8 +66,8 @@ it('materializes installment obligations idempotently and bills households once'
 it('scopes activation to selected categories and keeps past or paid obligations immutable when editing schedule', function () {
     $family = Family::factory()->create();
     $admin = User::factory()->admin()->create(['family_id' => $family->id]);
-    $catA = FamilyCategory::factory()->create(['family_id' => $family->id, 'name' => 'Patrons']);
-    $catB = FamilyCategory::factory()->create(['family_id' => $family->id, 'name' => 'Students']);
+    $catA = FamilyCategory::factory()->create(['family_id' => $family->id, 'name' => 'Patrons', 'slug' => 'patrons']);
+    $catB = FamilyCategory::factory()->create(['family_id' => $family->id, 'name' => 'Students', 'slug' => 'students']);
 
     $patron = User::factory()->member()->create(['family_id' => $family->id, 'family_category_id' => $catA->id]);
     User::factory()->member()->create(['family_id' => $family->id, 'family_category_id' => $catB->id]);

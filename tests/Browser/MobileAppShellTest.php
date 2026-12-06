@@ -143,7 +143,7 @@ describe('Mobile app shell', function () {
                     await new Promise((resolve) => requestAnimationFrame(resolve));
 
                     const after = button.getBoundingClientRect();
-                    const stored = localStorage.getItem('familyfunds_floating_ai_position');
+                    const stored = localStorage.getItem('familyfunds_floating_ai_position_mobile');
 
                     return stored !== null && Math.abs(after.left - before.left) > 20;
                 }
@@ -252,6 +252,7 @@ describe('Mobile app shell', function () {
         $page->fill('email', 'super@test.com')
             ->fill('password', 'password')
             ->click('Log in')
+            ->assertSee('Dashboard')
             ->navigate("/{$this->family->slug}/family/invitations")
             ->assertScript(<<<'JS'
                 () => {

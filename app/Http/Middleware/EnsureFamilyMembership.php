@@ -18,6 +18,9 @@ class EnsureFamilyMembership
     public function handle(Request $request, Closure $next): Response
     {
         $user = $request->user();
+        if ($user instanceof User) {
+            $user->unsetRelation('familyMemberships');
+        }
         $family = $this->family($request);
         $membership = $user instanceof User && $family instanceof Family
             ? $user->membershipForFamily($family)

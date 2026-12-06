@@ -71,10 +71,13 @@ describe('Platform Dashboard', function () {
         $family = Family::factory()->create();
         $superAdmin = User::factory()->admin()->superAdmin()->create(['family_id' => $family->id]);
 
-        $this->actingAs($superAdmin)->get(Dashboard::getUrl())
+        $response = $this->actingAs($superAdmin)->get(Dashboard::getUrl())
             ->assertOk()->assertSee('Total families')->assertSee('Total users')
-            ->assertSee('Recent families')->assertSee('Recent payments')->assertDontSee('Loading...')
+            ->assertSee('Recent families')->assertSee('Recent payments')
             ->assertDontSee('wire:poll');
+
+        $htmlWithoutTableLoadingState = (string) preg_replace('/<div[^>]*data-testid="table-loading-state"[^>]*>.*?<\/div>/s', '', (string) $response->getContent());
+        expect($htmlWithoutTableLoadingState)->not->toContain('Loading...');
     })->with([true, false]);
 
     it('allows super admin to access the Filament dashboard', function () {

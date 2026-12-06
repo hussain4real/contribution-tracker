@@ -248,14 +248,14 @@ describe('Payment Recording Flow (Browser)', function () {
         $page->navigate(route('payments.index', ['current_family' => $this->family->slug]))
             ->assertSee('Delivery could not be confirmed')
             ->assertSee('The delivery attempt did not complete. Check the recipient details and provider before retrying.');
-        $page->click('Retry')
+        $page->click('table button:has-text("Retry")')
             ->assertSee('The earlier delivery may have succeeded. Retry and possibly send another receipt?')
             ->click('Cancel')
             ->assertSee('Delivery could not be confirmed');
         expect($delivery->refresh()->status)->toBe('failed')
             ->and(DB::table('jobs')->count())->toBe($jobsBefore);
 
-        $page->click('Retry')
+        $page->click('table button:has-text("Retry")')
             ->click('Retry delivery')
             ->assertSee('Receipt delivery queued again. The payment was not changed.')
             ->assertSee('Email: Queued')

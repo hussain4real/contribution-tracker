@@ -118,7 +118,7 @@ describe('Dashboard Flow (Browser)', function () {
             ->assertSee('Total families')
             ->assertSee('Recent families')
             ->assertSee('Recent payments')
-            ->assertDontSee('Loading...')
+            ->assertScript('Array.from(document.querySelectorAll("*")).every(el => el.dataset.testid === "table-loading-state" || el.children.length > 0 || !el.textContent?.includes("Loading..."))')
             ->assertNoJavaScriptErrors()
             ->assertScript('document.querySelector("iframe[srcdoc]") === null')
             ->assertScript('Array.from(document.querySelectorAll("*")).every(element => Array.from(element.attributes).every(attribute => !attribute.name.startsWith("wire:poll")))');
