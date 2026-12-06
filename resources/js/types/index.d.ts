@@ -117,6 +117,29 @@ export interface FamilyTrial {
     fallback_plan: string;
 }
 
+export interface AiWorkflowReview {
+    title: string;
+    url: string;
+    method: 'post' | 'put' | 'patch' | 'delete';
+    targets: Record<string, string | number>;
+    input: Record<
+        string,
+        | string
+        | number
+        | boolean
+        | null
+        | string[]
+        | number[]
+        | Record<string, string | number | boolean | null>
+    >;
+}
+
+export interface FamilyTrial {
+    active: boolean;
+    ends_at: string;
+    fallback_plan: string;
+}
+
 export interface Subscription {
     plan_name: string | null;
     member_count: number;
