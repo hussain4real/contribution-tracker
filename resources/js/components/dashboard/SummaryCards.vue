@@ -49,19 +49,19 @@ function formatMonth(month: number, year: number): string {
 </script>
 
 <template>
-    <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <!-- Total Members -->
-        <div class="rounded-xl border border-border bg-card p-6">
+        <div class="min-w-0 rounded-xl border border-border bg-card p-5">
             <div class="flex items-center gap-3">
                 <div
-                    class="flex h-12 w-12 items-center justify-center rounded-lg bg-muted text-foreground"
+                    class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground"
                 >
-                    <Users class="h-6 w-6" aria-hidden="true" />
+                    <Users class="size-5" aria-hidden="true" />
                 </div>
-                <div>
+                <div class="min-w-0 flex-1">
                     <p class="text-sm text-muted-foreground">Total Members</p>
                     <p
-                        class="text-2xl font-semibold text-foreground tabular-nums"
+                        class="text-xl leading-tight font-semibold text-foreground tabular-nums xl:text-lg 2xl:text-2xl"
                     >
                         {{ totalMembers }}
                     </p>
@@ -72,19 +72,19 @@ function formatMonth(month: number, year: number): string {
         <!-- Total Collected -->
         <button
             type="button"
-            class="cursor-pointer rounded-xl border border-border bg-card p-6 text-left transition-all duration-200 hover:border-emerald-300 hover:shadow-sm active:scale-[0.98] dark:hover:border-emerald-700"
+            class="min-w-0 cursor-pointer rounded-xl border border-border bg-card p-5 text-left transition-all duration-200 hover:border-emerald-300 hover:shadow-sm active:scale-[0.98] dark:hover:border-emerald-700"
             @click="showBreakdownModal = true"
         >
             <div class="flex items-center gap-3">
                 <div
-                    class="flex h-12 w-12 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                    class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
                 >
-                    <CircleDollarSign class="h-6 w-6" aria-hidden="true" />
+                    <CircleDollarSign class="size-5" aria-hidden="true" />
                 </div>
-                <div>
+                <div class="min-w-0 flex-1">
                     <p class="text-sm text-muted-foreground">Total Collected</p>
                     <p
-                        class="text-2xl font-semibold text-emerald-700 tabular-nums dark:text-emerald-400"
+                        class="text-xl leading-tight font-semibold text-emerald-700 tabular-nums xl:text-lg 2xl:text-2xl dark:text-emerald-400"
                     >
                         {{ formatCurrency(totalCollected) }}
                     </p>
@@ -99,17 +99,17 @@ function formatMonth(month: number, year: number): string {
         </button>
 
         <!-- Outstanding -->
-        <div class="rounded-xl border border-border bg-card p-6">
+        <div class="min-w-0 rounded-xl border border-border bg-card p-5">
             <div class="flex items-center gap-3">
                 <div
-                    class="flex h-12 w-12 items-center justify-center rounded-lg bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                    class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
                 >
-                    <Clock class="h-6 w-6" aria-hidden="true" />
+                    <Clock class="size-5" aria-hidden="true" />
                 </div>
-                <div>
+                <div class="min-w-0 flex-1">
                     <p class="text-sm text-muted-foreground">Outstanding</p>
                     <p
-                        class="text-2xl font-semibold text-amber-700 tabular-nums dark:text-amber-400"
+                        class="text-xl leading-tight font-semibold text-amber-700 tabular-nums xl:text-lg 2xl:text-2xl dark:text-amber-400"
                     >
                         {{ formatCurrency(totalOutstanding) }}
                     </p>
@@ -121,7 +121,7 @@ function formatMonth(month: number, year: number): string {
         <button
             type="button"
             :disabled="overdueCount === 0"
-            class="rounded-xl border border-border bg-card p-6 text-left transition-all duration-200"
+            class="min-w-0 rounded-xl border border-border bg-card p-5 text-left transition-all duration-200"
             :class="
                 overdueCount > 0
                     ? 'cursor-pointer hover:border-red-300 hover:shadow-sm active:scale-[0.98] dark:hover:border-red-700'
@@ -131,19 +131,19 @@ function formatMonth(month: number, year: number): string {
         >
             <div class="flex items-center gap-3">
                 <div
-                    class="flex h-12 w-12 items-center justify-center rounded-lg"
+                    class="flex size-10 shrink-0 items-center justify-center rounded-lg"
                     :class="
                         overdueCount > 0
                             ? 'bg-red-50 text-red-700 dark:bg-red-950/60 dark:text-red-300'
                             : 'bg-muted text-muted-foreground'
                     "
                 >
-                    <AlertTriangle class="h-6 w-6" aria-hidden="true" />
+                    <AlertTriangle class="size-5" aria-hidden="true" />
                 </div>
-                <div>
+                <div class="min-w-0 flex-1">
                     <p class="text-sm text-muted-foreground">Overdue Members</p>
                     <p
-                        class="text-2xl font-semibold tabular-nums"
+                        class="text-xl leading-tight font-semibold tabular-nums xl:text-lg 2xl:text-2xl"
                         :class="
                             overdueCount > 0
                                 ? 'text-red-700 dark:text-red-400'
