@@ -129,7 +129,7 @@ const { formatCurrency } = useCurrencyFormatter();
 
             <!-- Members Table -->
             <div
-                class="rounded-xl border border-sidebar-border/70 bg-white dark:border-sidebar-border dark:bg-neutral-900"
+                class="min-w-0 rounded-xl border border-sidebar-border/70 bg-white dark:border-sidebar-border dark:bg-neutral-900"
             >
                 <div
                     class="divide-y divide-neutral-100 md:hidden dark:divide-neutral-800"
@@ -203,32 +203,32 @@ const { formatCurrency } = useCurrencyFormatter();
                                 class="border-b border-neutral-200 dark:border-neutral-700"
                             >
                                 <th
-                                    class="px-4 py-4 font-medium text-neutral-600 sm:px-6 dark:text-neutral-400"
+                                    class="px-4 py-3.5 font-medium text-neutral-600 dark:text-neutral-400"
                                 >
                                     Name
                                 </th>
                                 <th
-                                    class="hidden px-6 py-4 font-medium text-neutral-600 md:table-cell dark:text-neutral-400"
+                                    class="hidden px-4 py-3.5 font-medium text-neutral-600 xl:table-cell dark:text-neutral-400"
                                 >
                                     Email
                                 </th>
                                 <th
-                                    class="hidden px-6 py-4 font-medium text-neutral-600 lg:table-cell dark:text-neutral-400"
+                                    class="hidden px-4 py-3.5 font-medium text-neutral-600 lg:table-cell dark:text-neutral-400"
                                 >
                                     Role
                                 </th>
                                 <th
-                                    class="px-4 py-4 font-medium text-neutral-600 sm:px-6 dark:text-neutral-400"
+                                    class="px-4 py-3.5 font-medium text-neutral-600 dark:text-neutral-400"
                                 >
                                     Category
                                 </th>
                                 <th
-                                    class="hidden px-6 py-4 text-right font-medium text-neutral-600 sm:table-cell dark:text-neutral-400"
+                                    class="hidden px-4 py-3.5 text-right font-medium whitespace-nowrap text-neutral-600 sm:table-cell dark:text-neutral-400"
                                 >
                                     Monthly Amount
                                 </th>
                                 <th
-                                    class="px-4 py-4 text-right font-medium text-neutral-600 sm:px-6 dark:text-neutral-400"
+                                    class="px-4 py-3.5 text-right font-medium whitespace-nowrap text-neutral-600 dark:text-neutral-400"
                                 >
                                     Actions
                                 </th>
