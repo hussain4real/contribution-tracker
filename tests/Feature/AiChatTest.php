@@ -8,6 +8,7 @@ use App\Models\Family;
 use App\Models\PlatformPlan;
 use App\Models\User;
 use App\Support\PlatformPlanCatalog;
+use Database\Seeders\PlatformPlanSeeder;
 use Illuminate\Http\Client\Request as ClientRequest;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -900,3 +901,72 @@ test('the transcribe endpoint normalizes uploaded recording mime types', functio
     'octet-stream flac' => ['recording.flac', 'application/octet-stream', 'audio/flac'],
     'octet-stream unknown extension' => ['recording.bin', 'application/octet-stream', 'audio/webm'],
 ]);
+
+test('stream and transcribe enforce the monthly AI quota for the active plan', function () {
+    config(['ai.providers.openai.key' => 'openai-key']);
+    $this->seed(PlatformPlanSeeder::class);
+
+    $familyPlan = PlatformPlan::whereSlug(PlatformPlanCatalog::Family)->firstOrFail();
+    $family = Family::factory()->create([
+        'platform_plan_id' => $familyPlan->id,
+        'subscription_status' => 'active',
+    ]);
+    $user = User::factory()->admin()->create(['family_id' => $family->id]);
+
+    $rows = [];
+    $occurredAt = now('UTC')->toDateTimeString();
+    for ($i = 0; $i < 100; $i++) {
+        $rows[] = [
+            'id' => (string) Str::uuid(),
+            'user_id' => $user->id,
+            'family_id' => $family->id,
+            'occurred_at' => $occurredAt,
+            'kind' => 'agent',
+            'failed' => false,
+            'provider' => 'openai',
+            'model' => 'gpt-4o-mini',
+            'input_tokens' => 10,
+            'output_tokens' => 5,
+        ];
+    }
+    // Failed calls, tool calls, and previous-month calls must not block usage below 100.
+    $rows[] = [
+        'id' => (string) Str::uuid(),
+        'user_id' => $user->id,
+        'family_id' => $family->id,
+        'occurred_at' => $occurredAt,
+        'kind' => 'tool',
+        'failed' => false,
+        'provider' => null,
+        'model' => null,
+        'input_tokens' => 0,
+        'output_tokens' => 0,
+    ];
+    $rows[] = [
+        'id' => (string) Str::uuid(),
+        'user_id' => $user->id,
+        'family_id' => $family->id,
+        'occurred_at' => now('UTC')->subMonth()->toDateTimeString(),
+        'kind' => 'agent',
+        'failed' => false,
+        'provider' => 'openai',
+        'model' => 'gpt-4o-mini',
+        'input_tokens' => 10,
+        'output_tokens' => 5,
+    ];
+    DB::table('ai_usage_events')->insert($rows);
+
+    $expectedMessage = "Your plan's monthly AI limit (100 requests) has been reached. Upgrade your plan or wait until next month.";
+
+    $this->actingAs($user)
+        ->postJson(route('ai.chat'), ['message' => 'Hello'])
+        ->assertStatus(429)
+        ->assertJson(['message' => $expectedMessage]);
+
+    $this->actingAs($user)
+        ->postJson(route('ai.transcribe'), [
+            'audio' => UploadedFile::fake()->createWithContent('recording.webm', str_repeat('audio', 20_480))->mimeType('audio/webm'),
+        ])
+        ->assertStatus(429)
+        ->assertJson(['message' => $expectedMessage]);
+});
