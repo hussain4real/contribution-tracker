@@ -3,8 +3,12 @@
 declare(strict_types=1);
 
 use App\Channels\WhatsAppMessage;
+use App\Models\Family;
+use App\Models\PlatformPlan;
 use App\Models\WhatsAppMessage as WhatsAppMessageModel;
 use App\Services\WhatsAppService;
+use App\Support\PlatformPlanCatalog;
+use Database\Seeders\PlatformPlanSeeder;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
@@ -265,4 +269,64 @@ it('logs when outbound recording fails', function () {
         '2348012345678',
         (new WhatsAppMessage)->text('Hello'),
     );
+});
+
+it('enforces the monthly whatsapp message quota for a family plan', function () {
+    $this->seed(PlatformPlanSeeder::class);
+
+    $familyPlan = PlatformPlan::whereSlug(PlatformPlanCatalog::Family)->firstOrFail();
+    $family = Family::factory()->create([
+        'platform_plan_id' => $familyPlan->id,
+        'subscription_status' => 'active',
+    ]);
+
+    WhatsAppMessageModel::factory()->count(100)->create([
+        'family_id' => $family->id,
+        'direction' => 'outbound',
+        'status' => 'sent',
+        'created_at' => now('UTC'),
+    ]);
+
+    // Previous month sent messages should not count toward the current month's quota.
+    WhatsAppMessageModel::factory()->create([
+        'family_id' => $family->id,
+        'direction' => 'outbound',
+        'status' => 'sent',
+        'created_at' => now('UTC')->subMonth(),
+    ]);
+
+    Http::fake([
+        'graph.facebook.com/v25.0/1038448572690931/messages' => Http::response([
+            'messages' => [['id' => 'wamid.growth-allowed']],
+        ]),
+    ]);
+
+    $result = app(WhatsAppService::class)->send(
+        to: '2348012345678',
+        message: (new WhatsAppMessage)->text('Quota check'),
+        familyId: $family->id,
+    );
+
+    expect($result)->toBe([
+        'success' => false,
+        'wa_message_id' => null,
+        'error' => "Your plan's monthly WhatsApp limit (100 messages) has been reached. Upgrade your plan or wait until next month.",
+    ]);
+
+    Http::assertNothingSent();
+
+    // Increasing to Growth unlocks sending again (300/month quota).
+    $growthPlan = PlatformPlan::whereSlug(PlatformPlanCatalog::Growth)->firstOrFail();
+    $family->update(['platform_plan_id' => $growthPlan->id]);
+
+    $allowedResult = app(WhatsAppService::class)->send(
+        to: '2348012345678',
+        message: (new WhatsAppMessage)->text('Growth check'),
+        familyId: $family->id,
+    );
+
+    expect($allowedResult['success'])->toBeTrue()
+        ->and($allowedResult['wa_message_id'])->toBe('wamid.growth-allowed');
+
+    Http::assertSentCount(1);
 });

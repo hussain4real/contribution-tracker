@@ -8,6 +8,7 @@ use App\Models\Family;
 use App\Models\PlatformPlan;
 use App\Support\PlatformPlanCatalog;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 class FamilyEntitlements
 {
@@ -39,7 +40,7 @@ class FamilyEntitlements
         ];
     }
 
-    /** @return array{plan: PlatformPlan|null, features: list<string>, max_members: int|null, inactive: bool, configured: bool, trial: array{active: bool, ends_at: string, fallback_plan: string}|null} */
+    /** @return array{plan: PlatformPlan|null, features: list<string>, max_members: int|null, inactive: bool, configured: bool, effective_slug: string|null, trial: array{active: bool, ends_at: string, fallback_plan: string}|null} */
     public function forFamily(Family $family): array
     {
         $override = $family->platformPlanOverride;
@@ -50,6 +51,7 @@ class FamilyEntitlements
                 'max_members' => $override->max_members,
                 'inactive' => false,
                 'configured' => true,
+                'effective_slug' => $override->slug,
                 'trial' => null,
             ];
         }
@@ -59,24 +61,30 @@ class FamilyEntitlements
         $inactive = $plan?->isPaid() && in_array($family->subscription_status, ['cancelled', 'past_due'], true);
         $features = $plan->features ?? [];
         $limit = $plan?->max_members;
+        $effectiveSlug = $plan?->slug;
 
         if ($trial !== null && ($inactive || ($plan?->isPaid() && ! $family->hasActiveSubscription()))) {
             $plan = PlatformPlan::query()->where('slug', PlatformPlanCatalog::Free)->where('is_active', true)->first();
             $features = $plan->features ?? PlatformPlanCatalog::FreeFeatures;
             $limit = $plan === null ? PlatformPlanCatalog::FreeMemberLimit : $plan->max_members;
+            $effectiveSlug = PlatformPlanCatalog::Free;
             $inactive = false;
         }
 
         if ($trial['active'] ?? false) {
-            $growth = PlatformPlan::query()->where('slug', PlatformPlanCatalog::Growth)->first();
-            $features = array_values(array_unique([...$features, ...($growth->features ?? PlatformPlanCatalog::GrowthFeatures)]));
-            $growthLimit = $growth === null ? PlatformPlanCatalog::GrowthMemberLimit : $growth->max_members;
-            $limit = $growthLimit === null || ($plan !== null && $limit === null)
+            $trialPlan = PlatformPlan::query()->where('slug', PlatformPlanCatalog::Family)->first();
+            $features = array_values(array_unique([...$features, ...($trialPlan->features ?? PlatformPlanCatalog::FamilyFeatures)]));
+            $trialLimit = $trialPlan === null ? PlatformPlanCatalog::FamilyMemberLimit : $trialPlan->max_members;
+            $limit = $trialLimit === null || ($plan !== null && $limit === null)
                 ? null
-                : max($limit ?? 0, $growthLimit);
+                : max($limit ?? 0, $trialLimit);
+            if ($effectiveSlug === null || $effectiveSlug === PlatformPlanCatalog::Free) {
+                $effectiveSlug = PlatformPlanCatalog::Family;
+            }
         } elseif ($trial !== null && $plan === null) {
             $features = PlatformPlanCatalog::FreeFeatures;
             $limit = PlatformPlanCatalog::FreeMemberLimit;
+            $effectiveSlug = PlatformPlanCatalog::Free;
         }
 
         return [
@@ -85,6 +93,7 @@ class FamilyEntitlements
             'max_members' => $limit,
             'inactive' => $inactive,
             'configured' => $plan !== null || $trial !== null,
+            'effective_slug' => $effectiveSlug,
             'trial' => $trial,
         ];
     }
@@ -95,6 +104,64 @@ class FamilyEntitlements
 
         return ! $entitlements['configured']
             || (! $entitlements['inactive'] && in_array($feature, $entitlements['features'], true));
+    }
+
+    public function monthlyAiLimit(Family $family): ?int
+    {
+        $entitlements = $this->forFamily($family);
+        if (! $entitlements['configured'] || $entitlements['inactive'] || $entitlements['effective_slug'] === null) {
+            return null;
+        }
+
+        return PlatformPlanCatalog::monthlyAiRequestLimit($entitlements['effective_slug']);
+    }
+
+    public function monthlyWhatsAppLimit(Family $family): ?int
+    {
+        $entitlements = $this->forFamily($family);
+        if (! $entitlements['configured'] || $entitlements['inactive'] || $entitlements['effective_slug'] === null) {
+            return null;
+        }
+
+        return PlatformPlanCatalog::monthlyWhatsAppMessageLimit($entitlements['effective_slug']);
+    }
+
+    public function aiQuotaError(Family $family): ?string
+    {
+        $limit = $this->monthlyAiLimit($family);
+        if ($limit === null) {
+            return null;
+        }
+
+        $used = DB::table('ai_usage_events')
+            ->where('family_id', $family->id)
+            ->where('kind', '!=', 'tool')
+            ->where('failed', false)
+            ->where('occurred_at', '>=', now('UTC')->startOfMonth()->toDateTimeString())
+            ->count();
+
+        return $used >= $limit
+            ? "Your plan's monthly AI limit ({$limit} requests) has been reached. Upgrade your plan or wait until next month."
+            : null;
+    }
+
+    public function whatsappQuotaError(Family $family): ?string
+    {
+        $limit = $this->monthlyWhatsAppLimit($family);
+        if ($limit === null) {
+            return null;
+        }
+
+        $used = DB::table('whatsapp_messages')
+            ->where('family_id', $family->id)
+            ->where('direction', 'outbound')
+            ->where('status', 'sent')
+            ->where('created_at', '>=', now('UTC')->startOfMonth())
+            ->count();
+
+        return $used >= $limit
+            ? "Your plan's monthly WhatsApp limit ({$limit} messages) has been reached. Upgrade your plan or wait until next month."
+            : null;
     }
 
     public function memberLimitError(Family $family): ?string

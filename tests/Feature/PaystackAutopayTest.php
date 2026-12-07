@@ -41,34 +41,37 @@ beforeEach(function () {
     ]);
 });
 
-it('requires Growth plan and active PaystackAutopay Pennant flag', function () {
+it('requires a paid plan and active PaystackAutopay Pennant flag', function () {
     $this->seed(PlatformPlanSeeder::class);
+    $freePlan = PlatformPlan::query()->where('slug', PlatformPlanCatalog::Free)->firstOrFail();
     $familyPlan = PlatformPlan::query()->where('slug', PlatformPlanCatalog::Family)->firstOrFail();
-    $growthPlan = PlatformPlan::query()->where('slug', PlatformPlanCatalog::Growth)->firstOrFail();
 
     $family = Family::factory()->create([
-        'platform_plan_id' => $familyPlan->id,
-        'subscription_status' => 'active',
-        'current_period_end' => now()->addMonth(),
+        'platform_plan_id' => $freePlan->id,
+        'subscription_status' => 'free',
         'trial_started_at' => null,
         'trial_ends_at' => null,
     ]);
     $member = User::factory()->member()->create(['family_id' => $family->id]);
 
-    // Blocked when plan is Family (even if Pennant active)
+    // Blocked when plan is Free (even if Pennant active)
     Feature::for($member)->activate(PaystackAutopay::class);
     $this->actingAs($member)
         ->getJson(route('pay.autopay.index', ['current_family' => $family->slug]))
         ->assertForbidden();
 
-    // Redirected to dashboard when Growth plan has Pennant flag inactive
-    $family->forceFill(['platform_plan_id' => $growthPlan->id])->save();
+    // Redirected to dashboard when paid Family plan has Pennant flag inactive
+    $family->forceFill([
+        'platform_plan_id' => $familyPlan->id,
+        'subscription_status' => 'active',
+        'current_period_end' => now()->addMonth(),
+    ])->save();
     Feature::for($member)->deactivate(PaystackAutopay::class);
     $this->actingAs($member)
         ->get(route('pay.autopay.index', ['current_family' => $family->slug]))
         ->assertRedirect(route('dashboard', ['current_family' => $family->slug]));
 
-    // Allowed when both Growth plan and Pennant flag are active
+    // Allowed when both Family plan and Pennant flag are active
     Feature::for($member)->activate(PaystackAutopay::class);
     $this->actingAs($member)
         ->get(route('pay.autopay.index', ['current_family' => $family->slug]))

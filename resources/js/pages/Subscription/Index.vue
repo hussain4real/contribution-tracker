@@ -31,6 +31,8 @@ interface Plan {
     price: number;
     formatted_price: string;
     max_members: number | null;
+    monthly_ai_requests?: number | null;
+    monthly_whatsapp_messages?: number | null;
     features: string[];
     is_current: boolean;
     audience: string;
@@ -140,7 +142,7 @@ const statusLabel = computed(() => {
     }
 
     if (trialActive.value) {
-        return 'Growth trial';
+        return 'Family plan trial';
     }
 
     const map: Record<string, string> = {
@@ -381,8 +383,17 @@ const subscribeToPlan = async (planId: number) => {
                         <p class="mb-3 text-sm text-muted-foreground">
                             {{ plan.summary }}
                         </p>
-                        <p class="mb-3 text-sm font-medium">
+                        <p class="mb-2 text-sm font-medium">
                             {{ memberLimitLabel(plan) }}
+                        </p>
+                        <p
+                            v-if="plan.price > 0"
+                            class="mb-3 text-xs text-muted-foreground"
+                        >
+                            {{ plan.monthly_ai_requests ?? 'Unlimited' }} AI
+                            requests ·
+                            {{ plan.monthly_whatsapp_messages ?? 'Unlimited' }}
+                            WhatsApp messages/mo
                         </p>
                         <ul class="space-y-2">
                             <li
@@ -441,7 +452,7 @@ const subscribeToPlan = async (planId: number) => {
                             class="w-full text-center text-sm text-muted-foreground"
                         >
                             {{
-                                trialActive && plan.slug === 'growth'
+                                trialActive && plan.slug === 'family'
                                     ? 'Included in your trial'
                                     : 'Ask your admin to upgrade'
                             }}

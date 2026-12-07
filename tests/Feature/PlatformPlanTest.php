@@ -102,26 +102,13 @@ it('seeds the freemium self serve pricing ladder and retires legacy plans', func
         ])
         ->and($familyPlan->price)->toBe(3000)
         ->and($familyPlan->max_members)->toBe(25)
-        ->and($familyPlan->features)->toContain(
-            PlatformPlanCatalog::OnlinePayments,
-            PlatformPlanCatalog::EmailReminders,
-            PlatformPlanCatalog::WebPushReminders,
-            PlatformPlanCatalog::WhatsappReminders,
-            PlatformPlanCatalog::Reports,
-        )
+        ->and($familyPlan->features)->toBe(PlatformPlanCatalog::AllPaidFeatures)
         ->and($growthPlan->price)->toBe(7500)
         ->and($growthPlan->max_members)->toBe(75)
-        ->and($growthPlan->features)->toContain(
-            PlatformPlanCatalog::WhatsappReminders,
-            PlatformPlanCatalog::AiAssistant,
-        )
+        ->and($growthPlan->features)->toBe(PlatformPlanCatalog::AllPaidFeatures)
         ->and($organizationPlan->price)->toBe(20000)
         ->and($organizationPlan->max_members)->toBe(250)
-        ->and($organizationPlan->features)->toContain(
-            PlatformPlanCatalog::WhatsappReminders,
-            PlatformPlanCatalog::WhatsappMessaging,
-            PlatformPlanCatalog::PrioritySupport,
-        );
+        ->and($organizationPlan->features)->toBe(PlatformPlanCatalog::AllPaidFeatures);
 
     $legacyActiveStates = PlatformPlan::query()
         ->whereIn('slug', ['starter', 'pro', 'enterprise'])
@@ -152,6 +139,8 @@ it('uses safe subscription card metadata for custom plans', function () {
     expect(PlatformPlanCatalog::subscriptionCard($plan, $plan))->toMatchArray([
         'id' => $plan->id,
         'slug' => 'community',
+        'monthly_ai_requests' => null,
+        'monthly_whatsapp_messages' => null,
         'audience' => 'FamilyFunds workspace',
         'summary' => 'A custom package configured by the platform team.',
         'is_recommended' => false,
