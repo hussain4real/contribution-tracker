@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Channels\WhatsAppMessage;
+use App\Models\Family;
 use App\Models\WhatsAppMessage as WhatsAppMessageModel;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -26,6 +27,23 @@ class WhatsAppService
      */
     public function send(string $to, WhatsAppMessage $message, ?int $familyId = null, ?int $userId = null): array
     {
+        if ($familyId !== null) {
+            $family = Family::find($familyId);
+            $quotaError = $family !== null ? app(FamilyEntitlements::class)->whatsappQuotaError($family) : null;
+            if ($quotaError !== null) {
+                Log::warning('WhatsApp monthly quota reached', [
+                    'family_id' => $familyId,
+                    'to' => $to,
+                ]);
+
+                return [
+                    'success' => false,
+                    'wa_message_id' => null,
+                    'error' => $quotaError,
+                ];
+            }
+        }
+
         $payload = $message->toPayload($to);
 
         $response = $this->post('messages', $payload);

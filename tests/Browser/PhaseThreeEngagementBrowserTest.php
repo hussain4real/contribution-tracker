@@ -89,7 +89,7 @@ it('defaults to Member and lets an email invitee choose their own password', fun
         ->and($invitation->refresh()->accepted_at)->not->toBeNull();
 });
 
-it('shows Growth trial access and identifies Free as the plan after expiry', function () {
+it('shows Family plan trial access and identifies Free as the plan after expiry', function () {
     $this->seed(PlatformPlanSeeder::class);
     $trialEndsAt = now()->addMinute();
     $family = createBrowserFamily([
@@ -117,7 +117,7 @@ it('shows Growth trial access and identifies Free as the plan after expiry', fun
     $family->update(['platform_plan_id' => null, 'subscription_status' => 'free']);
     $this->travelTo($trialEndsAt);
     $page->refresh()
-        ->assertSee('Growth trial ended')
+        ->assertSee('Family plan trial ended')
         ->assertVisible('[data-slot="badge"]:text-is("Free Plan")')
         ->assertSee('Your current plan')
         ->assertDontSee('Trial active')

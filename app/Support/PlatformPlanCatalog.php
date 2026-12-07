@@ -56,25 +56,38 @@ final class PlatformPlanCatalog
 
     public const FreeMemberLimit = 5;
 
+    public const FamilyMemberLimit = 25;
+
     public const GrowthMemberLimit = 75;
+
+    public const OrganizationMemberLimit = 250;
 
     public const FreeFeatures = [self::BasicContributions, self::ManualPayments];
 
-    public const GrowthFeatures = [
+    public const AllPaidFeatures = [
         ...self::FreeFeatures,
         self::OnlinePayments,
         self::EmailReminders,
         self::WebPushReminders,
         self::WhatsappReminders,
+        self::WhatsappMessaging,
         self::Reports,
         self::Exports,
-        self::AiAssistant,
         self::Reconciliation,
         self::Campaigns,
         self::PaymentProofs,
         self::Disputes,
         self::Autopay,
+        self::ExpenseApprovals,
+        self::AiAssistant,
+        self::PrioritySupport,
+        self::Branches,
+        self::CustomRoles,
     ];
+
+    public const FamilyFeatures = self::AllPaidFeatures;
+
+    public const GrowthFeatures = self::AllPaidFeatures;
 
     /**
      * @return array<string, string>
@@ -104,6 +117,28 @@ final class PlatformPlanCatalog
         ];
     }
 
+    public static function monthlyAiRequestLimit(string $slug): ?int
+    {
+        return match ($slug) {
+            self::Free => 0,
+            self::Family => 100,
+            self::Growth => 300,
+            self::Organization => 1000,
+            default => null,
+        };
+    }
+
+    public static function monthlyWhatsAppMessageLimit(string $slug): ?int
+    {
+        return match ($slug) {
+            self::Free => 0,
+            self::Family => 100,
+            self::Growth => 300,
+            self::Organization => 1000,
+            default => null,
+        };
+    }
+
     /**
      * @return array<string, array{audience: string, summary: string, is_recommended: bool}>
      */
@@ -111,23 +146,23 @@ final class PlatformPlanCatalog
     {
         return [
             self::Free => [
-                'audience' => 'Tiny families testing the platform',
-                'summary' => 'Track obligations, categories, manual payments, and member balances.',
+                'audience' => 'Small groups testing a shared ledger',
+                'summary' => 'Track obligations, categories, manual payments, and member balances for up to 5 members.',
                 'is_recommended' => false,
             ],
             self::Family => [
-                'audience' => 'Active family funds',
-                'summary' => 'Add online self-pay, reports, and email, push, or WhatsApp reminders.',
+                'audience' => 'Active family funds (free for 6 months for every new family)',
+                'summary' => 'Includes every feature for up to 25 members, plus 100 AI requests and 100 WhatsApp messages per month.',
                 'is_recommended' => true,
             ],
             self::Growth => [
-                'audience' => 'Large families and small groups',
-                'summary' => 'Unlock CSV/PDF exports, bank reconciliation, WhatsApp reminders, and AI-assisted answers when the AI feature flag is active.',
+                'audience' => 'Extended families and growing groups',
+                'summary' => 'Includes every feature for up to 75 members, plus 300 AI requests and 300 WhatsApp messages per month.',
                 'is_recommended' => false,
             ],
             self::Organization => [
-                'audience' => 'Associations, NGOs, churches, alumni groups, and workplace funds',
-                'summary' => 'Add expense approval workflows, WhatsApp inbox workflows, priority support, and assisted onboarding.',
+                'audience' => 'Associations, NGOs, churches, and alumni groups',
+                'summary' => 'Includes every feature for up to 250 members, plus 1,000 AI requests and 1,000 WhatsApp messages per month.',
                 'is_recommended' => false,
             ],
         ];
@@ -141,6 +176,8 @@ final class PlatformPlanCatalog
      *     price: int,
      *     formatted_price: string,
      *     max_members: int|null,
+     *     monthly_ai_requests: int|null,
+     *     monthly_whatsapp_messages: int|null,
      *     features: list<string>,
      *     is_current: bool,
      *     audience: string,
@@ -167,6 +204,8 @@ final class PlatformPlanCatalog
             'price' => $plan->price,
             'formatted_price' => $plan->formattedPrice(),
             'max_members' => $plan->max_members,
+            'monthly_ai_requests' => self::monthlyAiRequestLimit($plan->slug),
+            'monthly_whatsapp_messages' => self::monthlyWhatsAppMessageLimit($plan->slug),
             'features' => $plan->features ?? [],
             'is_current' => $currentPlan?->id === $plan->id,
             ...$metadata,

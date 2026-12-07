@@ -12,15 +12,14 @@ use App\Support\PlatformPlanCatalog;
 use Database\Seeders\PlatformPlanSeeder;
 use Inertia\Testing\AssertableInertia as Assert;
 
-it('gates campaigns on the Growth plan or higher', function () {
+it('gates campaigns on paid plans (Family or higher)', function () {
     $this->seed(PlatformPlanSeeder::class);
+    $freePlan = PlatformPlan::query()->where('slug', PlatformPlanCatalog::Free)->firstOrFail();
     $familyPlan = PlatformPlan::query()->where('slug', PlatformPlanCatalog::Family)->firstOrFail();
-    $growthPlan = PlatformPlan::query()->where('slug', PlatformPlanCatalog::Growth)->firstOrFail();
 
     $family = Family::factory()->create([
-        'platform_plan_id' => $familyPlan->id,
-        'subscription_status' => 'active',
-        'current_period_end' => now()->addMonth(),
+        'platform_plan_id' => $freePlan->id,
+        'subscription_status' => 'free',
         'trial_started_at' => null,
         'trial_ends_at' => null,
     ]);
@@ -30,7 +29,11 @@ it('gates campaigns on the Growth plan or higher', function () {
         ->getJson(route('campaigns.index', ['current_family' => $family->slug]))
         ->assertForbidden();
 
-    $family->forceFill(['platform_plan_id' => $growthPlan->id])->save();
+    $family->forceFill([
+        'platform_plan_id' => $familyPlan->id,
+        'subscription_status' => 'active',
+        'current_period_end' => now()->addMonth(),
+    ])->save();
 
     $this->actingAs($admin)
         ->get(route('campaigns.index', ['current_family' => $family->slug]))

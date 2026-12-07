@@ -16,7 +16,7 @@ use Illuminate\Support\Carbon;
 use Inertia\Testing\AssertableInertia as Assert;
 use Laravel\Pennant\Feature;
 
-it('starts a six calendar month Growth trial at registration and applies paid overlap until expiry', function () {
+it('starts a six calendar month Family plan trial at registration and applies paid overlap until expiry', function () {
     $this->withoutVite();
     $this->seed(PlatformPlanSeeder::class);
     $this->travelTo(Carbon::parse('2026-08-31 12:00:00', 'UTC'));
@@ -44,13 +44,19 @@ it('starts a six calendar month Growth trial at registration and applies paid ov
     ]);
 
     $this->get(route('ai.index', ['current_family' => $family->slug]))->assertOk()
-        ->assertInertia(fn (Assert $page) => $page->where('subscription.max_members', 75)
+        ->assertInertia(fn (Assert $page) => $page->where('subscription.max_members', 25)
             ->where('subscription.trial.active', true)->where('subscription.trial.fallback_plan', 'Family'));
 
     $this->travelTo($family->trial_ends_at);
-    $this->get(route('ai.index', ['current_family' => $family->slug]))->assertRedirect(route('subscription.index'));
+    $this->get(route('ai.index', ['current_family' => $family->slug]))->assertOk();
     $this->get(route('subscription.index'))->assertOk()->assertInertia(fn (Assert $page) => $page
         ->where('trial.active', false)->where('subscription.max_members', 25));
+
+    // Without an active paid subscription, expiry falls back to Free (5 members, FreeFeatures).
+    $family->update(['platform_plan_id' => null, 'subscription_status' => 'free']);
+    $this->get(route('ai.index', ['current_family' => $family->slug]))->assertRedirect(route('subscription.index'));
+    $this->get(route('subscription.index'))->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->where('trial.active', false)->where('subscription.max_members', 5));
 });
 
 it('keeps existing members and enforces the Free limit when a pending invitation is redeemed after trial expiry', function () {
@@ -75,7 +81,7 @@ it('keeps existing members and enforces the Free limit when a pending invitation
         ->and($invitation->refresh()->accepted_at)->toBeNull();
 });
 
-it('preserves the Growth trial when the paid subscription is cancelled', function () {
+it('preserves the Family plan trial when the paid subscription is cancelled', function () {
     $this->seed(PlatformPlanSeeder::class);
     $family = Family::factory()->create([
         ...FamilyEntitlements::newTrial(),
@@ -89,22 +95,28 @@ it('preserves the Growth trial when the paid subscription is cancelled', functio
 
     $this->travelTo($family->trial_ends_at);
     expect($entitlements->allows($family, PlatformPlanCatalog::AiAssistant))->toBeFalse()
-        ->and($entitlements->forFamily($family)['max_members'])->toBe(PlatformPlanCatalog::FreeMemberLimit);
+        ->and($entitlements->forFamily($family)['max_members'])->toBe(PlatformPlanCatalog::FreeMemberLimit)
+        ->and($entitlements->monthlyAiLimit($family))->toBe(0)
+        ->and($entitlements->monthlyWhatsAppLimit($family))->toBe(0);
 });
 
-it('uses the standard Growth and Free limits without seeded plan records', function () {
+it('uses the standard Family and Free limits without seeded plan records', function () {
     $family = Family::factory()->create(FamilyEntitlements::newTrial());
     $entitlements = app(FamilyEntitlements::class);
 
-    expect($entitlements->forFamily($family)['max_members'])->toBe(PlatformPlanCatalog::GrowthMemberLimit)
-        ->and($entitlements->allows($family, PlatformPlanCatalog::AiAssistant))->toBeTrue();
+    expect($entitlements->forFamily($family)['max_members'])->toBe(PlatformPlanCatalog::FamilyMemberLimit)
+        ->and($entitlements->allows($family, PlatformPlanCatalog::AiAssistant))->toBeTrue()
+        ->and($entitlements->monthlyAiLimit($family))->toBe(100)
+        ->and($entitlements->monthlyWhatsAppLimit($family))->toBe(100);
 
     $this->travelTo($family->trial_ends_at);
     expect($entitlements->forFamily($family)['max_members'])->toBe(PlatformPlanCatalog::FreeMemberLimit)
-        ->and($entitlements->allows($family, PlatformPlanCatalog::AiAssistant))->toBeFalse();
+        ->and($entitlements->allows($family, PlatformPlanCatalog::AiAssistant))->toBeFalse()
+        ->and($entitlements->monthlyAiLimit($family))->toBe(0)
+        ->and($entitlements->monthlyWhatsAppLimit($family))->toBe(0);
 });
 
-it('retains the unlimited member count of a paid plan during the Growth trial', function () {
+it('retains the unlimited member count of a paid plan during the Family plan trial', function () {
     $this->seed(PlatformPlanSeeder::class);
     $plan = PlatformPlan::whereSlug(PlatformPlanCatalog::Organization)->sole();
     $plan->update(['max_members' => null]);
@@ -114,7 +126,16 @@ it('retains the unlimited member count of a paid plan during the Growth trial', 
         'subscription_status' => 'active',
     ]);
 
-    expect(app(FamilyEntitlements::class)->forFamily($family)['max_members'])->toBeNull();
+    expect(app(FamilyEntitlements::class)->forFamily($family)['max_members'])->toBeNull()
+        ->and(app(FamilyEntitlements::class)->monthlyAiLimit($family))->toBe(1000)
+        ->and(app(FamilyEntitlements::class)->monthlyWhatsAppLimit($family))->toBe(1000);
+
+    $unconfigured = Family::factory()->create();
+    PlatformPlan::query()->delete();
+    expect(app(FamilyEntitlements::class)->monthlyAiLimit($unconfigured))->toBeNull()
+        ->and(app(FamilyEntitlements::class)->monthlyWhatsAppLimit($unconfigured))->toBeNull()
+        ->and(app(FamilyEntitlements::class)->aiQuotaError($unconfigured))->toBeNull()
+        ->and(app(FamilyEntitlements::class)->whatsappQuotaError($unconfigured))->toBeNull();
 });
 
 it('enforces member capacity in the writing workflows while preserving an existing membership', function () {
