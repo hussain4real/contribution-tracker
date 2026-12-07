@@ -15,10 +15,10 @@ const endDate = computed(() =>
 <template>
     <section
         class="rounded-xl border bg-muted/30 p-4"
-        aria-label="Growth trial"
+        aria-label="Family plan trial"
     >
         <h2 class="font-semibold">
-            {{ trial.active ? 'Growth trial' : 'Growth trial ended' }}
+            {{ trial.active ? 'Family plan trial' : 'Family plan trial ended' }}
         </h2>
         <p class="mt-1 text-sm text-muted-foreground">
             <template v-if="trial.active">

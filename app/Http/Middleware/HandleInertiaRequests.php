@@ -256,7 +256,7 @@ class HandleInertiaRequests extends Middleware
         $limit = $access['max_members'];
 
         return [
-            'plan_name' => ($access['trial']['active'] ?? false) ? 'Growth trial' : $access['plan']?->name,
+            'plan_name' => ($access['trial']['active'] ?? false) ? 'Family plan trial' : $access['plan']?->name,
             'member_count' => $memberCount,
             'max_members' => $limit,
             'can_add_members' => ! $access['inactive'] && ($limit === null || $memberCount < $limit),
