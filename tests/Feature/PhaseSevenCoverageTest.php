@@ -1487,10 +1487,18 @@ describe('Phase 7 coverage', function () {
 
         $this->withMiddleware();
 
-        // MemberPaymentController 247: Campaigns not allowed on Family plan (online_payments allowed, campaigns disabled)
-        $familyPlan = PlatformPlan::query()->where('slug', PlatformPlanCatalog::Family)->firstOrFail();
+        // MemberPaymentController 247: Campaigns not allowed when plan only enables online_payments
+        $onlineOnlyPlan = PlatformPlan::query()->create([
+            'name' => 'Online Only',
+            'slug' => 'online-only-test',
+            'price' => 1000,
+            'max_members' => 10,
+            'features' => [PlatformPlanCatalog::OnlinePayments],
+            'is_active' => false,
+            'sort_order' => 99,
+        ]);
         $this->family->forceFill([
-            'platform_plan_id' => $familyPlan->id,
+            'platform_plan_id' => $onlineOnlyPlan->id,
             'trial_started_at' => null,
             'trial_ends_at' => null,
             'subscription_status' => 'active',
