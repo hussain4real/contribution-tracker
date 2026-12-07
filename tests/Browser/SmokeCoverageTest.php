@@ -109,7 +109,7 @@ it('smokes public and guest authentication pages', function () {
     }
 
     expect($pricingSurface['decisionGuideText'] ?? '')
-        ->toContain('Choose Family')
+        ->toContain('Start with 6 months free on Family.')
         ->and($pricingSurface['sectionCount'] ?? 0)->toBeGreaterThanOrEqual(3)
         ->and($pricingSurface['hoverCount'] ?? 0)->toBeGreaterThanOrEqual(1)
         ->and($pricingSurface['mobileAccordionCount'] ?? 0)->toBeGreaterThanOrEqual(4)
@@ -118,7 +118,7 @@ it('smokes public and guest authentication pages', function () {
     expect($familyPlanRow['amount'] ?? null)
         ->toBe('₦3,000')
         ->and($familyPlanRow['memberLimit'] ?? null)->toBe('25')
-        ->and($familyPlanRow['text'] ?? '')->toContain('Choose Family')
+        ->and($familyPlanRow['text'] ?? '')->toContain('Start 6-Month Free Trial')
         ->and($growthPlanRow['amount'] ?? null)->toBe('₦7,500')
         ->and($growthPlanRow['memberLimit'] ?? null)->toBe('75')
         ->and($growthPlanRow['text'] ?? '')->toContain('Choose Growth');

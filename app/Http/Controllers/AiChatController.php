@@ -12,6 +12,7 @@ use App\Models\Family;
 use App\Models\FamilyMembership;
 use App\Models\User;
 use App\Services\AiToolApprovals;
+use App\Services\FamilyEntitlements;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -162,6 +163,10 @@ class AiChatController extends Controller
      */
     public function transcribe(TranscribeAudioRequest $request): JsonResponse
     {
+        if (($quotaResponse = $this->quotaErrorResponse($this->authUser())) !== null) {
+            return $quotaResponse;
+        }
+
         $file = $request->file('audio');
         $audio = Base64Audio::fromUpload($file, $this->transcriptionAudioMimeType($file));
         $recordingMetadata = $this->transcriptionRecordingMetadata($request);
@@ -323,6 +328,9 @@ class AiChatController extends Controller
         $validated = $request->validated();
 
         $user = $this->authUser();
+        if (($quotaResponse = $this->quotaErrorResponse($user)) !== null) {
+            return $quotaResponse;
+        }
         $membership = $this->assistantMembership($user);
         $approvals = app(AiToolApprovals::class);
         $conversationId = $this->nullableString($validated['conversation_id'] ?? null);
@@ -355,6 +363,18 @@ class AiChatController extends Controller
         $response->headers->set('X-Conversation-Id', $conversation ?? $stream->conversationId);
 
         return $response;
+    }
+
+    private function quotaErrorResponse(User $user): ?JsonResponse
+    {
+        $family = $user->currentFamily ?? $user->family;
+        abort_unless($family instanceof Family, 403);
+
+        $quotaError = app(FamilyEntitlements::class)->aiQuotaError($family);
+
+        return $quotaError !== null
+            ? response()->json(['message' => $quotaError], 429)
+            : null;
     }
 
     private function assistantMembership(User $user): FamilyMembership

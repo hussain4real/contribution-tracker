@@ -26,6 +26,8 @@ interface Plan {
     price: number;
     formatted_price: string;
     max_members: number | null;
+    monthly_ai_requests?: number | null;
+    monthly_whatsapp_messages?: number | null;
     features: string[];
     is_current: boolean;
     audience: string;
@@ -44,7 +46,7 @@ interface ComparisonRow {
     label: string;
     description: string;
     feature?: string;
-    value?: 'member_limit';
+    value?: 'member_limit' | 'ai_limit' | 'whatsapp_limit';
     includedSlugs?: string[];
 }
 
@@ -97,77 +99,76 @@ useGsapPublicPageAnimations(pageRoot);
 
 const planCopy: Record<string, PlanCopy> = {
     free: {
-        fit: 'Manual records for a very small group.',
+        fit: 'Manual ledger for a very small group.',
         decision:
-            'Use it when you need a trusted ledger before payment automation.',
+            'Use it when you only need manual contribution records for up to 5 members.',
         action: 'Start Free',
         highlights: [
-            'Contribution categories',
+            'Up to 5 active members',
+            'Contribution categories & schedules',
             'Manual payment recording',
-            'Member balance visibility',
         ],
     },
     family: {
-        fit: 'The best first paid plan for active family funds.',
+        fit: 'Every feature unlocked — free for 6 months for every new family.',
         decision:
-            'Choose it when members should pay themselves and reminders need to leave the spreadsheet.',
-        action: 'Choose Family',
+            'Ideal for active family funds up to 25 members. Start free for 6 months with no card required.',
+        action: 'Start 6-Month Free Trial',
         highlights: [
-            'Paystack member self-pay',
-            'Email, push, and WhatsApp reminders',
-            'Monthly and annual reports',
+            'Up to 25 members · All 19 features',
+            '100 AI requests & 100 WhatsApp messages/mo',
+            'Paystack self-pay, Autopay, Campaigns & Reports',
         ],
     },
     growth: {
-        fit: 'More capacity for larger groups and finance reviews.',
+        fit: 'Same complete feature set, sized for extended families up to 75 members.',
         decision:
-            'Use it when exports, reconciliation, summaries, and a bigger member list matter every month.',
+            'Move here when your active member list grows past 25 or you send more monthly reminders and AI queries.',
         action: 'Choose Growth',
         highlights: [
-            'CSV & PDF exports',
-            'Bank & provider reconciliation',
-            'AI-assisted report summaries',
+            'Up to 75 members · All 19 features',
+            '300 AI requests & 300 WhatsApp messages/mo',
+            'Campaigns, Proofs, Disputes, Reconciliation & AI',
         ],
     },
     organization: {
-        fit: 'For associations and groups that need governance and hands-on onboarding.',
+        fit: 'Full platform capacity for associations, churches, NGOs, and alumni groups.',
         decision:
-            'Choose it when expense approvals, WhatsApp replies, and priority support are part of the job.',
+            'Choose Organization when your group supports up to 250 members across branches and roles.',
         action: 'Choose Organization',
         highlights: [
-            'Organization branches & roles',
-            'Expense approvals & templates',
-            'WhatsApp inbox and replies',
-            'Priority support',
+            'Up to 250 members · All 19 features',
+            '1,000 AI requests & 1,000 WhatsApp messages/mo',
+            'Branches, Custom Roles, Approvals & Priority Support',
         ],
     },
 };
 
 const fallbackPlanCopy: PlanCopy = {
     fit: 'A plan for this FamilyFund workspace.',
-    decision: 'Choose it when the capacity and workflow match your group.',
+    decision: 'Choose it when the capacity and quotas match your group.',
     action: 'Choose plan',
-    highlights: ['Contribution records', 'Payment tracking', 'Plan support'],
+    highlights: ['All paid features', 'Member capacity', 'Plan support'],
 };
 
 const decisionSteps: DecisionStep[] = [
     {
-        prompt: 'Only need a shared ledger?',
-        answer: 'Start Free.',
+        prompt: 'Under 5 members and manual ledger only?',
+        answer: 'Use Free after your 6-month trial.',
         planSlug: 'free',
     },
     {
-        prompt: 'Members should pay online?',
-        answer: 'Choose Family.',
+        prompt: 'Up to 25 members (all features)?',
+        answer: 'Start with 6 months free on Family.',
         planSlug: 'family',
     },
     {
-        prompt: 'Need exports or more capacity?',
+        prompt: '26–75 members?',
         answer: 'Choose Growth.',
         planSlug: 'growth',
     },
     {
-        prompt: 'Need WhatsApp inbox or onboarding help?',
+        prompt: '76–250 members?',
         answer: 'Choose Organization.',
         planSlug: 'organization',
     },
@@ -175,12 +176,24 @@ const decisionSteps: DecisionStep[] = [
 
 const comparisonGroups: ComparisonGroup[] = [
     {
-        title: 'Capacity and records',
+        title: 'Capacity and monthly quotas',
         rows: [
             {
                 label: 'Member cap',
                 description: 'Maximum members covered by the self-serve plan.',
                 value: 'member_limit',
+            },
+            {
+                label: 'Monthly AI requests',
+                description:
+                    'Included AI chat and voice transcription requests per month.',
+                value: 'ai_limit',
+            },
+            {
+                label: 'Monthly WhatsApp messages',
+                description:
+                    'Included outbound WhatsApp reminders and replies per month.',
+                value: 'whatsapp_limit',
             },
             {
                 label: 'Monthly contributions',
@@ -318,21 +331,21 @@ const trustItems: TrustItem[] = [
     },
     {
         icon: ClipboardCheck,
-        title: 'Records stay reviewable',
+        title: 'Every paid tier unlocks all features',
         description:
-            'Admins can reconcile paid, partial, due, and overdue balances from the same contribution records.',
+            'No feature gating between Family, Growth, and Organization — upgrade strictly when your member headcount or monthly AI/WhatsApp volume grows.',
     },
     {
         icon: FileText,
         title: 'Exports do not lock you in',
         description:
-            'Growth and Organization can export contribution data when the group needs an offline review trail.',
+            'All paid plans include CSV & PDF exports, reconciliation, campaigns, branches, and approvals from day one.',
     },
     {
         icon: ShieldCheck,
-        title: 'Support scales with the workflow',
+        title: '6 months free on the Family plan',
         description:
-            'Organization adds priority support and onboarding review for higher-volume groups.',
+            'Every new family automatically starts with the full-featured Family plan for 6 months without entering a card.',
     },
 ];
 
@@ -365,6 +378,14 @@ function comparisonRowIncluded(plan: Plan, row: ComparisonRow): boolean {
         return true;
     }
 
+    if (row.value === 'ai_limit') {
+        return (plan.monthly_ai_requests ?? 1) > 0;
+    }
+
+    if (row.value === 'whatsapp_limit') {
+        return (plan.monthly_whatsapp_messages ?? 1) > 0;
+    }
+
     if (row.feature) {
         return plan.features.includes(row.feature);
     }
@@ -375,6 +396,28 @@ function comparisonRowIncluded(plan: Plan, row: ComparisonRow): boolean {
 function comparisonCellLabel(plan: Plan, row: ComparisonRow): string {
     if (row.value === 'member_limit') {
         return memberLimitLabel(plan);
+    }
+
+    if (row.value === 'ai_limit') {
+        if (plan.monthly_ai_requests === 0) {
+            return 'Not included';
+        }
+
+        return plan.monthly_ai_requests === null ||
+            plan.monthly_ai_requests === undefined
+            ? 'Unlimited'
+            : `${plan.monthly_ai_requests}/mo`;
+    }
+
+    if (row.value === 'whatsapp_limit') {
+        if (plan.monthly_whatsapp_messages === 0) {
+            return 'Not included';
+        }
+
+        return plan.monthly_whatsapp_messages === null ||
+            plan.monthly_whatsapp_messages === undefined
+            ? 'Unlimited'
+            : `${plan.monthly_whatsapp_messages}/mo`;
     }
 
     return comparisonRowIncluded(plan, row) ? 'Included' : 'Not included';
@@ -500,14 +543,16 @@ function planHref(plan: Plan): ReturnType<typeof register> {
                         <h1
                             class="mt-4 max-w-4xl text-4xl leading-tight font-bold tracking-tight text-balance text-slate-950 sm:text-5xl dark:text-white"
                         >
-                            Choose by how your group collects contributions.
+                            Every feature on every paid plan. Pay only for
+                            member capacity.
                         </h1>
                         <p
                             class="mt-5 max-w-2xl text-base leading-7 text-pretty text-slate-600 sm:text-lg dark:text-slate-400"
                         >
-                            Start with member count. Upgrade when members should
-                            pay online, admins need reports, or reminders need
-                            more than a group chat.
+                            Every new family automatically receives the
+                            full-featured Family plan free for 6 months (up to
+                            25 members). Only member caps and monthly AI or
+                            WhatsApp quotas scale as you grow.
                         </p>
 
                         <div
@@ -543,36 +588,36 @@ function planHref(plan: Plan): ReturnType<typeof register> {
                                 <dt
                                     class="font-semibold text-slate-950 dark:text-white"
                                 >
-                                    Pick the smallest fit
+                                    6 months free
                                 </dt>
                                 <dd
                                     class="mt-1 leading-6 text-slate-600 dark:text-slate-400"
                                 >
-                                    Capacity first, extras second.
+                                    Every new family gets the Family plan free.
                                 </dd>
                             </div>
                             <div class="py-4 sm:px-4">
                                 <dt
                                     class="font-semibold text-slate-950 dark:text-white"
                                 >
-                                    Self-pay when ready
+                                    All features included
                                 </dt>
                                 <dd
                                     class="mt-1 leading-6 text-slate-600 dark:text-slate-400"
                                 >
-                                    Family adds Paystack payments.
+                                    Paid plans never lock away tools.
                                 </dd>
                             </div>
                             <div class="py-4 sm:px-4 sm:last:pr-0">
                                 <dt
                                     class="font-semibold text-slate-950 dark:text-white"
                                 >
-                                    Records remain portable
+                                    Scale by size
                                 </dt>
                                 <dd
                                     class="mt-1 leading-6 text-slate-600 dark:text-slate-400"
                                 >
-                                    Growth unlocks CSV exports.
+                                    25, 75, or 250 members as you grow.
                                 </dd>
                             </div>
                         </dl>
@@ -653,14 +698,14 @@ function planHref(plan: Plan): ReturnType<typeof register> {
                             <h2
                                 class="text-3xl font-bold tracking-tight text-balance text-slate-950 sm:text-4xl dark:text-white"
                             >
-                                Choose the smallest plan that matches the job.
+                                Pick the member limit that fits your group.
                             </h2>
                             <p
                                 class="mt-4 text-base leading-7 text-pretty text-slate-600 dark:text-slate-400"
                             >
-                                The plan list is ordered by the pressure it
-                                removes: ledger, self-pay, exports, then
-                                onboarding support.
+                                Family, Growth, and Organization all include
+                                every workflow — upgrade only when your member
+                                count or monthly AI/WhatsApp volume grows.
                             </p>
                         </div>
                         <p
@@ -999,7 +1044,16 @@ function planHref(plan: Plan): ReturnType<typeof register> {
                                         >
                                             <span
                                                 v-if="
-                                                    row.value === 'member_limit'
+                                                    row.value ===
+                                                        'member_limit' ||
+                                                    ((row.value ===
+                                                        'ai_limit' ||
+                                                        row.value ===
+                                                            'whatsapp_limit') &&
+                                                        comparisonRowIncluded(
+                                                            plan,
+                                                            row,
+                                                        ))
                                                 "
                                                 class="font-medium text-slate-950 dark:text-white"
                                             >
