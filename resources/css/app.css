@@ -112,11 +112,6 @@
         animation: appProgress 1s ease-in-out infinite;
     }
 
-    .ff-motion-paused,
-    .ff-motion-paused * {
-        animation-play-state: paused !important;
-    }
-
     .ff-dash-flow {
         @media (prefers-reduced-motion: no-preference) {
             animation: ffDashFlow 2.6s linear infinite;

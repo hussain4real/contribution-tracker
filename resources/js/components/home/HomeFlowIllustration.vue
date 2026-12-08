@@ -1,17 +1,6 @@
-<script setup lang="ts">
-interface Props {
-    paused?: boolean;
-}
-
-withDefaults(defineProps<Props>(), {
-    paused: false,
-});
-</script>
-
 <template>
     <div
         class="mt-8 overflow-hidden rounded-xl border border-slate-200/90 bg-white/90 p-4 shadow-sm backdrop-blur-sm dark:border-slate-800/90 dark:bg-slate-900/65"
-        :class="{ 'ff-motion-paused': paused }"
     >
         <div
             class="mb-3 flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400"
