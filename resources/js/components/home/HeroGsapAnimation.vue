@@ -1,13 +1,6 @@
 <script setup lang="ts">
-import {
-    ArrowRight,
-    CheckCircle2,
-    ClipboardCheck,
-    ReceiptText,
-    ShieldCheck,
-    TrendingUp,
-    Users,
-} from '@lucide/vue';
+import HomeHeroIllustration from '@/components/home/HomeHeroIllustration.vue';
+import { ArrowRight, CheckCircle2, TrendingUp } from '@lucide/vue';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 
 interface Props {
@@ -51,44 +44,12 @@ type AnimationContext = {
     revert: () => void;
 };
 
-type ContributionStatus = 'Paid' | 'Partial' | 'Still owes';
-
 const root = ref<HTMLElement | null>(null);
 const isReducedMotion = ref(false);
 const isPricing = computed(() => props.variant === 'pricing');
 
 let motionPreference: MediaQueryList | null = null;
 let animationContext: AnimationContext | null = null;
-
-const contributionSummary = [
-    { label: 'Paid', value: '17', tone: 'emerald' },
-    { label: 'Partial', value: '3', tone: 'amber' },
-    { label: 'Still owes', value: '4', tone: 'rose' },
-];
-
-const paymentRows = [
-    {
-        name: 'Amina H.',
-        expected: '₦24,000',
-        paid: '₦24,000',
-        balance: '₦0',
-        status: 'Paid' as ContributionStatus,
-    },
-    {
-        name: 'Farouk B.',
-        expected: '₦18,000',
-        paid: '₦10,000',
-        balance: '₦8,000',
-        status: 'Partial' as ContributionStatus,
-    },
-    {
-        name: 'Maryam S.',
-        expected: '₦12,000',
-        paid: '₦0',
-        balance: '₦12,000',
-        status: 'Still owes' as ContributionStatus,
-    },
-];
 
 const fallbackPricingPlans: PricingPlan[] = [
     {
@@ -170,7 +131,7 @@ function cleanupAnimation(): void {
 }
 
 async function animateScene(): Promise<void> {
-    if (!root.value || isReducedMotion.value) {
+    if (!root.value || isReducedMotion.value || !isPricing.value) {
         return;
     }
 
@@ -324,8 +285,8 @@ onBeforeUnmount(() => {
 <template>
     <div
         ref="root"
-        class="relative isolate min-h-[360px] overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm sm:min-h-[430px] dark:border-slate-800 dark:bg-slate-950"
-        role="img"
+        class="relative isolate min-h-[360px] overflow-hidden rounded-2xl border border-slate-200/90 bg-white/95 shadow-xl shadow-slate-900/5 sm:min-h-[430px] dark:border-slate-800/90 dark:bg-slate-950/95 dark:shadow-black/40"
+        :role="isPricing ? 'img' : 'region'"
         :aria-label="label"
         data-testid="public-gsap-animation"
         :data-motion="isReducedMotion ? 'reduced' : 'animated'"
@@ -457,175 +418,6 @@ onBeforeUnmount(() => {
             </div>
         </div>
 
-        <div
-            v-else
-            class="relative flex min-h-[360px] flex-col gap-4 p-4 sm:min-h-[430px] sm:p-6"
-        >
-            <div
-                class="flex items-start justify-between gap-4 border-b border-slate-200 pb-4 dark:border-slate-800"
-                data-gsap-reveal
-            >
-                <div>
-                    <p
-                        class="text-sm font-semibold text-emerald-800 dark:text-emerald-300"
-                    >
-                        July contribution review
-                    </p>
-                    <h3
-                        class="mt-2 text-2xl font-bold tracking-tight text-slate-950 dark:text-white"
-                    >
-                        Who paid and who still owes
-                    </h3>
-                </div>
-                <div
-                    class="flex size-11 items-center justify-center rounded-lg bg-emerald-700 text-white dark:bg-emerald-500 dark:text-emerald-950"
-                    data-gsap-pulse
-                >
-                    <ClipboardCheck class="size-5" />
-                </div>
-            </div>
-
-            <div
-                class="grid grid-cols-3 divide-x divide-slate-200 rounded-lg border border-slate-200 bg-white text-center dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-950"
-                data-gsap-reveal
-            >
-                <div
-                    v-for="summary in contributionSummary"
-                    :key="summary.label"
-                    class="p-3"
-                    data-gsap-pop
-                >
-                    <p
-                        class="text-2xl font-bold"
-                        :class="{
-                            'text-emerald-700 dark:text-emerald-300':
-                                summary.tone === 'emerald',
-                            'text-amber-700 dark:text-amber-300':
-                                summary.tone === 'amber',
-                            'text-rose-700 dark:text-rose-300':
-                                summary.tone === 'rose',
-                        }"
-                    >
-                        {{ summary.value }}
-                    </p>
-                    <p
-                        class="mt-1 text-xs font-medium text-slate-600 dark:text-slate-400"
-                    >
-                        {{ summary.label }}
-                    </p>
-                </div>
-            </div>
-
-            <div
-                class="overflow-hidden rounded-lg border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950"
-                data-gsap-reveal
-            >
-                <div
-                    class="grid grid-cols-[1.15fr_0.8fr_0.85fr_auto] gap-3 border-b border-slate-200 px-3 py-2 text-[11px] font-semibold text-slate-500 dark:border-slate-800 dark:text-slate-400"
-                >
-                    <span>Member</span>
-                    <span>Paid</span>
-                    <span>Balance</span>
-                    <span>Status</span>
-                </div>
-                <div
-                    v-for="row in paymentRows"
-                    :key="row.name"
-                    class="grid grid-cols-[1.15fr_0.8fr_0.85fr_auto] items-center gap-3 px-3 py-3 text-xs"
-                    data-gsap-pop
-                >
-                    <div class="min-w-0">
-                        <p
-                            class="truncate font-semibold text-slate-950 dark:text-white"
-                        >
-                            {{ row.name }}
-                        </p>
-                        <p class="mt-0.5 text-slate-500 dark:text-slate-400">
-                            Expected {{ row.expected }}
-                        </p>
-                    </div>
-                    <span
-                        class="font-medium text-slate-800 dark:text-slate-200"
-                    >
-                        {{ row.paid }}
-                    </span>
-                    <span
-                        class="font-medium text-slate-800 dark:text-slate-200"
-                    >
-                        {{ row.balance }}
-                    </span>
-                    <span
-                        class="rounded-full px-2 py-1 text-[11px] font-semibold"
-                        :class="{
-                            'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200':
-                                row.status === 'Paid',
-                            'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200':
-                                row.status === 'Partial',
-                            'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-200':
-                                row.status === 'Still owes',
-                        }"
-                    >
-                        {{ row.status }}
-                    </span>
-                </div>
-            </div>
-
-            <div class="grid gap-3 text-sm sm:grid-cols-3" data-gsap-reveal>
-                <div
-                    class="rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-950"
-                    data-gsap-pop
-                >
-                    <div class="flex items-center gap-2">
-                        <Users
-                            class="size-4 text-slate-700 dark:text-slate-300"
-                        />
-                        <span
-                            class="font-semibold text-slate-950 dark:text-white"
-                        >
-                            24 members
-                        </span>
-                    </div>
-                    <p class="mt-1 text-xs text-slate-600 dark:text-slate-400">
-                        4 contribution categories
-                    </p>
-                </div>
-                <div
-                    class="rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-950"
-                    data-gsap-pop
-                >
-                    <div class="flex items-center gap-2">
-                        <ReceiptText
-                            class="size-4 text-slate-700 dark:text-slate-300"
-                        />
-                        <span
-                            class="font-semibold text-slate-950 dark:text-white"
-                        >
-                            Audit trail
-                        </span>
-                    </div>
-                    <p class="mt-1 text-xs text-slate-600 dark:text-slate-400">
-                        Recorded by and date retained
-                    </p>
-                </div>
-                <div
-                    class="rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-950"
-                    data-gsap-pop
-                >
-                    <div class="flex items-center gap-2">
-                        <ShieldCheck
-                            class="size-4 text-slate-700 dark:text-slate-300"
-                        />
-                        <span
-                            class="font-semibold text-slate-950 dark:text-white"
-                        >
-                            Role access
-                        </span>
-                    </div>
-                    <p class="mt-1 text-xs text-slate-600 dark:text-slate-400">
-                        Full view for treasurers
-                    </p>
-                </div>
-            </div>
-        </div>
+        <HomeHeroIllustration v-else :is-reduced-motion="isReducedMotion" />
     </div>
 </template>

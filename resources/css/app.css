@@ -111,6 +111,74 @@
     .animate-app-progress {
         animation: appProgress 1s ease-in-out infinite;
     }
+
+    .ff-dash-flow {
+        @media (prefers-reduced-motion: no-preference) {
+            animation: ffDashFlow 2.6s linear infinite;
+        }
+    }
+
+    .ff-orbit-slow {
+        transform-box: fill-box;
+        transform-origin: center;
+        @media (prefers-reduced-motion: no-preference) {
+            animation: ffOrbitSlow 28s linear infinite;
+        }
+    }
+
+    .ff-gentle-float {
+        @media (prefers-reduced-motion: no-preference) {
+            animation: ffGentleFloat 5.5s ease-in-out infinite;
+        }
+    }
+
+    .ff-pulse-ring {
+        transform-box: fill-box;
+        transform-origin: center;
+        @media (prefers-reduced-motion: no-preference) {
+            animation: ffPulseRing 3s ease-out infinite;
+        }
+    }
+}
+
+@keyframes ffDashFlow {
+    to {
+        stroke-dashoffset: -28;
+    }
+}
+
+@keyframes ffOrbitSlow {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@keyframes ffGentleFloat {
+    0%,
+    100% {
+        transform: translateY(0);
+    }
+
+    50% {
+        transform: translateY(-5px);
+    }
+}
+
+@keyframes ffPulseRing {
+    0% {
+        opacity: 0.55;
+        transform: scale(0.96);
+    }
+
+    70% {
+        opacity: 0;
+        transform: scale(1.18);
+    }
+
+    100% {
+        opacity: 0;
+        transform: scale(1.18);
+    }
 }
 
 @keyframes fadeInUp {
