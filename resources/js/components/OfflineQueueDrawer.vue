@@ -474,7 +474,7 @@ async function saveAndRetry(item: OfflineQueueItem): Promise<void> {
 
             <SheetFooter class="mt-auto border-t pt-3">
                 <p class="text-[11px] text-muted-foreground">
-                    Excluded offline: Paystack payments, approvals, reversals,
+                    Excluded offline: online payments, approvals, reversals,
                     reconciliation closing, file uploads, and organization
                     settings.
                 </p>
