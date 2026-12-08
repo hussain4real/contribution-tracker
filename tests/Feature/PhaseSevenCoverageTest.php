@@ -519,7 +519,9 @@ describe('Phase 7 coverage', function () {
 
         // Dispatch command + pause / resume / revoke transitions (including idempotent repeats)
         Bus::fake([ProcessAutopayCharge::class]);
+        $mandate->forceFill(['next_attempt_at' => now('UTC')->subMinute()])->save();
         $this->artisan('autopay:dispatch-charges')->assertSuccessful();
+        Bus::assertDispatched(ProcessAutopayCharge::class);
 
         $this->post(route('pay.autopay.pause', ['current_family' => $this->family->slug, 'autopay_mandate' => $mandate->id]))
             ->assertRedirect();
