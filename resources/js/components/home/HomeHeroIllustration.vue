@@ -2,8 +2,6 @@
 import {
     CheckCircle2,
     ClipboardCheck,
-    Pause,
-    Play,
     ReceiptText,
     RotateCcw,
     ShieldCheck,
@@ -31,21 +29,17 @@ interface LedgerRow {
 
 const stageRoot = ref<HTMLElement | null>(null);
 const dotAmina = ref<SVGCircleElement | null>(null);
-const dotFarouk = ref<SVGCircleElement | null>(null);
+const dotChidi = ref<SVGCircleElement | null>(null);
 const pathAmina = ref<SVGPathElement | null>(null);
-const pathFarouk = ref<SVGPathElement | null>(null);
+const pathChidi = ref<SVGPathElement | null>(null);
 
-const isMotionPaused = ref(false);
 const demoPaid = ref(false);
 
 type AnimationContext = {
     revert: () => void;
 };
 
-type GsapTimeline = ReturnType<(typeof import('gsap'))['gsap']['timeline']>;
-
 let animationContext: AnimationContext | null = null;
-let stageTimeline: GsapTimeline | null = null;
 
 const vaultCircumference = 2 * Math.PI * 44;
 
@@ -83,16 +77,16 @@ const paymentRows = computed<LedgerRow[]>(() => [
         status: 'Paid',
     },
     {
-        id: 'farouk',
-        name: 'Farouk B.',
+        id: 'chidi',
+        name: 'Chidi O.',
         expected: '₦18,000',
         paid: demoPaid.value ? '₦18,000' : '₦10,000',
         balance: demoPaid.value ? '₦0' : '₦8,000',
         status: demoPaid.value ? 'Paid' : 'Partial',
     },
     {
-        id: 'maryam',
-        name: 'Maryam S.',
+        id: 'tunde',
+        name: 'Tunde A.',
         expected: '₦12,000',
         paid: '₦0',
         balance: '₦12,000',
@@ -103,7 +97,6 @@ const paymentRows = computed<LedgerRow[]>(() => [
 function cleanupAnimations(): void {
     animationContext?.revert();
     animationContext = null;
-    stageTimeline = null;
 }
 
 function moveDotAlongPath(
@@ -157,9 +150,7 @@ async function setupStageAnimations(): Promise<void> {
 
         const tl = gsap.timeline({
             defaults: { ease: 'power3.out' },
-            paused: isMotionPaused.value,
         });
-        stageTimeline = tl;
 
         if (revealTargets.length) {
             tl.to(revealTargets, {
@@ -201,9 +192,9 @@ async function setupStageAnimations(): Promise<void> {
             0.2,
         );
 
-        const faroukProxy = { progress: 0.15 };
+        const chidiProxy = { progress: 0.15 };
         tl.to(
-            faroukProxy,
+            chidiProxy,
             {
                 progress: 1,
                 duration: 3.1,
@@ -212,9 +203,9 @@ async function setupStageAnimations(): Promise<void> {
                 repeatDelay: 0.5,
                 onUpdate: () => {
                     moveDotAlongPath(
-                        dotFarouk.value,
-                        pathFarouk.value,
-                        faroukProxy.progress,
+                        dotChidi.value,
+                        pathChidi.value,
+                        chidiProxy.progress,
                     );
                 },
             },
@@ -232,13 +223,13 @@ async function triggerDemoPayment(): Promise<void> {
 
     demoPaid.value = true;
 
-    if (props.isReducedMotion || isMotionPaused.value || !stageRoot.value) {
+    if (props.isReducedMotion || !stageRoot.value) {
         return;
     }
 
     const { gsap } = await import('gsap');
 
-    if (dotFarouk.value && pathFarouk.value) {
+    if (dotChidi.value && pathChidi.value) {
         const surgeProxy = { progress: 0 };
         gsap.to(surgeProxy, {
             progress: 1,
@@ -246,8 +237,8 @@ async function triggerDemoPayment(): Promise<void> {
             ease: 'power2.out',
             onUpdate: () => {
                 moveDotAlongPath(
-                    dotFarouk.value,
-                    pathFarouk.value,
+                    dotChidi.value,
+                    pathChidi.value,
                     surgeProxy.progress,
                 );
             },
@@ -270,11 +261,6 @@ async function triggerDemoPayment(): Promise<void> {
     }
 }
 
-function togglePauseMotion(): void {
-    isMotionPaused.value = !isMotionPaused.value;
-    stageTimeline?.paused(isMotionPaused.value);
-}
-
 watch(
     () => props.isReducedMotion,
     (reduced) => {
@@ -290,7 +276,7 @@ watch(
 
 onMounted(() => {
     moveDotAlongPath(dotAmina.value, pathAmina.value, 0.72);
-    moveDotAlongPath(dotFarouk.value, pathFarouk.value, 0.48);
+    moveDotAlongPath(dotChidi.value, pathChidi.value, 0.48);
 
     if (!props.isReducedMotion) {
         void setupStageAnimations();
@@ -303,12 +289,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-    <div
-        ref="stageRoot"
-        class="relative flex flex-col gap-3 p-3.5 sm:p-5"
-        :class="{ 'ff-motion-paused': isMotionPaused }"
-    >
-        <!-- Top control & period bar -->
+    <div ref="stageRoot" class="relative flex flex-col gap-3 p-3.5 sm:p-5">
+        <!-- Top period bar -->
         <div
             class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 pb-3.5 dark:border-slate-800/80"
             data-gsap-reveal
@@ -332,19 +314,6 @@ onBeforeUnmount(() => {
                     </h3>
                 </div>
             </div>
-
-            <button
-                type="button"
-                @click="togglePauseMotion"
-                data-testid="hero-motion-toggle"
-                class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-slate-700 dark:hover:bg-slate-800"
-            >
-                <Play v-if="isMotionPaused" class="size-3.5 text-emerald-600" />
-                <Pause v-else class="size-3.5 text-emerald-600" />
-                <span>{{
-                    isMotionPaused ? 'Play motion' : 'Pause motion'
-                }}</span>
-            </button>
         </div>
 
         <!-- Custom Animated SVG Contribution Network Stage -->
@@ -467,7 +436,7 @@ onBeforeUnmount(() => {
                 />
 
                 <path
-                    ref="pathFarouk"
+                    ref="pathChidi"
                     d="M 186 111 C 252 111, 300 111, 372 111"
                     fill="none"
                     stroke="currentColor"
@@ -547,7 +516,7 @@ onBeforeUnmount(() => {
                     </text>
                 </g>
 
-                <!-- Member 2: Farouk B. (Partial -> Paid when simulated) -->
+                <!-- Member 2: Chidi O. (Partial -> Paid when simulated) -->
                 <g>
                     <rect
                         x="14"
@@ -602,7 +571,7 @@ onBeforeUnmount(() => {
                         y="107"
                         class="fill-slate-950 text-[12px] font-semibold dark:fill-white"
                     >
-                        Farouk B.
+                        Chidi O.
                     </text>
                     <text
                         x="62"
@@ -618,7 +587,7 @@ onBeforeUnmount(() => {
                     </text>
                 </g>
 
-                <!-- Member 3: Maryam S. (Still owes) -->
+                <!-- Member 3: Tunde A. (Still owes) -->
                 <g>
                     <rect
                         x="14"
@@ -655,7 +624,7 @@ onBeforeUnmount(() => {
                         y="179"
                         class="fill-slate-950 text-[12px] font-semibold dark:fill-white"
                     >
-                        Maryam S.
+                        Tunde A.
                     </text>
                     <text
                         x="62"
@@ -676,7 +645,7 @@ onBeforeUnmount(() => {
                     filter="url(#ffCoinGlow)"
                 />
                 <circle
-                    ref="dotFarouk"
+                    ref="dotChidi"
                     cx="260"
                     cy="111"
                     r="4.5"
@@ -890,7 +859,7 @@ onBeforeUnmount(() => {
                 <span>
                     {{
                         demoPaid
-                            ? "Farouk's balance cleared across the ledger and treasury gauge."
+                            ? "Chidi's balance cleared across the ledger and treasury gauge."
                             : 'Try live sync: clear a partial balance and watch the treasury update.'
                     }}
                 </span>
@@ -911,7 +880,7 @@ onBeforeUnmount(() => {
                     {{
                         demoPaid
                             ? 'Reset demo'
-                            : "Record Farouk's ₦8,000 payment"
+                            : "Record Chidi's ₦8,000 payment"
                     }}
                 </span>
             </button>
