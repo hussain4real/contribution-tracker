@@ -117,7 +117,7 @@ const planCopy: Record<string, PlanCopy> = {
         highlights: [
             'Up to 25 members · All 19 features',
             '100 AI requests & 100 WhatsApp messages/mo',
-            'Paystack self-pay, Autopay, Campaigns & Reports',
+            'Online self-pay, Autopay, Campaigns & Reports',
         ],
     },
     growth: {
@@ -220,7 +220,7 @@ const comparisonGroups: ComparisonGroup[] = [
             {
                 label: 'Online payments',
                 description:
-                    'Let members pay full, partial, or campaign obligations with Paystack.',
+                    'Let members pay full, partial, or campaign obligations online.',
                 feature: 'online_payments',
             },
             {
@@ -236,9 +236,9 @@ const comparisonGroups: ComparisonGroup[] = [
                 feature: 'disputes',
             },
             {
-                label: 'Paystack Autopay',
+                label: 'Scheduled Autopay',
                 description:
-                    'Opt-in recurring Paystack charges with consent caps and instant revocation.',
+                    'Opt-in recurring card charges with consent caps and instant revocation.',
                 feature: 'autopay',
             },
             {
@@ -325,9 +325,9 @@ const comparisonGroups: ComparisonGroup[] = [
 const trustItems: TrustItem[] = [
     {
         icon: CreditCard,
-        title: 'Paystack handles online payments',
+        title: 'Online payments stay synced with your ledger',
         description:
-            'FamilyFund records the obligation and payment status; Paystack handles the online payment flow.',
+            'FamilyFund records the obligation, verifies the online checkout, and updates the member balance automatically.',
     },
     {
         icon: ClipboardCheck,
