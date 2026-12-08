@@ -2,6 +2,7 @@
 import AppLogoIcon from '@/components/AppLogoIcon.vue';
 import ThemeToggle from '@/components/ThemeToggle.vue';
 import HeroGsapAnimation from '@/components/home/HeroGsapAnimation.vue';
+import HomeFlowIllustration from '@/components/home/HomeFlowIllustration.vue';
 import { Button } from '@/components/ui/button';
 import { useGsapPublicPageAnimations } from '@/composables/useGsapPublicPageAnimations';
 import { dashboard, login, pricing, register } from '@/routes';
@@ -10,12 +11,12 @@ import {
     ArrowRight,
     CheckCircle2,
     ChevronDown,
-    ClipboardCheck,
     Eye,
     FileClock,
     LockKeyhole,
     ReceiptText,
     ShieldCheck,
+    Sparkles,
 } from '@lucide/vue';
 import { ref, type Component } from 'vue';
 
@@ -26,6 +27,8 @@ interface Plan {
     price: number;
     formatted_price: string;
     max_members: number | null;
+    monthly_ai_requests?: number | null;
+    monthly_whatsapp_messages?: number | null;
     features: string[];
     is_current: boolean;
     audience: string;
@@ -56,14 +59,17 @@ const heroProofs = [
     {
         title: 'Who paid',
         description: 'Recorded payments and paid-in-full members stay visible.',
+        dotClass: 'bg-emerald-500',
     },
     {
         title: 'Who partly paid',
         description: 'Partial payments show the remaining balance immediately.',
+        dotClass: 'bg-amber-500',
     },
     {
         title: 'Who still owes',
         description: 'Due and overdue contributions are clear without shaming.',
+        dotClass: 'bg-rose-500',
     },
 ];
 
@@ -94,20 +100,23 @@ const trustProofs: LandingProof[] = [
     },
 ];
 
-const workflowDetails: LandingProof[] = [
+const workflowDetails = [
     {
-        icon: ClipboardCheck,
+        step: '01',
+        icon: Eye,
         title: 'Review this month',
         description:
             'Open the current contribution period and see paid, partial, due, and overdue members in one operational view.',
     },
     {
+        step: '02',
         icon: CheckCircle2,
         title: 'Record with confidence',
         description:
             'Add manual or online payments against the right balance so the list updates from the source record.',
     },
     {
+        step: '03',
         icon: ShieldCheck,
         title: 'Share only what is needed',
         description:
@@ -125,6 +134,10 @@ const faqs = [
         answer: 'Partial payments reduce the outstanding balance immediately, so the remaining amount is clear during review.',
     },
     {
+        question: 'What happens during the 6-month free Family plan trial?',
+        answer: 'Every new family automatically starts with 6 months of the Family plan at zero cost—including all platform features for up to 25 members. Upgrade anytime or move smoothly to Free when the trial ends.',
+    },
+    {
         question: 'Can contribution amounts differ by member?',
         answer: 'Yes. Families can use contribution categories so different members can have different expected amounts.',
     },
@@ -134,7 +147,7 @@ const faqs = [
     },
 ];
 
-const openFaqIndex = ref<number | null>(null);
+const openFaqIndex = ref<number | null>(0);
 const pageRoot = ref<HTMLElement | null>(null);
 const { animateDisclosureEnter, animateDisclosureLeave } =
     useGsapPublicPageAnimations(pageRoot);
@@ -151,6 +164,24 @@ function memberLimitLabel(plan: Plan): string {
     return 'Custom member limit';
 }
 
+function quotaSummaryLabel(plan: Plan): string | null {
+    if (
+        typeof plan.monthly_ai_requests !== 'number' ||
+        typeof plan.monthly_whatsapp_messages !== 'number'
+    ) {
+        return null;
+    }
+
+    if (
+        plan.monthly_ai_requests === 0 &&
+        plan.monthly_whatsapp_messages === 0
+    ) {
+        return 'Manual tracking core';
+    }
+
+    return `${plan.monthly_ai_requests} AI · ${plan.monthly_whatsapp_messages} WhatsApp / mo`;
+}
+
 function featureLabel(feature: string): string {
     return props.availableFeatures[feature] || feature;
 }
@@ -161,30 +192,57 @@ function featureLabel(feature: string): string {
 
     <div
         ref="pageRoot"
-        class="min-h-screen bg-white text-slate-950 dark:bg-slate-950 dark:text-white"
+        class="min-h-screen bg-[#FAFBF9] text-slate-950 dark:bg-[#060B10] dark:text-white"
     >
+        <!-- Sticky Navigation -->
         <header
-            class="fixed top-0 z-50 w-full border-b border-slate-200 bg-white/90 backdrop-blur-md dark:border-slate-800 dark:bg-slate-950/90"
+            class="fixed top-0 z-50 w-full border-b border-slate-200/80 bg-[#FAFBF9]/85 backdrop-blur-md dark:border-slate-800/80 dark:bg-[#060B10]/85"
         >
             <div
-                class="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8"
+                class="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-4 sm:px-6 lg:px-8"
             >
-                <div class="flex items-center gap-2">
-                    <div
-                        class="flex size-9 items-center justify-center rounded-lg bg-emerald-700 text-white dark:bg-emerald-500 dark:text-emerald-950"
+                <div class="flex min-w-0 items-center gap-6">
+                    <Link
+                        href="/"
+                        class="flex shrink-0 items-center gap-2 sm:gap-2.5"
                     >
-                        <AppLogoIcon class-name="size-5" />
+                        <div
+                            class="flex size-8 items-center justify-center rounded-xl bg-emerald-700 text-white shadow-sm shadow-emerald-900/15 sm:size-9 dark:bg-emerald-500 dark:text-emerald-950"
+                        >
+                            <AppLogoIcon class-name="size-4 sm:size-5" />
+                        </div>
+                        <span
+                            class="text-base font-bold tracking-tight text-slate-950 sm:text-lg dark:text-white"
+                            >FamilyFund</span
+                        >
+                    </Link>
+
+                    <div class="hidden items-center gap-1 md:flex">
+                        <a
+                            href="#section-trust"
+                            class="rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 transition-colors hover:text-slate-950 dark:text-slate-300 dark:hover:text-white"
+                        >
+                            How it works
+                        </a>
+                        <a
+                            href="#section-pricing"
+                            class="rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 transition-colors hover:text-slate-950 dark:text-slate-300 dark:hover:text-white"
+                        >
+                            Plans
+                        </a>
+                        <a
+                            href="#section-faq"
+                            class="rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 transition-colors hover:text-slate-950 dark:text-slate-300 dark:hover:text-white"
+                        >
+                            FAQ
+                        </a>
                     </div>
-                    <span
-                        class="text-lg font-bold text-slate-900 dark:text-white"
-                        >FamilyFund</span
-                    >
                 </div>
 
-                <nav class="flex items-center gap-1 sm:gap-3">
+                <nav class="flex shrink-0 items-center gap-1 sm:gap-3">
                     <Link
                         :href="pricing()"
-                        class="inline-flex rounded-md px-2 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:text-slate-900 sm:px-3 sm:py-2 sm:text-sm dark:text-slate-300 dark:hover:text-white"
+                        class="hidden rounded-md px-2 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:text-slate-950 sm:inline-flex sm:px-3 sm:py-2 sm:text-sm dark:text-slate-300 dark:hover:text-white"
                     >
                         Pricing
                     </Link>
@@ -210,7 +268,7 @@ function featureLabel(feature: string): string {
                             v-if="props.canRegister"
                             as-child
                             size="sm"
-                            class="px-2.5 text-xs sm:px-3 sm:text-sm"
+                            class="bg-emerald-700 px-2.5 text-xs text-white hover:bg-emerald-800 sm:px-3 sm:text-sm dark:bg-emerald-500 dark:text-emerald-950 dark:hover:bg-emerald-400"
                         >
                             <Link :href="register()"> Get started </Link>
                         </Button>
@@ -219,31 +277,45 @@ function featureLabel(feature: string): string {
             </div>
         </header>
 
+        <!-- Hero Section -->
         <section
-            class="border-b border-slate-200 bg-slate-50 pt-28 pb-16 sm:pt-32 sm:pb-20 dark:border-slate-800 dark:bg-slate-950"
+            class="relative overflow-hidden border-b border-slate-200/80 pt-22 pb-14 sm:pt-26 sm:pb-16 dark:border-slate-800/80"
         >
-            <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+            <!-- Atmospheric backdrop -->
+            <div
+                class="pointer-events-none absolute inset-0 overflow-hidden"
+                aria-hidden="true"
+            >
                 <div
-                    class="grid items-center gap-12 lg:grid-cols-[0.92fr_1.08fr]"
+                    class="absolute -top-24 right-0 h-[420px] w-[520px] rounded-full bg-emerald-400/12 blur-3xl dark:bg-emerald-500/10"
+                />
+                <div
+                    class="absolute bottom-0 -left-24 h-[340px] w-[420px] rounded-full bg-teal-300/10 blur-3xl dark:bg-teal-600/8"
+                />
+            </div>
+
+            <div class="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+                <div
+                    class="grid items-center gap-12 lg:grid-cols-[0.86fr_1.14fr]"
                 >
-                    <div class="max-w-2xl">
+                    <div class="max-w-xl">
                         <div
-                            class="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
+                            class="inline-flex items-center gap-2 rounded-full border border-emerald-200/90 bg-emerald-50/90 px-3.5 py-1.5 text-xs font-medium text-emerald-900 sm:text-sm dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-200"
                         >
-                            <ClipboardCheck
-                                class="size-4 text-emerald-700 dark:text-emerald-400"
+                            <Sparkles
+                                class="size-3.5 text-emerald-700 dark:text-emerald-400"
                             />
-                            Monthly contribution clarity
+                            6 months free on Family plan · all features included
                         </div>
 
                         <h1
-                            class="mt-6 text-4xl leading-tight font-bold tracking-tight text-balance text-slate-950 sm:text-6xl dark:text-white"
+                            class="mt-6 text-4xl leading-[1.08] font-bold tracking-tight text-balance text-slate-950 sm:text-6xl dark:text-white"
                         >
                             See who paid and who still owes.
                         </h1>
 
                         <p
-                            class="mt-5 max-w-xl text-lg leading-8 text-pretty text-slate-700 dark:text-slate-300"
+                            class="mt-5 max-w-lg text-base leading-7 text-pretty text-slate-600 sm:text-lg sm:leading-8 dark:text-slate-300"
                         >
                             FamilyFund gives families and contribution groups a
                             shared monthly record: expected amounts, received
@@ -252,7 +324,7 @@ function featureLabel(feature: string): string {
                         </p>
 
                         <div
-                            class="mt-9 flex flex-col gap-3 sm:flex-row sm:items-center"
+                            class="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center"
                         >
                             <Link
                                 v-if="
@@ -262,9 +334,9 @@ function featureLabel(feature: string): string {
                             >
                                 <Button
                                     size="lg"
-                                    class="w-full bg-emerald-700 text-white hover:bg-emerald-800 sm:w-auto dark:bg-emerald-500 dark:text-emerald-950 dark:hover:bg-emerald-400"
+                                    class="w-full bg-emerald-700 text-white shadow-sm shadow-emerald-950/15 hover:bg-emerald-800 sm:w-auto dark:bg-emerald-500 dark:text-emerald-950 dark:hover:bg-emerald-400"
                                 >
-                                    Start tracking
+                                    Start 6-month free trial
                                     <ArrowRight class="size-4" />
                                 </Button>
                             </Link>
@@ -274,7 +346,7 @@ function featureLabel(feature: string): string {
                             >
                                 <Button
                                     size="lg"
-                                    class="w-full bg-emerald-700 text-white hover:bg-emerald-800 sm:w-auto dark:bg-emerald-500 dark:text-emerald-950 dark:hover:bg-emerald-400"
+                                    class="w-full bg-emerald-700 text-white shadow-sm shadow-emerald-950/15 hover:bg-emerald-800 sm:w-auto dark:bg-emerald-500 dark:text-emerald-950 dark:hover:bg-emerald-400"
                                 >
                                     Go to Dashboard
                                     <ArrowRight class="size-4" />
@@ -287,38 +359,44 @@ function featureLabel(feature: string): string {
                                 <Button
                                     variant="outline"
                                     size="lg"
-                                    class="w-full border-slate-300 bg-white sm:w-auto dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-900"
+                                    class="w-full border-slate-300 bg-white sm:w-auto dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
                                 >
-                                    View pricing
+                                    Explore plans
                                 </Button>
                             </Link>
                         </div>
 
                         <div
-                            class="mt-10 max-w-xl divide-y divide-slate-200 border-y border-slate-200 dark:divide-slate-800 dark:border-slate-800"
+                            class="mt-10 divide-y divide-slate-200/80 border-y border-slate-200/80 dark:divide-slate-800/80 dark:border-slate-800/80"
                         >
                             <div
                                 v-for="proof in heroProofs"
                                 :key="proof.title"
-                                class="py-4"
+                                class="flex items-start gap-3.5 py-3.5"
                             >
-                                <p
-                                    class="text-sm font-semibold text-slate-950 dark:text-white"
-                                >
-                                    {{ proof.title }}
-                                </p>
-                                <p
-                                    class="mt-1 text-sm leading-6 text-slate-600 dark:text-slate-400"
-                                >
-                                    {{ proof.description }}
-                                </p>
+                                <span
+                                    :class="proof.dotClass"
+                                    class="mt-2 size-2 shrink-0 rounded-full"
+                                />
+                                <div>
+                                    <p
+                                        class="text-sm font-semibold text-slate-950 dark:text-white"
+                                    >
+                                        {{ proof.title }}
+                                    </p>
+                                    <p
+                                        class="mt-0.5 text-sm leading-6 text-slate-600 dark:text-slate-400"
+                                    >
+                                        {{ proof.description }}
+                                    </p>
+                                </div>
                             </div>
                         </div>
                     </div>
 
-                    <div class="mx-auto w-full max-w-xl lg:mx-0 lg:max-w-none">
+                    <div class="mx-auto w-full max-w-2xl lg:mx-0 lg:max-w-none">
                         <HeroGsapAnimation
-                            label="FamilyFund monthly contribution review showing paid, partial, and due members"
+                            label="Interactive FamilyFund monthly contribution illustration showing paid, partial, and due member flows"
                             variant="home"
                         />
                     </div>
@@ -326,9 +404,10 @@ function featureLabel(feature: string): string {
             </div>
         </section>
 
+        <!-- Trust Architecture Section -->
         <section id="section-trust" data-gsap-section class="py-16 sm:py-24">
             <div
-                class="mx-auto grid max-w-7xl gap-10 px-4 sm:px-6 lg:grid-cols-[0.8fr_1.2fr] lg:px-8"
+                class="mx-auto grid max-w-7xl items-start gap-12 px-4 sm:px-6 lg:grid-cols-[0.9fr_1.1fr] lg:px-8"
             >
                 <div data-gsap-reveal>
                     <p
@@ -343,51 +422,51 @@ function featureLabel(feature: string): string {
                         chat starts.
                     </h2>
                     <p
-                        class="mt-5 max-w-xl text-base leading-7 text-pretty text-slate-600 dark:text-slate-400"
+                        class="mt-4 max-w-xl text-base leading-7 text-pretty text-slate-600 dark:text-slate-400"
                     >
                         FamilyFund keeps contribution status, payment history,
                         and reports tied to one source of truth so
                         accountability feels practical instead of personal.
                     </p>
+
+                    <HomeFlowIllustration />
                 </div>
 
-                <div
-                    class="divide-y divide-slate-200 border-y border-slate-200 dark:divide-slate-800 dark:border-slate-800"
-                >
+                <div class="grid gap-4 sm:grid-cols-2">
                     <div
                         v-for="proof in trustProofs"
                         :key="proof.title"
-                        class="grid gap-4 py-6 sm:grid-cols-[2.5rem_1fr]"
-                        data-gsap-row
+                        class="rounded-xl border border-slate-200/90 bg-white p-5 shadow-xs transition-colors dark:border-slate-800/90 dark:bg-slate-900/55"
+                        data-gsap-card
+                        data-gsap-hover
                     >
                         <div
-                            class="flex size-10 items-center justify-center rounded-lg bg-slate-100 text-slate-800 dark:bg-slate-900 dark:text-slate-200"
+                            class="mb-4 flex size-10 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
                         >
                             <component :is="proof.icon" class="size-5" />
                         </div>
-                        <div>
-                            <h3
-                                class="text-lg font-semibold text-slate-950 dark:text-white"
-                            >
-                                {{ proof.title }}
-                            </h3>
-                            <p
-                                class="mt-2 max-w-2xl text-sm leading-6 text-slate-600 dark:text-slate-400"
-                            >
-                                {{ proof.description }}
-                            </p>
-                        </div>
+                        <h3
+                            class="text-base font-semibold text-slate-950 dark:text-white"
+                        >
+                            {{ proof.title }}
+                        </h3>
+                        <p
+                            class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400"
+                        >
+                            {{ proof.description }}
+                        </p>
                     </div>
                 </div>
             </div>
         </section>
 
+        <!-- Pricing Preview Section -->
         <section
             v-if="props.pricingPreviewPlans.length"
             id="section-pricing"
             data-gsap-section
             data-testid="home-pricing-preview-animation"
-            class="border-y border-slate-200 bg-slate-50 py-16 dark:border-slate-800 dark:bg-slate-900/40"
+            class="border-y border-slate-200/80 bg-slate-100/70 py-16 sm:py-22 dark:border-slate-800/80 dark:bg-slate-900/35"
         >
             <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
                 <div
@@ -395,21 +474,29 @@ function featureLabel(feature: string): string {
                     data-gsap-reveal
                 >
                     <div class="max-w-2xl">
-                        <h2
-                            class="text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl dark:text-white"
+                        <p
+                            class="text-sm font-semibold text-emerald-700 dark:text-emerald-400"
                         >
-                            Plans that match your group size
+                            All features included on every paid tier
+                        </p>
+                        <h2
+                            class="mt-2 text-3xl font-bold tracking-tight text-slate-950 sm:text-4xl dark:text-white"
+                        >
+                            Pick the member capacity your group needs.
                         </h2>
                         <p
-                            class="mt-4 max-w-xl text-base leading-7 text-slate-600 dark:text-slate-400"
+                            class="mt-3 max-w-xl text-base leading-7 text-slate-600 dark:text-slate-400"
                         >
-                            Start with the member count and payment workflows
-                            your family needs now. Upgrade when reminders,
-                            reports, or online payments need more capacity.
+                            Every new family starts with 6 months free on the
+                            Family plan. Paid tiers differ only by member count
+                            and monthly AI and WhatsApp limits.
                         </p>
                     </div>
                     <Link :href="pricing()">
-                        <Button variant="outline" class="w-full sm:w-auto">
+                        <Button
+                            variant="outline"
+                            class="w-full border-slate-300 bg-white sm:w-auto dark:border-slate-700 dark:bg-slate-950"
+                        >
                             Compare all plans
                             <ArrowRight class="size-4" />
                         </Button>
@@ -426,16 +513,16 @@ function featureLabel(feature: string): string {
                             plan.is_recommended ? 'true' : undefined
                         "
                         :class="[
-                            'flex min-h-72 flex-col rounded-lg border p-5 transition-colors',
+                            'flex min-h-72 flex-col rounded-xl border p-5 transition-colors',
                             plan.is_recommended
-                                ? 'border-emerald-500 bg-white dark:bg-slate-950'
+                                ? 'border-emerald-500 bg-white shadow-sm shadow-emerald-950/10 dark:bg-slate-950'
                                 : 'border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950',
                         ]"
                     >
                         <div class="flex items-start justify-between gap-3">
                             <div>
                                 <h3
-                                    class="text-lg font-semibold text-slate-900 dark:text-white"
+                                    class="text-lg font-semibold text-slate-950 dark:text-white"
                                 >
                                     {{ plan.name }}
                                 </h3>
@@ -446,16 +533,22 @@ function featureLabel(feature: string): string {
                                 </p>
                             </div>
                             <span
-                                v-if="plan.is_recommended"
+                                v-if="plan.slug === 'family'"
                                 class="rounded-full bg-emerald-700 px-2.5 py-1 text-xs font-medium text-white dark:bg-emerald-500 dark:text-emerald-950"
                             >
-                                Recommended
+                                6 mo free
+                            </span>
+                            <span
+                                v-else-if="plan.is_recommended"
+                                class="rounded-full bg-emerald-700 px-2.5 py-1 text-xs font-medium text-white dark:bg-emerald-500 dark:text-emerald-950"
+                            >
+                                Popular
                             </span>
                         </div>
 
                         <div class="mt-5">
                             <span
-                                class="text-2xl font-bold text-slate-900 dark:text-white"
+                                class="text-2xl font-bold text-slate-950 tabular-nums dark:text-white"
                             >
                                 {{ plan.formatted_price }}
                             </span>
@@ -468,19 +561,28 @@ function featureLabel(feature: string): string {
                         </div>
 
                         <p
-                            class="mt-4 flex-1 text-sm leading-6 text-slate-600 dark:text-slate-400"
+                            v-if="quotaSummaryLabel(plan)"
+                            class="mt-2 text-xs font-medium text-emerald-700 dark:text-emerald-400"
+                        >
+                            {{ quotaSummaryLabel(plan) }}
+                        </p>
+
+                        <p
+                            class="mt-3 flex-1 text-sm leading-6 text-slate-600 dark:text-slate-400"
                         >
                             {{ plan.summary }}
                         </p>
 
-                        <ul class="mt-5 space-y-2">
+                        <ul
+                            class="mt-5 space-y-2 border-t border-slate-100 pt-4 dark:border-slate-800/80"
+                        >
                             <li
                                 v-for="feature in plan.features.slice(0, 3)"
                                 :key="feature"
                                 class="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300"
                             >
                                 <CheckCircle2
-                                    class="size-4 shrink-0 text-emerald-700 dark:text-emerald-400"
+                                    class="size-4 shrink-0 text-emerald-600 dark:text-emerald-400"
                                 />
                                 {{ featureLabel(feature) }}
                             </li>
@@ -490,45 +592,51 @@ function featureLabel(feature: string): string {
             </div>
         </section>
 
+        <!-- Workflow Sequence Section -->
         <section id="section-workflow" data-gsap-section class="py-16 sm:py-24">
             <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-                <div
-                    class="flex flex-col justify-between gap-6 md:flex-row md:items-end"
-                    data-gsap-reveal
-                >
-                    <div class="max-w-2xl">
-                        <h2
-                            class="text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl dark:text-white"
-                        >
-                            A monthly review without the spreadsheet arguments.
-                        </h2>
-                        <p
-                            class="mt-4 text-base leading-7 text-slate-600 dark:text-slate-400"
-                        >
-                            The page exists to answer one question quickly: who
-                            is settled, who is partly paid, and who needs a
-                            follow-up?
-                        </p>
-                    </div>
+                <div class="max-w-2xl" data-gsap-reveal>
+                    <p
+                        class="text-sm font-semibold text-emerald-700 dark:text-emerald-400"
+                    >
+                        Three steps every month
+                    </p>
+                    <h2
+                        class="mt-2 text-3xl font-bold tracking-tight text-slate-950 sm:text-4xl dark:text-white"
+                    >
+                        A monthly review without the spreadsheet arguments.
+                    </h2>
+                    <p
+                        class="mt-4 text-base leading-7 text-slate-600 dark:text-slate-400"
+                    >
+                        Built to answer one question quickly: who is settled,
+                        who is partly paid, and who needs a gentle follow-up?
+                    </p>
                 </div>
 
-                <div
-                    class="mt-10 overflow-hidden rounded-lg border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950"
-                >
+                <div class="mt-10 grid gap-5 md:grid-cols-3">
                     <div
-                        class="grid divide-y divide-slate-200 md:grid-cols-3 md:divide-x md:divide-y-0 dark:divide-slate-800"
+                        v-for="detail in workflowDetails"
+                        :key="detail.title"
+                        class="flex flex-col justify-between rounded-xl border border-slate-200/90 bg-white p-6 dark:border-slate-800/90 dark:bg-slate-900/55"
+                        data-gsap-step
+                        data-gsap-hover
                     >
-                        <div
-                            v-for="detail in workflowDetails"
-                            :key="detail.title"
-                            class="p-6"
-                            data-gsap-card
-                            data-gsap-hover
-                        >
-                            <div
-                                class="mb-5 flex size-10 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
-                            >
-                                <component :is="detail.icon" class="size-5" />
+                        <div>
+                            <div class="mb-6 flex items-center justify-between">
+                                <div
+                                    class="flex size-10 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                >
+                                    <component
+                                        :is="detail.icon"
+                                        class="size-5"
+                                    />
+                                </div>
+                                <span
+                                    class="text-xs font-semibold text-slate-400 tabular-nums dark:text-slate-500"
+                                >
+                                    {{ detail.step }}
+                                </span>
                             </div>
                             <h3
                                 class="text-lg font-semibold text-slate-950 dark:text-white"
@@ -536,7 +644,7 @@ function featureLabel(feature: string): string {
                                 {{ detail.title }}
                             </h3>
                             <p
-                                class="mt-3 text-sm leading-6 text-slate-600 dark:text-slate-400"
+                                class="mt-2.5 text-sm leading-6 text-slate-600 dark:text-slate-400"
                             >
                                 {{ detail.description }}
                             </p>
@@ -546,16 +654,17 @@ function featureLabel(feature: string): string {
             </div>
         </section>
 
+        <!-- FAQ Section -->
         <section
             id="section-faq"
             data-gsap-section
             data-testid="home-faq-animation"
-            class="border-y border-slate-200 bg-slate-50 py-16 sm:py-24 dark:border-slate-800 dark:bg-slate-900/40"
+            class="border-y border-slate-200/80 bg-slate-100/70 py-16 sm:py-24 dark:border-slate-800/80 dark:bg-slate-900/35"
         >
             <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
                 <div class="mx-auto max-w-2xl text-center" data-gsap-reveal>
                     <h2
-                        class="text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl dark:text-white"
+                        class="text-3xl font-bold tracking-tight text-slate-950 sm:text-4xl dark:text-white"
                     >
                         Questions families ask before trusting the record.
                     </h2>
@@ -615,12 +724,46 @@ function featureLabel(feature: string): string {
             </div>
         </section>
 
+        <!-- Final CTA Section -->
         <section
             data-gsap-section
             data-testid="home-final-cta-animation"
-            class="bg-slate-950 py-16 text-white sm:py-20"
+            class="relative overflow-hidden bg-[#071D17] py-16 text-white sm:py-22"
         >
-            <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+            <svg
+                viewBox="0 0 600 320"
+                class="pointer-events-none absolute right-0 bottom-0 h-full w-auto opacity-20 select-none"
+                aria-hidden="true"
+            >
+                <circle
+                    cx="460"
+                    cy="160"
+                    r="110"
+                    fill="none"
+                    stroke="#34d399"
+                    stroke-width="1"
+                    stroke-dasharray="4 6"
+                />
+                <circle
+                    cx="460"
+                    cy="160"
+                    r="165"
+                    fill="none"
+                    stroke="#34d399"
+                    stroke-width="1"
+                />
+                <circle
+                    cx="460"
+                    cy="160"
+                    r="220"
+                    fill="none"
+                    stroke="#10b981"
+                    stroke-opacity="0.5"
+                    stroke-width="1"
+                />
+            </svg>
+
+            <div class="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
                 <div
                     class="grid items-center gap-8 md:grid-cols-[1fr_auto]"
                     data-gsap-reveal
@@ -635,9 +778,9 @@ function featureLabel(feature: string): string {
                             Replace the reconciliation spreadsheet with one
                             shared record.
                         </h2>
-                        <p class="mt-4 text-base leading-7 text-slate-300">
-                            Start with a clear monthly list. Keep the proof,
-                            permissions, and reports in the same place.
+                        <p class="mt-4 text-base leading-7 text-emerald-100/80">
+                            Start with 6 months free on the Family plan. Keep
+                            proofs, permissions, and reports in the same place.
                         </p>
                     </div>
                     <div data-gsap-card data-gsap-hover>
@@ -647,7 +790,7 @@ function featureLabel(feature: string): string {
                         >
                             <Button
                                 size="lg"
-                                class="w-full bg-white text-emerald-950 hover:bg-emerald-100 sm:w-auto"
+                                class="w-full bg-emerald-400 text-emerald-950 hover:bg-emerald-300 sm:w-auto"
                             >
                                 Create your account
                                 <ArrowRight class="size-4" />
@@ -659,7 +802,7 @@ function featureLabel(feature: string): string {
                         >
                             <Button
                                 size="lg"
-                                class="w-full bg-white text-emerald-950 hover:bg-emerald-100 sm:w-auto"
+                                class="w-full bg-emerald-400 text-emerald-950 hover:bg-emerald-300 sm:w-auto"
                             >
                                 Go to Dashboard
                                 <ArrowRight class="size-4" />
@@ -668,7 +811,7 @@ function featureLabel(feature: string): string {
                         <Link v-else :href="login()">
                             <Button
                                 size="lg"
-                                class="w-full bg-white text-emerald-950 hover:bg-emerald-100 sm:w-auto"
+                                class="w-full bg-emerald-400 text-emerald-950 hover:bg-emerald-300 sm:w-auto"
                             >
                                 Sign in to continue
                                 <ArrowRight class="size-4" />
@@ -679,8 +822,9 @@ function featureLabel(feature: string): string {
             </div>
         </section>
 
+        <!-- Footer -->
         <footer
-            class="border-t border-slate-200 bg-white py-10 dark:border-slate-800 dark:bg-slate-950"
+            class="border-t border-slate-200/80 bg-[#FAFBF9] py-10 dark:border-slate-800/80 dark:bg-[#060B10]"
         >
             <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
                 <div
