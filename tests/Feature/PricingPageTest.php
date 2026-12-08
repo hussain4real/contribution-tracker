@@ -41,7 +41,7 @@ it('shows active pricing plans to guests', function () {
             ->where('plans.3.monthly_ai_requests', 1000)
             ->where('plans.3.monthly_whatsapp_messages', 1000)
             ->where('plans.3.features', PlatformPlanCatalog::AllPaidFeatures)
-            ->where('available_features.'.PlatformPlanCatalog::OnlinePayments, 'Online Payments (Paystack)')
+            ->where('available_features.'.PlatformPlanCatalog::OnlinePayments, 'Online Payments')
             ->where('available_features.'.PlatformPlanCatalog::EmailReminders, 'Email Reminders')
             ->where('available_features.'.PlatformPlanCatalog::WebPushReminders, 'Browser Push Reminders')
             ->where('available_features.'.PlatformPlanCatalog::AiAssistant, 'AI Agent & Report Summaries')

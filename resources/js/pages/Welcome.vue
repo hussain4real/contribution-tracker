@@ -279,7 +279,7 @@ function featureLabel(feature: string): string {
 
         <!-- Hero Section -->
         <section
-            class="relative overflow-hidden border-b border-slate-200/80 pt-22 pb-14 sm:pt-26 sm:pb-16 dark:border-slate-800/80"
+            class="relative overflow-hidden border-b border-slate-200/80 pt-20 pb-12 sm:pt-24 sm:pb-16 dark:border-slate-800/80"
         >
             <!-- Atmospheric backdrop -->
             <div
@@ -296,26 +296,28 @@ function featureLabel(feature: string): string {
 
             <div class="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
                 <div
-                    class="grid items-center gap-12 lg:grid-cols-[0.86fr_1.14fr]"
+                    class="grid items-start gap-6 lg:grid-cols-[0.86fr_1.14fr] lg:items-center lg:gap-x-12 lg:gap-y-8"
                 >
-                    <div class="max-w-xl">
+                    <div
+                        class="max-w-xl lg:col-start-1 lg:row-start-1 lg:self-end"
+                    >
                         <div
-                            class="inline-flex items-center gap-2 rounded-full border border-emerald-200/90 bg-emerald-50/90 px-3.5 py-1.5 text-xs font-medium text-emerald-900 sm:text-sm dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-200"
+                            class="inline-flex items-center gap-2 rounded-full border border-emerald-200/90 bg-emerald-50/90 px-3 py-1 text-xs font-medium text-emerald-900 sm:px-3.5 sm:py-1.5 sm:text-sm dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-200"
                         >
                             <Sparkles
-                                class="size-3.5 text-emerald-700 dark:text-emerald-400"
+                                class="size-3.5 shrink-0 text-emerald-700 dark:text-emerald-400"
                             />
                             6 months free on Family plan · all features included
                         </div>
 
                         <h1
-                            class="mt-6 text-4xl leading-[1.08] font-bold tracking-tight text-balance text-slate-950 sm:text-6xl dark:text-white"
+                            class="mt-4 text-3xl leading-[1.1] font-bold tracking-tight text-balance text-slate-950 sm:mt-6 sm:text-5xl lg:text-6xl dark:text-white"
                         >
                             See who paid and who still owes.
                         </h1>
 
                         <p
-                            class="mt-5 max-w-lg text-base leading-7 text-pretty text-slate-600 sm:text-lg sm:leading-8 dark:text-slate-300"
+                            class="mt-3 max-w-lg text-sm leading-6 text-pretty text-slate-600 sm:mt-5 sm:text-lg sm:leading-8 dark:text-slate-300"
                         >
                             FamilyFund gives families and contribution groups a
                             shared monthly record: expected amounts, received
@@ -324,7 +326,7 @@ function featureLabel(feature: string): string {
                         </p>
 
                         <div
-                            class="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center"
+                            class="mt-5 flex flex-wrap items-center gap-2.5 sm:mt-8 sm:gap-3"
                         >
                             <Link
                                 v-if="
@@ -334,7 +336,7 @@ function featureLabel(feature: string): string {
                             >
                                 <Button
                                     size="lg"
-                                    class="w-full bg-emerald-700 text-white shadow-sm shadow-emerald-950/15 hover:bg-emerald-800 sm:w-auto dark:bg-emerald-500 dark:text-emerald-950 dark:hover:bg-emerald-400"
+                                    class="bg-emerald-700 text-white shadow-sm shadow-emerald-950/15 hover:bg-emerald-800 dark:bg-emerald-500 dark:text-emerald-950 dark:hover:bg-emerald-400"
                                 >
                                     Start 6-month free trial
                                     <ArrowRight class="size-4" />
@@ -346,7 +348,7 @@ function featureLabel(feature: string): string {
                             >
                                 <Button
                                     size="lg"
-                                    class="w-full bg-emerald-700 text-white shadow-sm shadow-emerald-950/15 hover:bg-emerald-800 sm:w-auto dark:bg-emerald-500 dark:text-emerald-950 dark:hover:bg-emerald-400"
+                                    class="bg-emerald-700 text-white shadow-sm shadow-emerald-950/15 hover:bg-emerald-800 dark:bg-emerald-500 dark:text-emerald-950 dark:hover:bg-emerald-400"
                                 >
                                     Go to Dashboard
                                     <ArrowRight class="size-4" />
@@ -359,46 +361,48 @@ function featureLabel(feature: string): string {
                                 <Button
                                     variant="outline"
                                     size="lg"
-                                    class="w-full border-slate-300 bg-white sm:w-auto dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+                                    class="border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
                                 >
                                     Explore plans
                                 </Button>
                             </Link>
                         </div>
-
-                        <div
-                            class="mt-10 divide-y divide-slate-200/80 border-y border-slate-200/80 dark:divide-slate-800/80 dark:border-slate-800/80"
-                        >
-                            <div
-                                v-for="proof in heroProofs"
-                                :key="proof.title"
-                                class="flex items-start gap-3.5 py-3.5"
-                            >
-                                <span
-                                    :class="proof.dotClass"
-                                    class="mt-2 size-2 shrink-0 rounded-full"
-                                />
-                                <div>
-                                    <p
-                                        class="text-sm font-semibold text-slate-950 dark:text-white"
-                                    >
-                                        {{ proof.title }}
-                                    </p>
-                                    <p
-                                        class="mt-0.5 text-sm leading-6 text-slate-600 dark:text-slate-400"
-                                    >
-                                        {{ proof.description }}
-                                    </p>
-                                </div>
-                            </div>
-                        </div>
                     </div>
 
-                    <div class="mx-auto w-full max-w-2xl lg:mx-0 lg:max-w-none">
+                    <div
+                        class="mx-auto w-full max-w-2xl lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:mx-0 lg:max-w-none"
+                    >
                         <HeroGsapAnimation
                             label="Interactive FamilyFund monthly contribution illustration showing paid, partial, and due member flows"
                             variant="home"
                         />
+                    </div>
+
+                    <div
+                        class="max-w-xl divide-y divide-slate-200/80 border-y border-slate-200/80 lg:col-start-1 lg:row-start-2 lg:self-start dark:divide-slate-800/80 dark:border-slate-800/80"
+                    >
+                        <div
+                            v-for="proof in heroProofs"
+                            :key="proof.title"
+                            class="flex items-start gap-3.5 py-3.5"
+                        >
+                            <span
+                                :class="proof.dotClass"
+                                class="mt-2 size-2 shrink-0 rounded-full"
+                            />
+                            <div>
+                                <p
+                                    class="text-sm font-semibold text-slate-950 dark:text-white"
+                                >
+                                    {{ proof.title }}
+                                </p>
+                                <p
+                                    class="mt-0.5 text-sm leading-6 text-slate-600 dark:text-slate-400"
+                                >
+                                    {{ proof.description }}
+                                </p>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>
