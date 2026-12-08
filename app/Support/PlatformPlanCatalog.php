@@ -97,7 +97,7 @@ final class PlatformPlanCatalog
         return [
             self::BasicContributions => 'Monthly Contributions',
             self::ManualPayments => 'Manual Payment Recording',
-            self::OnlinePayments => 'Online Payments (Paystack)',
+            self::OnlinePayments => 'Online Payments',
             self::EmailReminders => 'Email Reminders',
             self::WebPushReminders => 'Browser Push Reminders',
             self::Reports => 'Financial Reports',
@@ -106,7 +106,7 @@ final class PlatformPlanCatalog
             self::Campaigns => 'Campaigns & Special Contributions',
             self::PaymentProofs => 'Payment Proofs',
             self::Disputes => 'Member Disputes',
-            self::Autopay => 'Paystack Autopay',
+            self::Autopay => 'Scheduled Autopay',
             self::ExpenseApprovals => 'Expense Approvals & Templates',
             self::AiAssistant => 'AI Agent & Report Summaries',
             self::WhatsappReminders => 'WhatsApp Reminders',
