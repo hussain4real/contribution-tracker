@@ -745,6 +745,8 @@ test('the transcribe endpoint uploads audio to GPT-Transcribe and returns the tr
         return $request->method() === 'POST'
             && $request->hasFile('file', null, 'audio.webm')
             && $fields->get('model') === 'gpt-transcribe'
+            && $fields->get('keywords[]') === 'FamilyFund'
+            && str_contains($fields->get('prompt', ''), 'FamilyFund')
             && $fields->get('response_format') === 'json'
             && ! $fields->has('language');
     });
@@ -765,6 +767,7 @@ test('the transcribe endpoint uses Gemini when it is the only configured provide
         ->assertJson(['text' => 'Gemini transcript.']);
 
     Transcription::assertGenerated(fn (TranscriptionPrompt $prompt) => $prompt->provider instanceof GeminiProvider
+        && $prompt->providerOptions === []
         && $prompt->model === 'gemini-3.5-flash'
         && $prompt->audio->mimeType() === 'audio/webm'
         && $prompt->language === null
