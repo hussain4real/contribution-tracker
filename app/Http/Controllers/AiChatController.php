@@ -23,9 +23,10 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
-use Laravel\Ai\Contracts\Providers\TranscriptionProvider;
 use Laravel\Ai\Enums\Lab;
 use Laravel\Ai\Files\Base64Audio;
+use Laravel\Ai\Providers\OpenAiProvider;
+use Laravel\Ai\Providers\Provider;
 use Laravel\Ai\Responses\StreamableAgentResponse;
 use Laravel\Ai\Transcription;
 use Symfony\Component\HttpFoundation\Response as HttpResponse;
@@ -191,8 +192,8 @@ class AiChatController extends Controller
 
         $response = Transcription::of($audio)
             ->timeout(30)
-            ->withProviderOptions(function (TranscriptionProvider $provider): array {
-                if ($provider->name() !== Lab::OpenAI->value || ! str_starts_with($provider->defaultTranscriptionModel(), 'gpt-transcribe')) {
+            ->withProviderOptions(function (Provider $provider): array {
+                if (! $provider instanceof OpenAiProvider || ! str_starts_with($provider->defaultTranscriptionModel(), 'gpt-transcribe')) {
                     return [];
                 }
 

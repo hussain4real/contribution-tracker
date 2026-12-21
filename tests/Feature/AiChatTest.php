@@ -746,7 +746,8 @@ test('the transcribe endpoint uploads audio to GPT-Transcribe and returns the tr
             && $request->hasFile('file', null, 'audio.webm')
             && $fields->get('model') === 'gpt-transcribe'
             && $fields->get('keywords[]') === 'FamilyFund'
-            && str_contains($fields->get('prompt', ''), 'FamilyFund')
+            && is_string($prompt = $fields->get('prompt'))
+            && str_contains($prompt, 'FamilyFund')
             && $fields->get('response_format') === 'json'
             && ! $fields->has('language');
     });
