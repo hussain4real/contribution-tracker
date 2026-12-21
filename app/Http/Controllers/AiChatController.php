@@ -25,6 +25,8 @@ use Inertia\Inertia;
 use Inertia\Response;
 use Laravel\Ai\Enums\Lab;
 use Laravel\Ai\Files\Base64Audio;
+use Laravel\Ai\Providers\OpenAiProvider;
+use Laravel\Ai\Providers\Provider;
 use Laravel\Ai\Responses\StreamableAgentResponse;
 use Laravel\Ai\Transcription;
 use Symfony\Component\HttpFoundation\Response as HttpResponse;
@@ -190,6 +192,16 @@ class AiChatController extends Controller
 
         $response = Transcription::of($audio)
             ->timeout(30)
+            ->withProviderOptions(function (Provider $provider): array {
+                if (! $provider instanceof OpenAiProvider || ! str_starts_with($provider->defaultTranscriptionModel(), 'gpt-transcribe')) {
+                    return [];
+                }
+
+                return [
+                    'prompt' => 'A voice message for FamilyFund, an app for tracking family contributions and expenses.',
+                    'keywords[]' => 'FamilyFund',
+                ];
+            })
             ->generate($providers ?: null);
         $text = trim($response->text);
 
