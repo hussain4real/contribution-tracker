@@ -753,6 +753,19 @@ test('the transcribe endpoint uploads audio to GPT-Transcribe and returns the tr
     });
 });
 
+test('voice transcripts join the capitalized FamilyFund name and preserve ordinary phrases', function () {
+    config(['ai.providers.openai.key' => 'openai-key']);
+
+    Transcription::fake(['Family Fund voice test. In Family Fund, check our family fund for family fun. Family Funding and FamilyFund.']);
+
+    $this->actingAs(User::factory()->create())
+        ->postJson(route('ai.transcribe'), [
+            'audio' => UploadedFile::fake()->createWithContent('recording.webm', str_repeat('audio', 20_480))->mimeType('audio/webm'),
+        ])
+        ->assertSuccessful()
+        ->assertJson(['text' => 'FamilyFund voice test. In FamilyFund, check our family fund for family fun. Family Funding and FamilyFund.']);
+});
+
 test('the transcribe endpoint uses Gemini when it is the only configured provider', function () {
     config(['ai.providers.gemini.key' => 'gemini-key']);
 

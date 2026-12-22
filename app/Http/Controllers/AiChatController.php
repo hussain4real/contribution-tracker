@@ -204,6 +204,7 @@ class AiChatController extends Controller
             })
             ->generate($providers ?: null);
         $text = trim($response->text);
+        $text = preg_replace('/\bFamily Fund\b/u', 'FamilyFund', $text) ?? $text;
 
         Log::info('AI Transcription completed', [
             'provider' => $response->meta->provider ?? null,
