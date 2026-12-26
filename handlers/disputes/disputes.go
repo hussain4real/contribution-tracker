@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"go.laravel.com/auth"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
@@ -64,7 +65,7 @@ func Index(r *web.Request) *web.Response {
 	if user == nil || family == nil {
 		return web.Abort(http.StatusForbidden)
 	}
-	if err := policies.ViewAnyPaymentDispute()(r, user); err != nil {
+	if err := auth.Authorize(r, policies.ViewAnyPaymentDispute()); err != nil {
 		return web.Fail(err)
 	}
 
@@ -204,7 +205,7 @@ func Store(r *web.Request) *web.Response {
 	if user == nil || family == nil || membership == nil {
 		return web.Abort(http.StatusForbidden)
 	}
-	if err := policies.CreatePaymentDispute()(r, user); err != nil {
+	if err := auth.Authorize(r, policies.CreatePaymentDispute()); err != nil {
 		return web.Fail(err)
 	}
 
@@ -265,7 +266,7 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if err := policies.ViewPaymentDispute(&dispute)(r, user); err != nil {
+	if err := auth.Authorize(r, policies.ViewPaymentDispute(&dispute)); err != nil {
 		return web.Fail(err)
 	}
 	if err := model.Load(r, &dispute, "opener", "resolver"); err != nil {
@@ -354,7 +355,7 @@ func Reply(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if err := policies.ReplyPaymentDispute(&dispute)(r, user); err != nil {
+	if err := auth.Authorize(r, policies.ReplyPaymentDispute(&dispute)); err != nil {
 		return web.Fail(err)
 	}
 
@@ -426,7 +427,7 @@ func closeDispute(r *web.Request, targetStatus enums.DisputeStatus, auditAction,
 	if err != nil {
 		return web.Fail(err)
 	}
-	if err := policies.ResolvePaymentDispute(&dispute)(r, user); err != nil {
+	if err := auth.Authorize(r, policies.ResolvePaymentDispute(&dispute)); err != nil {
 		return web.Fail(err)
 	}
 

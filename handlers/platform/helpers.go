@@ -183,13 +183,3 @@ func forbiddenError(message string) *web.Response {
 		Message: message,
 	})
 }
-
-func queryStringParam(r *web.Request, keys ...string) string {
-	q := r.URL.Query()
-	for _, key := range keys {
-		if value := strings.TrimSpace(q.Get(key)); value != "" {
-			return value
-		}
-	}
-	return ""
-}

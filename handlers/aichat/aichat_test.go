@@ -16,8 +16,8 @@ import (
 	"go.laravel.com/aitest"
 	"go.laravel.com/auth"
 	"go.laravel.com/config"
+	"go.laravel.com/date"
 	"go.laravel.com/db"
-	"go.laravel.com/feature"
 	"go.laravel.com/inertia"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
@@ -148,7 +148,7 @@ func setupFixture(t *testing.T, withQuotaPlan bool) chatFixture {
 		t.Fatalf("create other membership: %v", err)
 	}
 
-	if err := feature.For(feature.Global{}).Activate(ctx, features.AiAssistant); err != nil {
+	if err := features.ActivateForEveryone(ctx, features.AiAssistant); err != nil {
 		t.Fatalf("activate ai assistant: %v", err)
 	}
 
@@ -164,7 +164,7 @@ func setupFixture(t *testing.T, withQuotaPlan bool) chatFixture {
 
 func seedConversation(t *testing.T, ctx context.Context, id, ownerID, title string) {
 	t.Helper()
-	now := time.Now().UTC()
+	now := date.Now(ctx).UTC()
 	if err := db.Table("agent_conversations").Insert(ctx, db.Values{
 		"id":         id,
 		"user_id":    ownerID,
@@ -238,7 +238,7 @@ func TestStreamStreamsSSEAndEnforcesQuotaAndAccess(t *testing.T) {
 	}
 
 	// Exhaust monthly quota (100 for Family plan) and confirm 429.
-	now := time.Now().UTC()
+	now := date.Now(ctx).UTC()
 	for i := range 100 {
 		id := strings.Repeat("a", 50) + time.Duration(i).String()
 		if len(id) > 64 {
@@ -261,7 +261,7 @@ func TestStreamStreamsSSEAndEnforcesQuotaAndAccess(t *testing.T) {
 	quotaRes.AssertStatus(http.StatusTooManyRequests)
 
 	// Disable global feature flag and confirm 403.
-	if err := feature.For(feature.Global{}).Deactivate(ctx, features.AiAssistant); err != nil {
+	if err := features.DeactivateForEveryone(ctx, features.AiAssistant); err != nil {
 		t.Fatalf("deactivate feature: %v", err)
 	}
 	disabledRes := fx.client.ActingAs(&fx.admin).
@@ -274,7 +274,7 @@ func TestApproveResumesPausedConversation(t *testing.T) {
 	ctx := fx.client.Context()
 
 	memOwner := agents.OwnerForMembership(&fx.membership)
-	now := time.Now().UTC()
+	now := date.Now(ctx).UTC()
 	convID := "conv-approve-1"
 	msgID := "msg-approve-1"
 	pendingJSON := `{"pending":[{"call_id":"call-1","tool_name":"send_invitation","arguments":{"email":"new@example.com","name":"New Member","role":"member"}}]}`

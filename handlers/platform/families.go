@@ -153,11 +153,12 @@ func (f *ArchiveFamilyForm) Rules() validation.Rules {
 }
 
 func FamiliesIndex(r *web.Request) *web.Response {
+	raw, _ := r.Query[FamilyFilters]()
 	filters := FamilyFilters{
-		Search:    queryStringParam(r, "search"),
-		Status:    queryStringParam(r, "status"),
-		Suspended: queryStringParam(r, "suspended"),
-		Plan:      queryStringParam(r, "plan"),
+		Search:    strings.TrimSpace(raw.Search),
+		Status:    strings.TrimSpace(raw.Status),
+		Suspended: strings.TrimSpace(raw.Suspended),
+		Plan:      strings.TrimSpace(raw.Plan),
 	}
 
 	q := model.Query[models.Family]().

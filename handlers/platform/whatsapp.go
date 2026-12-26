@@ -63,13 +63,15 @@ type WhatsAppMessageDetail struct {
 }
 
 type WhatsAppFilters struct {
-	Direction string `json:"direction"`
-	Status    string `json:"status"`
-	Template  string `json:"template"`
-	FamilyID  string `json:"family_id"`
-	Search    string `json:"search"`
-	From      string `json:"from"`
-	Until     string `json:"until"`
+	Direction    string `json:"direction"`
+	Status       string `json:"status"`
+	Template     string `json:"template"`
+	TemplateName string `json:"template_name"`
+	FamilyID     string `json:"family_id"`
+	Family       string `json:"family"`
+	Search       string `json:"search"`
+	From         string `json:"from"`
+	Until        string `json:"until"`
 }
 
 type whatsAppSummaryRow struct {
@@ -81,14 +83,23 @@ type whatsAppSummaryRow struct {
 var allowedWhatsAppStatuses = []string{"pending", "sent", "delivered", "read", "failed"}
 
 func WhatsAppIndex(r *web.Request) *web.Response {
+	raw, _ := r.Query[WhatsAppFilters]()
+	tmpl := strings.TrimSpace(raw.Template)
+	if tmpl == "" {
+		tmpl = strings.TrimSpace(raw.TemplateName)
+	}
+	famID := strings.TrimSpace(raw.FamilyID)
+	if famID == "" {
+		famID = strings.TrimSpace(raw.Family)
+	}
 	filters := WhatsAppFilters{
-		Direction: strings.ToLower(queryStringParam(r, "direction")),
-		Status:    strings.ToLower(queryStringParam(r, "status")),
-		Template:  queryStringParam(r, "template", "template_name"),
-		FamilyID:  queryStringParam(r, "family_id", "family"),
-		Search:    queryStringParam(r, "search"),
-		From:      queryStringParam(r, "from"),
-		Until:     queryStringParam(r, "until"),
+		Direction: strings.ToLower(strings.TrimSpace(raw.Direction)),
+		Status:    strings.ToLower(strings.TrimSpace(raw.Status)),
+		Template:  tmpl,
+		FamilyID:  famID,
+		Search:    strings.TrimSpace(raw.Search),
+		From:      strings.TrimSpace(raw.From),
+		Until:     strings.TrimSpace(raw.Until),
 	}
 
 	q := model.Query[models.WhatsAppMessage]()

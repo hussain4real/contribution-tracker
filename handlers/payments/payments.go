@@ -12,6 +12,7 @@ import (
 	"time"
 	"uuid"
 
+	"go.laravel.com/auth"
 	"go.laravel.com/crypt"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
@@ -83,7 +84,7 @@ func Index(r *web.Request) *web.Response {
 	if user == nil || family == nil {
 		return web.Abort(http.StatusForbidden)
 	}
-	if err := policies.CreatePayment()(r, user); err != nil {
+	if err := auth.Authorize(r, policies.CreatePayment()); err != nil {
 		return web.Fail(err)
 	}
 
@@ -115,7 +116,7 @@ func Create(r *web.Request) *web.Response {
 	if user == nil || family == nil {
 		return web.Abort(http.StatusForbidden)
 	}
-	if err := policies.CreatePayment()(r, user); err != nil {
+	if err := auth.Authorize(r, policies.CreatePayment()); err != nil {
 		return web.Fail(err)
 	}
 
@@ -232,7 +233,7 @@ func Review(r *web.Request) *web.Response {
 	if user == nil || family == nil {
 		return web.Abort(http.StatusForbidden)
 	}
-	if err := policies.CreatePayment()(r, user); err != nil {
+	if err := auth.Authorize(r, policies.CreatePayment()); err != nil {
 		return web.Fail(err)
 	}
 
@@ -299,7 +300,7 @@ func Store(r *web.Request) *web.Response {
 	if user == nil || family == nil {
 		return web.Abort(http.StatusForbidden)
 	}
-	if err := policies.CreatePayment()(r, user); err != nil {
+	if err := auth.Authorize(r, policies.CreatePayment()); err != nil {
 		return web.Fail(err)
 	}
 

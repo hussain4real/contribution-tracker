@@ -367,7 +367,7 @@ func Store(r *web.Request) *web.Response {
 		return web.RedirectRoute("campaigns.show", "current_family", family.Slug, "campaign", campaign.ID).
 			With("success", "Campaign draft created. Review details and activate when ready.")
 	}
-	return web.Redirect("/"+family.Slug+"/campaigns").With("success", "Campaign draft created. Review details and activate when ready.")
+	return web.Redirect("/f/"+family.Slug+"/campaigns").With("success", "Campaign draft created. Review details and activate when ready.")
 }
 
 // Show displays campaign obligations, allocations, and officer report summary.
@@ -708,17 +708,12 @@ func StoreWaiver(r *web.Request) *web.Response {
 	return web.Back().With("success", "Obligation waiver recorded.")
 }
 
-func currentFamily(r *web.Request, user *models.User) *models.Family {
-	if f := familymw.CurrentFamily(r); f != nil {
-		return f
-	}
-	if user == nil {
+func currentFamily(r *web.Request, _ *models.User) *models.Family {
+	family, err := familymw.RequireFamily(r)
+	if err != nil {
 		return nil
 	}
-	if user.CurrentFamily != nil {
-		return user.CurrentFamily
-	}
-	return user.Family
+	return family
 }
 
 func can(r *web.Request, user *models.User, ability auth.Ability[models.User]) bool {

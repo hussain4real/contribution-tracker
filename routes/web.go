@@ -143,13 +143,6 @@ func Web(route *routing.Router, cfg *config.Config) {
 	// =========================================================================
 	// Platform Super Admin Routes (/platform) — replaces Filament
 	// =========================================================================
-	route.Get("/platform/families/export", func(*web.Request) *web.Response {
-		return web.Redirect("/platform/families")
-	}).Name("platform.families.export")
-	route.Get("/platform/users/export", func(*web.Request) *web.Response {
-		return web.Redirect("/platform/users")
-	}).Name("platform.users.export")
-
 	route.Prefix("/platform").
 		Name("platform.").
 		Middleware(auth.Authenticate{}, auth.RequireVerifiedEmail{}, familymw.EnsurePlatformSuperAdmin{}).
@@ -157,11 +150,17 @@ func Web(route *routing.Router, cfg *config.Config) {
 			p.Get("/", platform.Dashboard).Name("dashboard")
 
 			p.Get("/users", platform.UsersIndex).Name("users.index")
+			p.Get("/users/export", func(*web.Request) *web.Response {
+				return web.Redirect("/platform/users")
+			}).Name("users.export")
 			p.Get("/users/{user}", platform.UsersShow).Name("users.show")
 			p.Post("/users/{user}/password-reset", platform.SendUserPasswordReset).Name("users.password-reset")
 			p.Post("/users/{user}/impersonate", platform.Impersonate).Name("users.impersonate")
 
 			p.Get("/families", platform.FamiliesIndex).Name("families.index")
+			p.Get("/families/export", func(*web.Request) *web.Response {
+				return web.Redirect("/platform/families")
+			}).Name("families.export")
 			p.Get("/families/{family}", platform.FamiliesShow).Name("families.show")
 			p.Patch("/families/{family}/plan-override", platform.UpdatePlanOverride).Name("families.plan-override")
 			p.Post("/families/{family}/archive", platform.Archive).Name("families.archive")
@@ -188,6 +187,8 @@ func Web(route *routing.Router, cfg *config.Config) {
 			p.Post("/feature-flags/{flag}/toggle", platform.FeatureFlagsToggle).Name("feature-flags.toggle")
 			p.Post("/feature-flags/{flag}/activate", platform.FeatureFlagsActivate).Name("feature-flags.activate")
 			p.Post("/feature-flags/{flag}/deactivate", platform.FeatureFlagsDeactivate).Name("feature-flags.deactivate")
+			p.Post("/feature-flags/{flag}/users", platform.FeatureFlagsActivateUser).Name("feature-flags.users.activate")
+			p.Delete("/feature-flags/{flag}/users/{user}", platform.FeatureFlagsDeactivateUser).Name("feature-flags.users.deactivate")
 		})
 
 	// =========================================================================

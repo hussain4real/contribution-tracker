@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"go.laravel.com/date"
-	"go.laravel.com/feature"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
 	"go.laravel.com/urls"
@@ -254,8 +253,8 @@ func authorizeAccess(r *web.Request) (*models.Family, *web.Response) {
 		return nil, web.Abort(http.StatusForbidden)
 	}
 
-	family := resolveFamily(r, user)
-	if family == nil {
+	family, err := familymw.RequireFamily(r)
+	if err != nil {
 		return nil, web.Abort(http.StatusForbidden)
 	}
 
@@ -276,7 +275,7 @@ func authorizeAccess(r *web.Request) (*models.Family, *web.Response) {
 		return nil, web.Abort(http.StatusForbidden)
 	}
 
-	active, err := feature.For(feature.Global{}).Active(r, features.PredictiveAnalytics)
+	active, err := features.IsActiveForUser(r, user, features.PredictiveAnalytics)
 	if err != nil {
 		return nil, web.Fail(err)
 	}
@@ -285,27 +284,6 @@ func authorizeAccess(r *web.Request) (*models.Family, *web.Response) {
 	}
 
 	return family, nil
-}
-
-func resolveFamily(r *web.Request, user *models.User) *models.Family {
-	if f := familymw.CurrentFamily(r); f != nil {
-		return f
-	}
-	if user.CurrentFamily != nil {
-		return user.CurrentFamily
-	}
-	if user.Family != nil {
-		return user.Family
-	}
-	fid, ok := user.CurrentFamilyIDOrDefault()
-	if !ok {
-		return nil
-	}
-	f, err := model.Query[models.Family]().WhereEq("id", fid).First(r)
-	if err != nil {
-		return nil
-	}
-	return &f
 }
 
 func parsePeriod(period string) (int, int, bool) {

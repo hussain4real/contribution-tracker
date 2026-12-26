@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 
+	"go.laravel.com/auth"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
@@ -45,7 +46,7 @@ func Reverse(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if err := policies.ReversePaymentBatch(&batch)(r, user); err != nil {
+	if err := auth.Authorize(r, policies.ReversePaymentBatch(&batch)); err != nil {
 		return web.Fail(err)
 	}
 
@@ -74,7 +75,7 @@ func Receipt(r *web.Request) *web.Response {
 	if err := model.Load(r, &batch, "family", "membership"); err != nil {
 		return web.Fail(err)
 	}
-	if err := policies.ViewPaymentBatch(&batch)(r, user); err != nil {
+	if err := auth.Authorize(r, policies.ViewPaymentBatch(&batch)); err != nil {
 		return web.Fail(err)
 	}
 	if batch.Family == nil {

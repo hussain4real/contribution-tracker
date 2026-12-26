@@ -8,9 +8,9 @@ import (
 	"math/big"
 	"net/http"
 	"strings"
-	"time"
 
 	"go.laravel.com/auth"
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/event"
 	"go.laravel.com/hash"
@@ -98,7 +98,7 @@ func RegisterStore(r *web.Request) *web.Response {
 }
 
 func createUserWithNewFamily(ctx context.Context, form RegisterForm, hashedPassword string) (models.User, error) {
-	now := time.Now().UTC()
+	now := date.Now(ctx).UTC()
 	trialEnds := now.AddDate(0, 6, 0)
 	familyName := strings.TrimSpace(form.FamilyName)
 	if familyName == "" {
@@ -180,7 +180,7 @@ func createUserWithNewFamily(ctx context.Context, form RegisterForm, hashedPassw
 }
 
 func createUserViaInvitation(ctx context.Context, form RegisterForm, hashedPassword string) (models.User, error) {
-	now := time.Now().UTC()
+	now := date.Now(ctx).UTC()
 	token := strings.TrimSpace(form.InvitationToken)
 
 	invitation, err := model.Query[models.FamilyInvitation]().

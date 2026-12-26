@@ -12,7 +12,6 @@ import (
 
 	"go.laravel.com/date"
 	"go.laravel.com/db"
-	"go.laravel.com/feature"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
 	"go.laravel.com/validation"
@@ -100,7 +99,7 @@ func Show(r *web.Request) *web.Response {
 		pendingCampaigns, _ = loadPendingCampaignObligations(r, user, family)
 	}
 
-	autopayFlag, _ := feature.For(feature.Global{}).Active(r, features.PaystackAutopay)
+	autopayFlag, _ := features.IsActiveForUser(r, user, features.PaystackAutopay)
 	canSaveCard := plans.AllowsFrom(ent, plans.Autopay) && autopayFlag
 
 	monthlyAmount := int64(0)
@@ -147,7 +146,7 @@ func Initiate(r *web.Request) *web.Response {
 	}
 
 	ent, _ := plans.ForFamily(r, family)
-	autopayFlag, _ := feature.For(feature.Global{}).Active(r, features.PaystackAutopay)
+	autopayFlag, _ := features.IsActiveForUser(r, user, features.PaystackAutopay)
 	saveAuth := form.SaveAuthorization && plans.AllowsFrom(ent, plans.Autopay) && autopayFlag
 
 	if form.CampaignObligationID != nil && *form.CampaignObligationID > 0 {

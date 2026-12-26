@@ -80,6 +80,11 @@ type QuotaStatus struct {
 	Error     *string `json:"error,omitzero"`
 }
 
+type IndexQuery struct {
+	Conversation string `json:"conversation"`
+	Prompt       string `json:"prompt"`
+}
+
 type StreamForm struct {
 	Message           string            `json:"message"`
 	ConversationID    string            `json:"conversation_id"`
@@ -177,7 +182,8 @@ func Index(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	activeID := strings.TrimSpace(r.URL.Query().Get("conversation"))
+	query, _ := r.Query[IndexQuery]()
+	activeID := strings.TrimSpace(query.Conversation)
 	messages := []MessageItem{}
 	var pendingApproval *agents.PendingApprovalState
 	readOnly := false
@@ -223,7 +229,7 @@ func Index(r *web.Request) *web.Response {
 	}
 
 	initialPrompt := ""
-	if r.URL.Query().Get("prompt") == "invite" {
+	if query.Prompt == "invite" {
 		initialPrompt = "Help me invite a family member."
 	}
 
@@ -684,19 +690,15 @@ func loadAIQuotaStatus(ctx context.Context, family *models.Family) (QuotaStatus,
 }
 
 func enforceAIQuota(ctx context.Context, family *models.Family) (*web.Response, error) {
-	quota, err := loadAIQuotaStatus(ctx, family)
+	msg, err := plans.AIQuotaError(ctx, family)
 	if err != nil {
 		return nil, err
 	}
-	if !quota.Exhausted {
+	if msg == nil {
 		return nil, nil
 	}
 
-	msg := "Your plan's monthly AI limit has been reached. Upgrade your plan or wait until next month."
-	if quota.Error != nil && *quota.Error != "" {
-		msg = *quota.Error
-	}
-	return web.JSON(map[string]any{"message": msg}).WithStatus(http.StatusTooManyRequests), nil
+	return web.JSON(map[string]any{"message": *msg}).WithStatus(http.StatusTooManyRequests), nil
 }
 
 func isTranscriptionAvailable(ctx context.Context) bool {

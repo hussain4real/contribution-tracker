@@ -11,6 +11,7 @@ import (
 	"strings"
 	"uuid"
 
+	"go.laravel.com/auth"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
@@ -75,7 +76,7 @@ func Index(r *web.Request) *web.Response {
 	if user == nil || family == nil {
 		return web.Abort(http.StatusForbidden)
 	}
-	if err := policies.ViewAnyPaymentProof()(r, user); err != nil {
+	if err := auth.Authorize(r, policies.ViewAnyPaymentProof()); err != nil {
 		return web.Fail(err)
 	}
 
@@ -177,7 +178,7 @@ func Store(r *web.Request) *web.Response {
 	if user == nil || family == nil || membership == nil {
 		return web.Abort(http.StatusForbidden)
 	}
-	if err := policies.CreatePaymentProof()(r, user); err != nil {
+	if err := auth.Authorize(r, policies.CreatePaymentProof()); err != nil {
 		return web.Fail(err)
 	}
 
@@ -372,7 +373,7 @@ func Download(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if err := policies.ViewPaymentProof(&proof)(r, user); err != nil {
+	if err := auth.Authorize(r, policies.ViewPaymentProof(&proof)); err != nil {
 		return web.Fail(err)
 	}
 	if !proof.Ready {
@@ -403,7 +404,7 @@ func Approve(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if err := policies.ReviewPaymentProof(&proof)(r, user); err != nil {
+	if err := auth.Authorize(r, policies.ReviewPaymentProof(&proof)); err != nil {
 		return web.Fail(err)
 	}
 
@@ -425,7 +426,7 @@ func Reject(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if err := policies.ReviewPaymentProof(&proof)(r, user); err != nil {
+	if err := auth.Authorize(r, policies.ReviewPaymentProof(&proof)); err != nil {
 		return web.Fail(err)
 	}
 

@@ -76,7 +76,7 @@ func ArchiveStore(r *web.Request) *web.Response {
 		return web.RedirectRoute("family.archive.show", "current_family", family.Slug).
 			With("success", "Family archived. Restore and export remain available for 30 days.")
 	}
-	return web.Redirect("/"+family.Slug+"/family/archive").
+	return web.Redirect("/f/"+family.Slug+"/family/archive").
 		With("success", "Family archived. Restore and export remain available for 30 days.")
 }
 
@@ -94,7 +94,7 @@ func ArchiveRestore(r *web.Request) *web.Response {
 	if urls.Has(r, "dashboard") {
 		return web.RedirectRoute("dashboard", "current_family", family.Slug).With("success", "Family restored.")
 	}
-	return web.Redirect("/"+family.Slug+"/dashboard").With("success", "Family restored.")
+	return web.Redirect("/f/"+family.Slug+"/dashboard").With("success", "Family restored.")
 }
 
 // ArchiveExport streams a full JSON archive export for family admins.

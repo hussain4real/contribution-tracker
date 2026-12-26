@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"go.laravel.com/auth"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
@@ -373,7 +374,7 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if err := policies.ViewContribution(&contrib)(r, user); err != nil {
+	if err := auth.Authorize(r, policies.ViewContribution(&contrib)); err != nil {
 		return web.Fail(err)
 	}
 
@@ -468,7 +469,7 @@ func Generate(r *web.Request) *web.Response {
 	if user == nil || family == nil {
 		return web.Abort(http.StatusForbidden)
 	}
-	if err := policies.CreateContribution()(r, user); err != nil {
+	if err := auth.Authorize(r, policies.CreateContribution()); err != nil {
 		return web.Fail(err)
 	}
 

@@ -12,6 +12,7 @@ import (
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
+	"go.laravel.com/mail"
 	"go.laravel.com/model"
 	"go.laravel.com/urls"
 	"go.laravel.com/validation"
@@ -20,8 +21,10 @@ import (
 
 	"app/enums"
 	"app/finance"
+	"app/mails"
 	"app/models"
 	"app/plans"
+	"app/services"
 )
 
 type InvitationIndexQuery struct {
@@ -187,6 +190,33 @@ func InvitationStore(r *web.Request) *web.Response {
 		return web.Back().With("error", err.Error())
 	}
 
+	acceptURL := r.Root() + "/invitations/" + inv.Token + "/accept"
+	if urls.Has(r, "invitations.accept") {
+		if u, err := urls.Route(r, "invitations.accept", "token", inv.Token); err == nil {
+			acceptURL = u
+		}
+	}
+
+	if inv.DeliveryMethod == enums.InvitationDeliveryMethodWhatsApp && inv.WhatsappPhone != nil && *inv.WhatsappPhone != "" {
+		if svc := services.From(r); svc != nil && svc.WhatsApp != nil {
+			res := svc.WhatsApp.SendInvitation(r, *inv.WhatsappPhone, family.Name, inv.Role.Label(), acceptURL)
+			if !res.Success && res.Error != "" {
+				return web.Back().With("error", "Invitation created, but WhatsApp delivery failed: "+res.Error)
+			}
+		}
+	} else if inv.Email != nil && *inv.Email != "" {
+		if err := mail.To(mail.Addr(*inv.Email)).Send(r, mails.FamilyInvitationMail{
+			Invitation: *inv,
+			FamilyName: family.Name,
+			RoleLabel:  inv.Role.Label(),
+			ExpiresAt:  inv.ExpiresAt.Format("Jan 2, 2006"),
+			AcceptURL:  acceptURL,
+		}); err != nil {
+			r.Report(err)
+			return web.Back().With("error", "Invitation created, but email delivery failed. You can share the invite link directly.")
+		}
+	}
+
 	return web.Back().With("success", fmt.Sprintf("Invitation sent to %s via %s.", inv.Contact(), inv.DeliveryMethod.Label()))
 }
 
@@ -316,7 +346,7 @@ func Accept(r *web.Request) *web.Response {
 		if urls.Has(r, "dashboard") {
 			return web.RedirectRoute("dashboard", "current_family", fam.Slug).With("success", "You joined "+fam.Name+".")
 		}
-		return web.Redirect("/"+fam.Slug+"/dashboard").With("success", "You joined "+fam.Name+".")
+		return web.Redirect("/f/"+fam.Slug+"/dashboard").With("success", "You joined "+fam.Name+".")
 	}
 
 	if user == nil && r.HasSession() {

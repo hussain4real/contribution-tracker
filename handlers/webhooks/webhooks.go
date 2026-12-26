@@ -18,9 +18,12 @@ import (
 )
 
 type whatsAppVerifyQuery struct {
-	Mode      string `json:"hub_mode"`
-	Token     string `json:"hub_verify_token"`
-	Challenge string `json:"hub_challenge"`
+	DotMode      string `json:"hub.mode"`
+	DotToken     string `json:"hub.verify_token"`
+	DotChallenge string `json:"hub.challenge"`
+	Mode         string `json:"hub_mode"`
+	Token        string `json:"hub_verify_token"`
+	Challenge    string `json:"hub_challenge"`
 }
 
 func Paystack(r *web.Request) *web.Response {
@@ -57,17 +60,17 @@ func Paystack(r *web.Request) *web.Response {
 
 func WhatsAppVerify(r *web.Request) *web.Response {
 	q, _ := r.Query[whatsAppVerifyQuery]()
-	mode := q.Mode
+	mode := q.DotMode
 	if mode == "" {
-		mode = r.URL.Query().Get("hub.mode")
+		mode = q.Mode
 	}
-	token := q.Token
+	token := q.DotToken
 	if token == "" {
-		token = r.URL.Query().Get("hub.verify_token")
+		token = q.Token
 	}
-	challenge := q.Challenge
+	challenge := q.DotChallenge
 	if challenge == "" {
-		challenge = r.URL.Query().Get("hub.challenge")
+		challenge = q.Challenge
 	}
 
 	expectedToken := services.From(r).WhatsApp.Config().WebhookVerifyToken

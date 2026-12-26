@@ -188,7 +188,7 @@ func BudgetStore(r *web.Request) *web.Response {
 		return web.RedirectRoute("expense-budgets.index", "current_family", family.Slug, "month", form.Month).
 			With("success", "Monthly budget saved. Budget limits are advisory.")
 	}
-	return web.Redirect("/"+family.Slug+"/expense-budgets?month="+form.Month).
+	return web.Redirect("/f/"+family.Slug+"/expense-budgets?month="+form.Month).
 		With("success", "Monthly budget saved. Budget limits are advisory.")
 }
 

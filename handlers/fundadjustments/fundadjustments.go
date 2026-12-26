@@ -279,7 +279,7 @@ func Store(r *web.Request) *web.Response {
 	if urls.Has(r, "fund-adjustments.index") {
 		return web.RedirectRoute("fund-adjustments.index", "current_family", family.Slug).With("success", msg)
 	}
-	return web.Redirect("/"+family.Slug+"/fund-adjustments").With("success", msg)
+	return web.Redirect("/f/"+family.Slug+"/fund-adjustments").With("success", msg)
 }
 
 // Reverse appends an immutable reversal record for a fund adjustment.
@@ -307,20 +307,12 @@ func Reverse(r *web.Request) *web.Response {
 
 var errIdempotencyConflict = errors.New("idempotency conflict")
 
-func currentFamily(r *web.Request, user *models.User) *models.Family {
-	if f := familymw.CurrentFamily(r); f != nil {
-		return f
-	}
-	if user == nil {
+func currentFamily(r *web.Request, _ *models.User) *models.Family {
+	family, err := familymw.RequireFamily(r)
+	if err != nil {
 		return nil
 	}
-	if user.CurrentFamily != nil {
-		return user.CurrentFamily
-	}
-	if user.Family != nil {
-		return user.Family
-	}
-	return nil
+	return family
 }
 
 func can(r *web.Request, user *models.User, ability auth.Ability[models.User]) bool {
