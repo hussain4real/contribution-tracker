@@ -1,7 +1,11 @@
 package listeners
 
-import laravel "go.laravel.com"
+import (
+	laravel "go.laravel.com"
 
-var All = []laravel.Listener{
+	"app/agents"
+)
+
+var All = append([]laravel.Listener{
 	laravel.Listen(HandleExample),
-}
+}, agents.UsageListeners()...)

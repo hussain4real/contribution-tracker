@@ -58,16 +58,22 @@ func WithUsageActor(ctx context.Context, user *models.User, familyID *int64) con
 	})
 }
 
-func resolveUsageActor(ctx context.Context) (usageActor, bool) {
-	if a, ok := ctx.Value(usageActorKey{}).(usageActor); ok && a.UserID > 0 {
+func resolveUsageActor(ctx context.Context) (actor usageActor, ok bool) {
+	if a, found := ctx.Value(usageActorKey{}).(usageActor); found && a.UserID > 0 {
 		return a, true
 	}
+	defer func() {
+		if recover() != nil {
+			actor = usageActor{}
+			ok = false
+		}
+	}()
 	user := models.CurrentUser(ctx)
 	if user == nil {
 		return usageActor{}, false
 	}
 	var fid *int64
-	if id, ok := user.CurrentFamilyIDOrDefault(); ok {
+	if id, found := user.CurrentFamilyIDOrDefault(); found {
 		fid = &id
 	}
 	return usageActor{UserID: user.ID, FamilyID: fid}, true

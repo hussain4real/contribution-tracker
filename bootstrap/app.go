@@ -11,12 +11,14 @@ import (
 	"go.laravel.com/db/postgres"
 	"go.laravel.com/db/sqlite"
 	"go.laravel.com/inertia"
-	"go.laravel.com/web"
+	"go.laravel.com/notification"
 
+	"app/authflow"
 	"app/commands"
 	"app/database/migrations"
 	"app/database/schema"
 	"app/database/seeders"
+	"app/familymw"
 	"app/features"
 	"app/jobs"
 	"app/listeners"
@@ -24,6 +26,7 @@ import (
 	"app/resources"
 	"app/routes"
 	"app/services"
+	"app/webpush"
 )
 
 func Options() laravel.Options {
@@ -38,11 +41,17 @@ func Options() laravel.Options {
 			m.Web.Append(auth.Session[models.User]{})
 
 			m.Web.Append(inertia.Middleware{
-				Share:     share,
+				Share:     familymw.ShareInertiaProps,
 				ErrorPage: "Error",
 			})
 		},
 		Views: resources.Views,
+		Users: []laravel.UserProvider{
+			laravel.Users[models.User](authflow.Users{}),
+		},
+		NotificationChannels: []notification.Channel{
+			webpush.Channel,
+		},
 
 		Drivers:    []db.Driver{sqlite.Driver, postgres.Driver, mysql.Driver},
 		Migrations: migrations.All,
@@ -70,11 +79,4 @@ func Options() laravel.Options {
 
 		Services: laravel.BuildServices(services.New),
 	}
-}
-
-func share(r *web.Request) (inertia.Props, error) {
-	return inertia.Props{
-		"name":   config.From(r).App.Name,
-		"status": r.Session().Get("status"),
-	}, nil
 }
