@@ -1,0 +1,214 @@
+package whatsapp
+
+import (
+	"context"
+	"log/slog"
+	"strconv"
+	"time"
+
+	"go.laravel.com/db"
+	"go.laravel.com/model"
+
+	"app/models"
+)
+
+func ProcessWebhookPayload(ctx context.Context, payload map[string]any) error {
+	entries, ok := payload["entry"].([]any)
+	if !ok {
+		return nil
+	}
+
+	for _, rawEntry := range entries {
+		entry, ok := rawEntry.(map[string]any)
+		if !ok {
+			continue
+		}
+		changes, ok := entry["changes"].([]any)
+		if !ok {
+			continue
+		}
+		for _, rawChange := range changes {
+			change, ok := rawChange.(map[string]any)
+			if !ok {
+				continue
+			}
+			field, _ := change["field"].(string)
+			value, ok := change["value"].(map[string]any)
+			if !ok {
+				continue
+			}
+
+			switch field {
+			case "messages":
+				if err := handleMessagesChange(ctx, value); err != nil {
+					return err
+				}
+			case "message_template_status_update":
+				slog.InfoContext(ctx, "WhatsApp template status update",
+					"template_name", value["message_template_name"],
+					"event", value["event"],
+					"reason", value["reason"],
+				)
+			}
+		}
+	}
+
+	return nil
+}
+
+func handleMessagesChange(ctx context.Context, value map[string]any) error {
+	metadata, _ := value["metadata"].(map[string]any)
+	phoneNumberID, _ := metadata["phone_number_id"].(string)
+
+	if statuses, ok := value["statuses"].([]any); ok {
+		for _, raw := range statuses {
+			if status, ok := raw.(map[string]any); ok {
+				if err := updateDeliveryStatus(ctx, status); err != nil {
+					return err
+				}
+			}
+		}
+	}
+
+	if messages, ok := value["messages"].([]any); ok {
+		for _, raw := range messages {
+			if msg, ok := raw.(map[string]any); ok {
+				if err := recordInboundMessage(ctx, phoneNumberID, msg); err != nil {
+					return err
+				}
+			}
+		}
+	}
+
+	return nil
+}
+
+func updateDeliveryStatus(ctx context.Context, status map[string]any) error {
+	waID, _ := status["id"].(string)
+	newStatus, _ := status["status"].(string)
+	if waID == "" || newStatus == "" {
+		return nil
+	}
+
+	updates := db.Values{"status": newStatus}
+	if errs, ok := status["errors"].([]any); ok && len(errs) > 0 {
+		if first, ok := errs[0].(map[string]any); ok {
+			if code, ok := first["code"]; ok {
+				updates["error_code"] = stringifyScalar(code)
+			}
+			if title, ok := first["title"].(string); ok && title != "" {
+				updates["error_message"] = title
+			}
+		}
+	}
+
+	_, err := db.Table("whatsapp_messages").
+		WhereEq("wa_message_id", waID).
+		Update(ctx, updates)
+
+	return err
+}
+
+func recordInboundMessage(ctx context.Context, phoneNumberID string, msg map[string]any) error {
+	waID, _ := msg["id"].(string)
+	from, _ := msg["from"].(string)
+	msgType, _ := msg["type"].(string)
+	if msgType == "" {
+		msgType = "unknown"
+	}
+
+	if waID != "" {
+		exists, err := model.Query[models.WhatsAppMessage]().WhereEq("wa_message_id", waID).Exists(ctx)
+		if err != nil {
+			return err
+		}
+		if exists {
+			return nil
+		}
+	}
+
+	var body *string
+	if msgType == "text" {
+		if txt, ok := msg["text"].(map[string]any); ok {
+			if b, ok := txt["body"].(string); ok {
+				body = &b
+			}
+		}
+	}
+
+	var waTS *time.Time
+	if rawTS, ok := msg["timestamp"]; ok {
+		if sec, err := strconv.ParseInt(stringifyScalar(rawTS), 10, 64); err == nil && sec > 0 {
+			t := time.Unix(sec, 0).UTC()
+			waTS = &t
+		}
+	}
+
+	var userID, familyID *int64
+	if user, err := findUserByPhone(ctx, from); err == nil && user != nil {
+		id := user.ID
+		userID = &id
+		if user.CurrentFamilyID != nil {
+			fid := *user.CurrentFamilyID
+			familyID = &fid
+		} else if user.FamilyID != nil {
+			fid := *user.FamilyID
+			familyID = &fid
+		}
+	}
+
+	row := models.WhatsAppMessage{
+		Direction:   models.WhatsAppDirectionInbound,
+		From:        &from,
+		To:          &phoneNumberID,
+		Type:        msgType,
+		Body:        body,
+		Payload:     &db.JSON[map[string]any]{V: msg},
+		Status:      "received",
+		FamilyID:    familyID,
+		UserID:      userID,
+		WATimestamp: waTS,
+	}
+	if waID != "" {
+		row.WAMessageID = &waID
+	}
+
+	return model.Create(ctx, &row)
+}
+
+func findUserByPhone(ctx context.Context, phone string) (*models.User, error) {
+	normalised := NormalisePhone(phone)
+	if normalised == "" {
+		return nil, nil
+	}
+
+	users, err := model.Query[models.User]().
+		WhereNotNull("whatsapp_phone").
+		Get(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	for i := range users {
+		if users[i].WhatsappPhone != nil && NormalisePhone(*users[i].WhatsappPhone) == normalised {
+			return &users[i], nil
+		}
+	}
+
+	return nil, nil
+}
+
+func stringifyScalar(v any) string {
+	switch s := v.(type) {
+	case string:
+		return s
+	case float64:
+		return strconv.FormatInt(int64(s), 10)
+	case int64:
+		return strconv.FormatInt(s, 10)
+	case int:
+		return strconv.Itoa(s)
+	default:
+		return ""
+	}
+}

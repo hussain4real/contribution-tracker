@@ -1,3 +1,11 @@
 package jobs
 
-var All = []any{}
+var All = []any{
+	GenerateScheduledReport{},
+	ProcessAutopayCharge{},
+	ProcessPaystackWebhook{},
+	ProcessWhatsAppWebhook{},
+	PurgeArchivedFamily{},
+	SendPaymentReceipt{},
+	SyncPaystackSubaccount{},
+}

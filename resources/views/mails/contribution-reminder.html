@@ -1,0 +1,38 @@
+{{template "mail::layout" .}}
+
+{{define "content"}}
+<h1>{{if .IsFollowUp}}Payment Follow-up{{else}}Payment Reminder{{end}}</h1>
+<p>Hi {{.UserName}},</p>
+
+{{if .IsFollowUp}}
+<p>This is a follow-up reminder that your <strong>{{.PeriodLabel}}</strong> contribution for <strong>{{.FamilyName}}</strong> is due on <strong>{{.DueDate}}</strong> and has not been fully paid.</p>
+{{else}}
+<p>This is a friendly reminder that your <strong>{{.PeriodLabel}}</strong> contribution for <strong>{{.FamilyName}}</strong> is due on <strong>{{.DueDate}}</strong>.</p>
+{{end}}
+
+<p><strong>Contribution Details:</strong></p>
+
+{{template "mail::table" (render "details" .)}}
+
+<p>The remaining balance includes unpaid contributions from previous months plus the balance for {{.PeriodLabel}}.</p>
+
+{{template "mail::button" (dict
+    "Label" "View My Contributions"
+    "URL" .ContributionsURL
+)}}
+
+<p>Please make your payment before the due date to avoid being marked as overdue.</p>
+<p>Thanks,<br>{{config.App.Name}}</p>
+{{end}}
+
+{{define "details"}}
+<table>
+<tr><td><strong>Period</strong></td><td>{{.PeriodLabel}}</td></tr>
+<tr><td><strong>Expected Amount</strong></td><td>{{.ExpectedAmount}}</td></tr>
+<tr><td><strong>Amount Paid</strong></td><td>{{.AmountPaid}}</td></tr>
+<tr><td><strong>Period Balance</strong></td><td>{{.PeriodBalance}}</td></tr>
+<tr><td><strong>Previous Unpaid Balance</strong></td><td>{{.PreviousBalance}}</td></tr>
+<tr><td><strong>Remaining Balance</strong></td><td>{{.RemainingBalance}}</td></tr>
+<tr><td><strong>Due Date</strong></td><td>{{.DueDate}}</td></tr>
+</table>
+{{end}}

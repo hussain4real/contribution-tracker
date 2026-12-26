@@ -1,0 +1,28 @@
+{{template "mail::layout" .}}
+
+{{define "content"}}
+<h1>Payment Receipt #{{.Batch.ReceiptNumber}}</h1>
+<p>Hi {{.Batch.MemberName}},</p>
+<p>Your payment to <strong>{{.FamilyName}}</strong> has been recorded. Your PDF receipt is attached.</p>
+
+{{template "mail::table" (render "details" .)}}
+
+{{if .ReceiptURL}}
+{{template "mail::button" (dict
+    "Label" "View Payment Receipt"
+    "URL" .ReceiptURL
+)}}
+{{end}}
+
+<p>Sign in to your FamilyFund account to view your receipt online.</p>
+<p>Thanks,<br>{{.FamilyName}}</p>
+{{end}}
+
+{{define "details"}}
+<table>
+<tr><td><strong>Amount received</strong></td><td>{{.Amount}}</td></tr>
+<tr><td><strong>Payment date</strong></td><td>{{.PaidAt}}</td></tr>
+<tr><td><strong>Payment method</strong></td><td>{{.MethodLabel}}</td></tr>
+{{if .Batch.Reference}}<tr><td><strong>Reference</strong></td><td>{{.Batch.Reference}}</td></tr>{{end}}
+</table>
+{{end}}
