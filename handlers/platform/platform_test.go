@@ -77,6 +77,9 @@ func newPlatformClient(t *testing.T) *laraveltest.Client {
 				g.Post("/feature-flags/{flag}/activate", platform.FeatureFlagsActivate)
 				g.Post("/feature-flags/{flag}/deactivate", platform.FeatureFlagsDeactivate)
 			})
+		route.Get("/f/{current_family}/dashboard", func(r *web.Request) *web.Response {
+			return web.Text("family-dashboard")
+		})
 	}
 
 	return laraveltest.New(t, opts,
@@ -312,7 +315,7 @@ func TestDashboardStatsAndRecentLists(t *testing.T) {
 					Equals("formatted_total_expenses", "₦2,000").
 					Etc()
 			}).
-				Equals("familyDashboardUrl", "/ada-family/dashboard").
+				Equals("familyDashboardUrl", "/f/ada-family/dashboard").
 				Count("recentFamilies", 1).
 				First("recentFamilies", func(f *webtest.JSON) {
 					f.Equals("name", "Ada Family").Equals("members_count", 2).Etc()
@@ -403,7 +406,7 @@ func TestImpersonationFlowAndGuards(t *testing.T) {
 	// Impersonate succeeds and redirects to target family dashboard.
 	client.ActingAs(&admin).
 		Post(fmt.Sprintf("/platform/users/%d/impersonate", member.ID), nil).
-		AssertRedirect("/target-family/dashboard")
+		AssertRedirect("/f/target-family/dashboard")
 
 	// While impersonating, member cannot access /platform.
 	client.Get("/platform").AssertStatus(http.StatusForbidden)

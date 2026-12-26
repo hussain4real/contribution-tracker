@@ -1,7 +1,6 @@
 package inbox_test
 
 import (
-	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -12,6 +11,7 @@ import (
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 	"go.laravel.com/routing"
+	"go.laravel.com/webtest"
 
 	"app/bootstrap"
 	"app/enums"
@@ -158,36 +158,21 @@ func TestInboxRoleGateAndThreadGrouping(t *testing.T) {
 		AssertStatus(http.StatusForbidden)
 
 	// Financial Secretary can access.
-	res := fx.client.ActingAs(&fx.secretary).
-		WithHeader("X-Inertia", "true").
-		Get("/inbox/whatsapp")
-	res.AssertOK()
-
-	var page struct {
-		Component string `json:"component"`
-		Props     struct {
-			Threads []inbox.ThreadSummary `json:"threads"`
-		} `json:"props"`
-	}
-	if err := json.Unmarshal([]byte(res.Body), &page); err != nil {
-		t.Fatalf("unmarshal inertia payload: %v", err)
-	}
-	if page.Component != "Inbox/Index" {
-		t.Fatalf("component = %q, want Inbox/Index", page.Component)
-	}
-	if len(page.Props.Threads) != 2 {
-		t.Fatalf("got %d threads, want 2: %+v", len(page.Props.Threads), page.Props.Threads)
-	}
-	first := page.Props.Threads[0]
-	if first.Phone != "2348011111111" || first.MessageCount != 2 {
-		t.Fatalf("unexpected first thread: %+v", first)
-	}
-	if first.LastBody == nil || *first.LastBody != "Hello back!" {
-		t.Fatalf("expected latest body from outbound reply, got %v", first.LastBody)
-	}
-	if first.MemberName == nil || *first.MemberName != fx.member.Name {
-		t.Fatalf("expected member name %q, got %v", fx.member.Name, first.MemberName)
-	}
+	fx.client.ActingAs(&fx.secretary).
+		Get("/inbox/whatsapp").
+		AssertOK().
+		AssertInertia("Inbox/Index").
+		AssertInertiaMatches(func(props *webtest.JSON) {
+			props.Count("threads", 2).
+				First("threads", func(first *webtest.JSON) {
+					first.Equals("phone", "2348011111111").
+						Equals("message_count", 2).
+						Equals("last_body", "Hello back!").
+						Equals("member_name", fx.member.Name).
+						Etc()
+				}).
+				Etc()
+		})
 }
 
 func TestShowNormalizesPhoneAndComputesReplyWindow(t *testing.T) {
@@ -197,36 +182,26 @@ func TestShowNormalizesPhoneAndComputesReplyWindow(t *testing.T) {
 	seedMessage(t, fx, models.WhatsAppDirectionInbound, "2348011111111", "123456789", "Recent question", "received", &fx.member.ID, now.Add(-1*time.Hour))
 	seedMessage(t, fx, models.WhatsAppDirectionInbound, "2348099999999", "123456789", "Old question", "received", nil, now.Add(-26*time.Hour))
 
-	res := fx.client.ActingAs(&fx.admin).
-		WithHeader("X-Inertia", "true").
-		Get("/inbox/whatsapp/+234-801-111-1111")
-	res.AssertOK()
+	fx.client.ActingAs(&fx.admin).
+		Get("/inbox/whatsapp/+234-801-111-1111").
+		AssertOK().
+		AssertInertia("Inbox/Thread").
+		AssertInertiaMatches(func(props *webtest.JSON) {
+			props.Equals("phone", "2348011111111").
+				Equals("canReply", true).
+				Count("messages", 1).
+				Etc()
+		})
 
-	var page struct {
-		Component string `json:"component"`
-		Props     struct {
-			Phone    string                `json:"phone"`
-			CanReply bool                  `json:"canReply"`
-			Messages []inbox.ThreadMessage `json:"messages"`
-		} `json:"props"`
-	}
-	if err := json.Unmarshal([]byte(res.Body), &page); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if page.Component != "Inbox/Thread" || page.Props.Phone != "2348011111111" || !page.Props.CanReply || len(page.Props.Messages) != 1 {
-		t.Fatalf("unexpected thread props: %+v", page)
-	}
-
-	oldRes := fx.client.ActingAs(&fx.admin).
-		WithHeader("X-Inertia", "true").
-		Get("/inbox/whatsapp/2348099999999")
-	oldRes.AssertOK()
-	if err := json.Unmarshal([]byte(oldRes.Body), &page); err != nil {
-		t.Fatalf("unmarshal old thread: %v", err)
-	}
-	if page.Props.CanReply {
-		t.Fatalf("expected canReply=false for >24h old inbound message")
-	}
+	fx.client.ActingAs(&fx.admin).
+		Get("/inbox/whatsapp/2348099999999").
+		AssertOK().
+		AssertInertia("Inbox/Thread").
+		AssertInertiaMatches(func(props *webtest.JSON) {
+			props.Equals("phone", "2348099999999").
+				Equals("canReply", false).
+				Etc()
+		})
 
 	fx.client.ActingAs(&fx.admin).
 		Get("/inbox/whatsapp/not-a-phone").

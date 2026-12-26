@@ -22,6 +22,7 @@ import (
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 	"go.laravel.com/routing"
+	"go.laravel.com/webtest"
 
 	"app/agents"
 	"app/bootstrap"
@@ -203,42 +204,20 @@ func TestIndexListsScopedConversationsMessagesAndQuota(t *testing.T) {
 	seedConversation(t, ctx, "conv-other", otherOwner.UserID, "Other Member Chat")
 
 	res := fx.client.ActingAs(&fx.admin).
-		WithHeader("X-Inertia", "true").
 		Get("/ai?conversation=conv-owned")
-	res.AssertOK()
-
-	var page struct {
-		Component string         `json:"component"`
-		Props     map[string]any `json:"props"`
-	}
-	if err := json.Unmarshal([]byte(res.Body), &page); err != nil {
-		t.Fatalf("unmarshal inertia payload: %v", err)
-	}
-	if page.Component != "Ai/Chat" {
-		t.Fatalf("component = %q, want Ai/Chat", page.Component)
-	}
-
-	convs, _ := page.Props["conversations"].([]any)
-	if len(convs) != 2 {
-		t.Fatalf("got %d conversations, want 2 (owned + legacy), body=%s", len(convs), res.Body)
-	}
-	msgs, _ := page.Props["messages"].([]any)
-	if len(msgs) != 1 {
-		t.Fatalf("got %d messages, want 1", len(msgs))
-	}
-	if got := page.Props["activeConversationId"]; got != "conv-owned" {
-		t.Fatalf("activeConversationId = %v, want conv-owned", got)
-	}
-	if got := page.Props["transcriptionAvailable"]; got != true {
-		t.Fatalf("transcriptionAvailable = %v, want true", got)
-	}
-	if prompts, _ := page.Props["suggestedPrompts"].([]any); len(prompts) == 0 {
-		t.Fatalf("expected non-empty suggestedPrompts")
-	}
-	quota, _ := page.Props["aiQuota"].(map[string]any)
-	if quota["limit"] != float64(100) {
-		t.Fatalf("aiQuota.limit = %v, want 100", quota["limit"])
-	}
+	res.AssertOK().
+		AssertInertia("Ai/Chat").
+		AssertInertiaMatches(func(props *webtest.JSON) {
+			props.Count("conversations", 2).
+				Count("messages", 1).
+				Equals("activeConversationId", "conv-owned").
+				Equals("transcriptionAvailable", true).
+				Where("suggestedPrompts", func(prompts []any) bool { return len(prompts) > 0 }).
+				Scope("aiQuota", func(q *webtest.JSON) {
+					q.Equals("limit", 100).Etc()
+				}).
+				Etc()
+		})
 }
 
 func TestStreamStreamsSSEAndEnforcesQuotaAndAccess(t *testing.T) {
