@@ -37,7 +37,7 @@ func AssignFamilyCategory(ctx context.Context, membership *models.FamilyMembersh
 			return err
 		}
 
-		now := time.Now().UTC()
+		now := date.Now(ctx).UTC()
 		monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
 		if !effectiveImmediately {
 			monthStart = addMonthsNoOverflow(monthStart, 1)
@@ -153,7 +153,7 @@ func ArchiveFamily(ctx context.Context, family *models.Family, actor *models.Use
 
 	var result *models.Family
 	err := db.Transaction(ctx, func(ctx context.Context) error {
-		now := time.Now().UTC()
+		now := date.Now(ctx).UTC()
 		purgeAfter := now.AddDate(0, 0, 30)
 		actorID := actor.ID
 		trimmed := strings.TrimSpace(reason)
@@ -188,7 +188,7 @@ func RestoreFamily(ctx context.Context, family *models.Family) (*models.Family, 
 	if !family.IsArchived() {
 		return family, nil
 	}
-	if family.PurgeAfter != nil && family.PurgeAfter.Before(time.Now().UTC()) {
+	if family.PurgeAfter != nil && family.PurgeAfter.Before(date.Now(ctx).UTC()) {
 		return nil, errors.New("the 30-day restoration window has expired")
 	}
 
@@ -197,7 +197,7 @@ func RestoreFamily(ctx context.Context, family *models.Family) (*models.Family, 
 		"archived_by":    nil,
 		"archive_reason": nil,
 		"purge_after":    nil,
-		"updated_at":     time.Now().UTC(),
+		"updated_at":     date.Now(ctx).UTC(),
 	}); err != nil {
 		return nil, err
 	}
@@ -276,7 +276,7 @@ func OnboardNgoFamily(ctx context.Context, input OnboardNgoInput) (OnboardNgoRes
 			slug = fmt.Sprintf("%s-%s", slug, hex.EncodeToString(suffix))
 		}
 
-		trial := plans.NewTrial()
+		trial := plans.NewTrial(ctx)
 		fam := models.Family{
 			Name:           name,
 			Slug:           slug,
@@ -305,7 +305,7 @@ func OnboardNgoFamily(ctx context.Context, input OnboardNgoInput) (OnboardNgoRes
 			return err
 		}
 
-		now := time.Now().UTC()
+		now := date.Now(ctx).UTC()
 		adminWA := strings.TrimSpace(input.AdminWhatsApp)
 		secWA := strings.TrimSpace(input.FinancialSecretaryWhatsApp)
 
@@ -422,7 +422,7 @@ func SubscribeFamilyToPlan(ctx context.Context, client PaystackSubscriptionClien
 		if err != nil {
 			return SubscriptionInitResult{}, err
 		}
-		if err := model.Update(ctx, plan, db.Values{"paystack_plan_code": code, "updated_at": time.Now().UTC()}); err != nil {
+		if err := model.Update(ctx, plan, db.Values{"paystack_plan_code": code, "updated_at": date.Now(ctx).UTC()}); err != nil {
 			return SubscriptionInitResult{}, err
 		}
 		plan.PaystackPlanCode = &code
@@ -440,7 +440,7 @@ func SubscribeFamilyToPlan(ctx context.Context, client PaystackSubscriptionClien
 		if err != nil {
 			return SubscriptionInitResult{}, err
 		}
-		if err := model.Update(ctx, family, db.Values{"paystack_customer_code": code, "updated_at": time.Now().UTC()}); err != nil {
+		if err := model.Update(ctx, family, db.Values{"paystack_customer_code": code, "updated_at": date.Now(ctx).UTC()}); err != nil {
 			return SubscriptionInitResult{}, err
 		}
 		family.PaystackCustomerCode = &code

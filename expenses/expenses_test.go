@@ -3,6 +3,7 @@ package expenses
 import (
 	"testing"
 	"time"
+	"uuid"
 
 	"go.laravel.com/db"
 
@@ -43,5 +44,30 @@ func TestRequiredApprovals(t *testing.T) {
 	fam.ExpenseApprovalSettings = &invalid
 	if _, err = RequiredApprovals(&fam, 10000); err == nil {
 		t.Fatal("expected error for invalid approvers > 10")
+	}
+}
+
+func TestProviderFeeTransactionID(t *testing.T) {
+	key := PaystackFeeIdempotencyKey(42)
+	exp := &models.Expense{IdempotencyKey: &key}
+	got, ok := providerFeeTransactionID(exp)
+	if !ok || got != 42 {
+		t.Fatalf("providerFeeTransactionID(PaystackFeeIdempotencyKey(42)) = (%d, %v), want (42, true)", got, ok)
+	}
+
+	random := uuid.New()
+	if got, ok := providerFeeTransactionID(&models.Expense{IdempotencyKey: &random}); ok || got != 0 {
+		t.Fatalf("random UUID should not match provider fee key, got (%d, %v)", got, ok)
+	}
+	if got, ok := providerFeeTransactionID(&models.Expense{}); ok || got != 0 {
+		t.Fatalf("nil key should not match provider fee key, got (%d, %v)", got, ok)
+	}
+	if got, ok := parseProviderFeeKey("paystack-fee:123"); !ok || got != 123 {
+		t.Fatalf("parseProviderFeeKey(\"paystack-fee:123\") = (%d, %v), want (123, true)", got, ok)
+	}
+	for _, bad := range []string{"paystack-fee:", "paystack-fee:0", "paystack-fee:-5", "paystack-fee:abc", "other:12"} {
+		if got, ok := parseProviderFeeKey(bad); ok || got != 0 {
+			t.Fatalf("parseProviderFeeKey(%q) = (%d, %v), want (0, false)", bad, got, ok)
+		}
 	}
 }

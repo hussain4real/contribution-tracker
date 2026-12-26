@@ -5,6 +5,7 @@ import (
 	"math"
 	"time"
 
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 
@@ -79,7 +80,7 @@ func BuildReport(ctx context.Context, campaign *models.Campaign) (CampaignReport
 		return CampaignReport{}, err
 	}
 
-	today := time.Now().UTC().Format("2006-01-02")
+	today := date.Now(ctx).UTC().Format("2006-01-02")
 	var expected, waived, collected int64
 	var settledCount int
 	overdue := make([]ObligationSummary, 0)
@@ -233,7 +234,7 @@ func buildVelocity(ctx context.Context, campaign *models.Campaign, totalCollecte
 	if campaign.ActivatedAt != nil {
 		start = *campaign.ActivatedAt
 	}
-	end := time.Now().UTC()
+	end := date.Now(ctx).UTC()
 	if campaign.ClosedAt != nil {
 		end = *campaign.ClosedAt
 	} else if campaign.CancelledAt != nil {

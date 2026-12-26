@@ -5,11 +5,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"math"
-	"time"
-
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
+	"math"
 
 	"app/audit"
 	"app/enums"
@@ -312,6 +311,6 @@ func refreshTransactionStatus(ctx context.Context, tx *models.BankTransaction) e
 		"status":          status,
 		"ignored_reason":  nil,
 		"disputed_reason": nil,
-		"updated_at":      time.Now().UTC(),
+		"updated_at":      date.Now(ctx).UTC(),
 	})
 }

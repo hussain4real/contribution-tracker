@@ -185,11 +185,11 @@ func NewAiFamilyWorkflows() *AiFamilyWorkflows {
 	return &AiFamilyWorkflows{}
 }
 
-func (w *AiFamilyWorkflows) now() time.Time {
+func (w *AiFamilyWorkflows) now(ctx context.Context) time.Time {
 	if w != nil && w.Now != nil {
 		return w.Now()
 	}
-	return time.Now()
+	return date.Now(ctx)
 }
 
 // Available returns the permitted operations and their allowed field names for
@@ -298,7 +298,7 @@ func (w *AiFamilyWorkflows) Read(ctx context.Context, actor *models.User, family
 		"data":       data,
 		"source_url": familyRouteURL(fresh.Slug, path, queryParams),
 		"currency":   familyCurrency(fresh),
-		"as_of":      w.now().UTC().Format(time.RFC3339),
+		"as_of":      w.now(ctx).UTC().Format(time.RFC3339),
 	}, nil
 }
 
@@ -343,7 +343,7 @@ func (w *AiFamilyWorkflows) Apply(ctx context.Context, actor *models.User, famil
 
 	switch operation {
 	case "update_family_details":
-		updates := db.Values{"updated_at": w.now()}
+		updates := db.Values{"updated_at": w.now(ctx)}
 		if name, ok := change.Input["name"].(string); ok && strings.TrimSpace(name) != "" {
 			updates["name"] = strings.TrimSpace(name)
 		}
@@ -372,7 +372,7 @@ func (w *AiFamilyWorkflows) Apply(ctx context.Context, actor *models.User, famil
 		if slug == "" {
 			slug = "category-" + str.Random(6)
 		}
-		now := w.now()
+		now := w.now(ctx)
 		if err := db.Table("family_categories").Insert(ctx, db.Values{
 			"family_id":      fresh.ID,
 			"name":           name,
@@ -388,7 +388,7 @@ func (w *AiFamilyWorkflows) Apply(ctx context.Context, actor *models.User, famil
 
 	case "update_category":
 		catID, _ := strconv.ParseInt(change.Targets["category"], 10, 64)
-		updates := db.Values{"updated_at": w.now()}
+		updates := db.Values{"updated_at": w.now(ctx)}
 		if name, ok := change.Input["name"].(string); ok && strings.TrimSpace(name) != "" {
 			updates["name"] = strings.TrimSpace(name)
 		}
@@ -458,7 +458,7 @@ func (w *AiFamilyWorkflows) Apply(ctx context.Context, actor *models.User, famil
 		if _, err := parseDateYMD(deadline); err != nil {
 			return nil, newStatusError(http.StatusUnprocessableEntity, "deadline must be YYYY-MM-DD.")
 		}
-		now := w.now()
+		now := w.now(ctx)
 		if err := db.Table("family_goals").Insert(ctx, db.Values{
 			"family_id":       fresh.ID,
 			"created_by":      actor.ID,
@@ -477,7 +477,7 @@ func (w *AiFamilyWorkflows) Apply(ctx context.Context, actor *models.User, famil
 
 	case "update_goal":
 		goalID, _ := strconv.ParseInt(change.Targets["family_goal"], 10, 64)
-		updates := db.Values{"updated_at": w.now()}
+		updates := db.Values{"updated_at": w.now(ctx)}
 		if name, ok := change.Input["name"].(string); ok && strings.TrimSpace(name) != "" {
 			updates["name"] = strings.TrimSpace(name)
 		}
@@ -513,11 +513,11 @@ func (w *AiFamilyWorkflows) Apply(ctx context.Context, actor *models.User, famil
 		archived, _ := change.Input["archived"].(bool)
 		var archivedAt any
 		if archived {
-			archivedAt = w.now()
+			archivedAt = w.now(ctx)
 		}
 		n, err := db.Table("family_goals").WhereEq("id", goalID).WhereEq("family_id", fresh.ID).Update(ctx, db.Values{
 			"archived_at": archivedAt,
-			"updated_at":  w.now(),
+			"updated_at":  w.now(ctx),
 		})
 		if err != nil {
 			return nil, err
@@ -533,7 +533,7 @@ func (w *AiFamilyWorkflows) Apply(ctx context.Context, actor *models.User, famil
 
 	case "update_member":
 		memberID, _ := strconv.ParseInt(change.Targets["member"], 10, 64)
-		updates := db.Values{"updated_at": w.now()}
+		updates := db.Values{"updated_at": w.now(ctx)}
 		if displayName, ok := change.Input["display_name"].(string); ok {
 			trimmed := strings.TrimSpace(displayName)
 			if trimmed == "" {
@@ -574,7 +574,7 @@ func (w *AiFamilyWorkflows) Apply(ctx context.Context, actor *models.User, famil
 			return nil, newStatusError(http.StatusUnprocessableEntity, "You cannot archive your own membership.")
 		}
 		reason, _ := change.Input["reason"].(string)
-		now := w.now()
+		now := w.now(ctx)
 		n, err := db.Table("family_members").WhereEq("family_id", fresh.ID).WhereEq("user_id", memberID).WhereNull("archived_at").Update(ctx, db.Values{
 			"archived_at":    now,
 			"archived_by":    actor.ID,
@@ -595,7 +595,7 @@ func (w *AiFamilyWorkflows) Apply(ctx context.Context, actor *models.User, famil
 			"archived_at":    nil,
 			"archived_by":    nil,
 			"archive_reason": nil,
-			"updated_at":     w.now(),
+			"updated_at":     w.now(ctx),
 		})
 		if err != nil {
 			return nil, err
@@ -607,7 +607,7 @@ func (w *AiFamilyWorkflows) Apply(ctx context.Context, actor *models.User, famil
 
 	case "review_onboarding_step":
 		step, _ := change.Input["step"].(string)
-		now := w.now()
+		now := w.now(ctx)
 		var col string
 		switch step {
 		case "details":
@@ -641,7 +641,7 @@ func (w *AiFamilyWorkflows) Apply(ctx context.Context, actor *models.User, famil
 		}
 		if _, err := db.Table("family_members").WhereEq("id", membership.ID).Update(ctx, db.Values{
 			"reminder_channels": string(encoded),
-			"updated_at":        w.now(),
+			"updated_at":        w.now(ctx),
 		}); err != nil {
 			return nil, err
 		}
@@ -682,7 +682,7 @@ func (w *AiFamilyWorkflows) PrepareReview(ctx context.Context, actor *models.Use
 	}
 
 	key := str.UUID7()
-	expiry := w.now().Add(DraftLifetime)
+	expiry := w.now(ctx).Add(DraftLifetime)
 	raw, err := json.Marshal(storedWorkflowReview{
 		User:      actor.ID,
 		Family:    family.ID,
@@ -1034,7 +1034,7 @@ func (w *AiFamilyWorkflows) queryReadData(ctx context.Context, actor *models.Use
 	case "budgets":
 		monthStr, _ := input["month"].(string)
 		if monthStr == "" {
-			monthStr = w.now().Format("2006-01") + "-01"
+			monthStr = w.now(ctx).Format("2006-01") + "-01"
 		} else if len(monthStr) == 7 {
 			monthStr += "-01"
 		}

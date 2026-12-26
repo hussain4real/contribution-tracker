@@ -14,6 +14,7 @@ import (
 	"uuid"
 
 	pdf "github.com/spatie/laravel-pdf-go"
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/storage"
@@ -114,7 +115,7 @@ func (s *ReportArtifactService) RenderCSV(report ReportData) ([]byte, error) {
 }
 
 func (s *ReportArtifactService) RenderPDF(ctx context.Context, family *models.Family, report ReportData) ([]byte, error) {
-	now := time.Now().UTC()
+	now := date.Now(ctx).UTC()
 	headers := make([]string, len(report.Columns))
 	for i, col := range report.Columns {
 		headers[i] = col.Label
@@ -247,7 +248,7 @@ func (s *ReportArtifactService) Receipt(ctx context.Context, family *models.Fami
 		Reversed:      hasReversal,
 		ReversedAt:    reversedAt,
 		Allocations:   allocViews,
-		GeneratedAt:   time.Now().UTC().Format("02 Jan 2006, 15:04 MST"),
+		GeneratedAt:   date.Now(ctx).UTC().Format("02 Jan 2006, 15:04 MST"),
 	}
 
 	contents, err := pdf.From(ctx).
@@ -290,7 +291,7 @@ func (s *ReportArtifactService) store(
 	branchID *int64,
 ) (models.ReportArtifact, error) {
 	id := uuid.NewV7()
-	now := time.Now().UTC()
+	now := date.Now(ctx).UTC()
 	if filename == "" {
 		filename = fmt.Sprintf("%s-%s.%s", slugify(reportType.Label()), now.Format("20060102-150405"), string(format))
 	}

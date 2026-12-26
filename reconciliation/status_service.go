@@ -3,11 +3,10 @@ package reconciliation
 import (
 	"context"
 	"errors"
-	"strings"
-	"time"
-
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
+	"strings"
 
 	"app/audit"
 	"app/enums"
@@ -56,7 +55,7 @@ func UpdateTransactionStatus(ctx context.Context, tx *models.BankTransaction, st
 			"status":          status,
 			"ignored_reason":  ignoredReason,
 			"disputed_reason": disputedReason,
-			"updated_at":      time.Now().UTC(),
+			"updated_at":      date.Now(ctx).UTC(),
 		}); err != nil {
 			return err
 		}

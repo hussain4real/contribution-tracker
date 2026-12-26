@@ -12,6 +12,7 @@ import (
 
 	"go.laravel.com/ai"
 	"go.laravel.com/cache"
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 
 	"app/models"
@@ -62,11 +63,11 @@ func NewAiToolApprovals() *AiToolApprovals {
 	return &AiToolApprovals{}
 }
 
-func (a *AiToolApprovals) now() time.Time {
+func (a *AiToolApprovals) now(ctx context.Context) time.Time {
 	if a != nil && a.Now != nil {
 		return a.Now()
 	}
-	return time.Now()
+	return date.Now(ctx)
 }
 
 // OwnerForMembership scopes persisted AI conversations to a specific family
@@ -148,7 +149,7 @@ func (a *AiToolApprovals) Pending(ctx context.Context, conversationID ai.Convers
 	return &PendingApprovalState{
 		ConversationID: conversationID,
 		MessageID:      msgRow.ID,
-		Expired:        !a.now().Before(updatedAt.Add(ApprovalLifetime)),
+		Expired:        !a.now(ctx).Before(updatedAt.Add(ApprovalLifetime)),
 		Calls:          calls,
 	}, nil
 }
@@ -251,7 +252,7 @@ func (a *AiToolApprovals) Consume(ctx context.Context, membership *models.Family
 		return false, err
 	}
 
-	activeFlag, err := isAiAssistantActive(ctx)
+	activeFlag, err := isAiAssistantActive(ctx, membership.User)
 	if err != nil || !activeFlag {
 		return false, err
 	}

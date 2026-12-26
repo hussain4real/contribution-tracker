@@ -7,36 +7,35 @@ import (
 	"math"
 	"net/url"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 
 	"go.laravel.com/db"
-	"go.laravel.com/feature"
 	"go.laravel.com/model"
 
 	"app/enums"
 	"app/features"
 	"app/models"
+	"app/plans"
 )
 
 const (
-	PlanFeatureBasicContributions = "basic_contributions"
-	PlanFeatureManualPayments     = "manual_payments"
-	PlanFeatureOnlinePayments     = "online_payments"
-	PlanFeatureEmailReminders     = "email_reminders"
-	PlanFeatureWebPushReminders   = "web_push_reminders"
-	PlanFeatureReports            = "reports"
-	PlanFeatureExports            = "exports"
-	PlanFeatureReconciliation     = "reconciliation"
-	PlanFeatureCampaigns          = "campaigns"
-	PlanFeaturePaymentProofs      = "payment_proofs"
-	PlanFeatureDisputes           = "disputes"
-	PlanFeatureAutopay            = "autopay"
-	PlanFeatureExpenseApprovals   = "expense_approvals"
-	PlanFeatureAiAssistant        = "ai_assistant"
-	PlanFeatureWhatsappReminders  = "whatsapp_reminders"
-	PlanFeatureWhatsappMessaging  = "whatsapp_messaging"
+	PlanFeatureBasicContributions = plans.BasicContributions
+	PlanFeatureManualPayments     = plans.ManualPayments
+	PlanFeatureOnlinePayments     = plans.OnlinePayments
+	PlanFeatureEmailReminders     = plans.EmailReminders
+	PlanFeatureWebPushReminders   = plans.WebPushReminders
+	PlanFeatureReports            = plans.Reports
+	PlanFeatureExports            = plans.Exports
+	PlanFeatureReconciliation     = plans.Reconciliation
+	PlanFeatureCampaigns          = plans.Campaigns
+	PlanFeaturePaymentProofs      = plans.PaymentProofs
+	PlanFeatureDisputes           = plans.Disputes
+	PlanFeatureAutopay            = plans.Autopay
+	PlanFeatureExpenseApprovals   = plans.ExpenseApprovals
+	PlanFeatureAiAssistant        = plans.AiAssistant
+	PlanFeatureWhatsappReminders  = plans.WhatsappReminders
+	PlanFeatureWhatsappMessaging  = plans.WhatsappMessaging
 )
 
 var (
@@ -213,8 +212,8 @@ func canManageRoles(membership *models.FamilyMembership) bool {
 	return membershipHasPermission(membership, enums.FamilyPermissionRolesManage)
 }
 
-func isAiAssistantActive(ctx context.Context) (bool, error) {
-	return feature.For(feature.Global{}).Active(ctx, features.AiAssistant)
+func isAiAssistantActive(ctx context.Context, user *models.User) (bool, error) {
+	return features.IsActiveForUser(ctx, user, features.AiAssistant)
 }
 
 type planAccess struct {
@@ -224,51 +223,14 @@ type planAccess struct {
 }
 
 func familyPlanAccess(ctx context.Context, family *models.Family) (planAccess, error) {
-	if family == nil {
-		return planAccess{}, nil
-	}
-
-	if family.PlatformPlanOverrideID != nil {
-		plan, err := model.Query[models.PlatformPlan]().WhereEq("id", *family.PlatformPlanOverrideID).First(ctx)
-		if err != nil {
-			if db.IsNotFound(err) {
-				return planAccess{}, nil
-			}
-			return planAccess{}, err
-		}
-		var feats []string
-		if plan.Features != nil {
-			feats = plan.Features.V
-		}
-		return planAccess{Features: feats, Configured: true, Inactive: false}, nil
-	}
-
-	if family.PlatformPlanID == nil {
-		return planAccess{Configured: false}, nil
-	}
-
-	plan, err := model.Query[models.PlatformPlan]().WhereEq("id", *family.PlatformPlanID).First(ctx)
+	ent, err := plans.ForFamily(ctx, family)
 	if err != nil {
-		if db.IsNotFound(err) {
-			return planAccess{Configured: false}, nil
-		}
 		return planAccess{}, err
 	}
-
-	var feats []string
-	if plan.Features != nil {
-		feats = plan.Features.V
-	}
-
-	now := time.Now()
-	inTrial := family.TrialEndsAt != nil && family.TrialEndsAt.After(now)
-	activeSub := family.HasActiveSubscription() && (family.CurrentPeriodEnd == nil || family.CurrentPeriodEnd.After(now))
-	inactive := !plan.IsFree() && !activeSub && !inTrial
-
 	return planAccess{
-		Features:   feats,
-		Configured: true,
-		Inactive:   inactive,
+		Features:   ent.Features,
+		Configured: ent.Configured,
+		Inactive:   ent.Inactive,
 	}, nil
 }
 
@@ -276,50 +238,31 @@ func familyAllowsPlanFeature(ctx context.Context, family *models.Family, feat st
 	if feat == "" {
 		return true, nil
 	}
-	access, err := familyPlanAccess(ctx, family)
-	if err != nil {
-		return false, err
-	}
-	if !access.Configured {
-		return true, nil
-	}
-	if access.Inactive {
-		return false, nil
-	}
-	return slices.Contains(access.Features, feat), nil
+	return plans.Allows(ctx, family, feat)
 }
 
 func memberLimitError(ctx context.Context, family *models.Family) (string, error) {
 	if family == nil {
 		return "", nil
 	}
-	var limit *int64
 	if family.MaxMembers != nil {
-		limit = family.MaxMembers
-	} else if family.PlatformPlanOverrideID != nil {
-		if plan, err := model.Query[models.PlatformPlan]().WhereEq("id", *family.PlatformPlanOverrideID).First(ctx); err == nil {
-			limit = plan.MaxMembers
+		count, err := db.Table("family_members").
+			WhereEq("family_id", family.ID).
+			WhereNull("archived_at").
+			Count(ctx)
+		if err != nil {
+			return "", err
 		}
-	} else if family.PlatformPlanID != nil {
-		if plan, err := model.Query[models.PlatformPlan]().WhereEq("id", *family.PlatformPlanID).First(ctx); err == nil {
-			limit = plan.MaxMembers
+		if int64(count) >= *family.MaxMembers {
+			return fmt.Sprintf("This family has reached its active member limit of %d.", *family.MaxMembers), nil
 		}
-	}
-	if limit == nil {
 		return "", nil
 	}
-
-	count, err := db.Table("family_members").
-		WhereEq("family_id", family.ID).
-		WhereNull("archived_at").
-		Count(ctx)
-	if err != nil {
+	msg, err := plans.MemberLimitError(ctx, family)
+	if err != nil || msg == nil {
 		return "", err
 	}
-	if int64(count) >= *limit {
-		return fmt.Sprintf("This family has reached its active member limit of %d.", *limit), nil
-	}
-	return "", nil
+	return *msg, nil
 }
 
 func requiredExpenseApprovals(family *models.Family, amount int64) (int, error) {

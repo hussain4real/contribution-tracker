@@ -7,6 +7,7 @@ import (
 	"sort"
 	"time"
 
+	"go.laravel.com/date"
 	"go.laravel.com/model"
 
 	"app/models"
@@ -214,7 +215,7 @@ func PreviewPaymentAllocation(ctx context.Context, member *models.User, family *
 		})
 	}
 
-	return ComputeAllocationPreview(buckets, amount, time.Now().UTC(), targetYear, targetMonth, func(year, month int64) (int64, error) {
+	return ComputeAllocationPreview(buckets, amount, date.Now(ctx).UTC(), targetYear, targetMonth, func(year, month int64) (int64, error) {
 		return expectedAmountForPeriod(ctx, membership, year, month)
 	})
 }

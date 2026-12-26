@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 
@@ -199,9 +200,9 @@ type OnboardingStatus struct {
 
 // OnboardingForFamily computes setup progress for family.
 func OnboardingForFamily(ctx context.Context, family *models.Family) (OnboardingStatus, error) {
-	settingsURL := fmt.Sprintf("/%s/settings", family.Slug)
-	invitationsURL := fmt.Sprintf("/%s/invitations?invite=1", family.Slug)
-	paymentsURL := fmt.Sprintf("/%s/payments", family.Slug)
+	settingsURL := fmt.Sprintf("/f/%s/settings", family.Slug)
+	invitationsURL := fmt.Sprintf("/f/%s/invitations?invite=1", family.Slug)
+	paymentsURL := fmt.Sprintf("/f/%s/payments", family.Slug)
 
 	cats, err := model.Query[models.FamilyCategory]().
 		WhereEq("family_id", family.ID).
@@ -216,7 +217,7 @@ func OnboardingForFamily(ctx context.Context, family *models.Family) (Onboarding
 		rules = append(rules, OnboardingRule{Name: c.Name, MonthlyAmount: c.MonthlyAmount})
 	}
 
-	now := time.Now().UTC()
+	now := date.Now(ctx).UTC()
 	invs, err := model.Query[models.FamilyInvitation]().WhereEq("family_id", family.ID).Get(ctx)
 	if err != nil {
 		return OnboardingStatus{}, err
@@ -355,7 +356,7 @@ func CreateInvitation(ctx context.Context, input CreateInvitationInput) (*models
 			WhereEq("family_id", input.Family.ID).
 			WhereEq("delivery_method", input.DeliveryMethod).
 			WhereNull("accepted_at").
-			Where("expires_at", ">", time.Now().UTC()).
+			Where("expires_at", ">", date.Now(ctx).UTC()).
 			WhereRaw("LOWER(email) = ?", lower).
 			Exists(ctx)
 		if err != nil {
@@ -388,7 +389,7 @@ func CreateInvitation(ctx context.Context, input CreateInvitationInput) (*models
 			WhereEq("family_id", input.Family.ID).
 			WhereEq("delivery_method", input.DeliveryMethod).
 			WhereNull("accepted_at").
-			Where("expires_at", ">", time.Now().UTC()).
+			Where("expires_at", ">", date.Now(ctx).UTC()).
 			WhereEq("whatsapp_phone", phone).
 			Exists(ctx)
 		if err != nil {
@@ -416,7 +417,7 @@ func CreateInvitation(ctx context.Context, input CreateInvitationInput) (*models
 		FamilyCategoryID: input.FamilyCategoryID,
 		Token:            hex.EncodeToString(tokBytes),
 		InvitedBy:        &input.InvitedBy.ID,
-		ExpiresAt:        time.Now().UTC().Add(input.ExpiresIn),
+		ExpiresAt:        date.Now(ctx).UTC().Add(input.ExpiresIn),
 	}
 	if err := model.Create(ctx, &inv); err != nil {
 		return nil, err

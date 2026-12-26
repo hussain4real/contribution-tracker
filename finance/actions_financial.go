@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 	"uuid"
 
 	"go.laravel.com/date"
@@ -110,7 +109,7 @@ func ReversePaymentBatch(ctx context.Context, batch *models.PaymentBatch, actor 
 		if ptxErr == nil {
 			if err := model.Update(ctx, &ptx, db.Values{
 				"status":     enums.TransactionStatusReversed,
-				"updated_at": time.Now().UTC(),
+				"updated_at": date.Now(ctx).UTC(),
 			}); err != nil {
 				return err
 			}
@@ -375,7 +374,7 @@ func ApprovePaymentProof(ctx context.Context, proof *models.PaymentProof, review
 			}
 		}
 
-		now := time.Now().UTC()
+		now := date.Now(ctx).UTC()
 		reviewerID := reviewer.ID
 		if err := model.Update(ctx, &lockedProof, db.Values{
 			"status":           enums.PaymentProofStatusApproved,
@@ -425,7 +424,7 @@ func RejectPaymentProof(ctx context.Context, proof *models.PaymentProof, reviewe
 		}
 
 		cleanReason := strings.TrimSpace(reason)
-		now := time.Now().UTC()
+		now := date.Now(ctx).UTC()
 		reviewerID := reviewer.ID
 		if err := model.Update(ctx, &locked, db.Values{
 			"status":           enums.PaymentProofStatusRejected,

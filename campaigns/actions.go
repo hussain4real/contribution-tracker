@@ -90,7 +90,7 @@ func ActivateCampaign(ctx context.Context, campaign *models.Campaign, actor *mod
 		}
 
 		if wasDraft {
-			now := time.Now().UTC()
+			now := date.Now(ctx).UTC()
 			if err := model.Update(ctx, &locked, db.Values{
 				"status":       enums.CampaignStatusActive,
 				"activated_at": now,
@@ -139,7 +139,7 @@ func CloseCampaign(ctx context.Context, campaign *models.Campaign, actor *models
 		if locked.Status != enums.CampaignStatusActive {
 			return errors.New("only active campaigns can be closed")
 		}
-		now := time.Now().UTC()
+		now := date.Now(ctx).UTC()
 		if err := model.Update(ctx, &locked, db.Values{
 			"status":     enums.CampaignStatusClosed,
 			"closed_at":  now,
@@ -191,7 +191,7 @@ func CancelCampaign(ctx context.Context, campaign *models.Campaign, actor *model
 		}
 
 		prev := string(locked.Status)
-		now := time.Now().UTC()
+		now := date.Now(ctx).UTC()
 		if err := model.Update(ctx, &locked, db.Values{
 			"status":              enums.CampaignStatusCancelled,
 			"cancelled_at":        now,
@@ -251,7 +251,7 @@ func UpdateActiveCampaignSchedule(ctx context.Context, campaign *models.Campaign
 			"due_date":              locked.DueDate.String(),
 		}
 
-		now := time.Now().UTC()
+		now := date.Now(ctx).UTC()
 		if err := model.Update(ctx, &locked, db.Values{
 			"name":                  input.Name,
 			"description":           input.Description,
@@ -264,7 +264,7 @@ func UpdateActiveCampaignSchedule(ctx context.Context, campaign *models.Campaign
 		}
 
 		if locked.Status == enums.CampaignStatusActive {
-			today := time.Now().UTC().Format("2006-01-02")
+			today := date.Now(ctx).UTC().Format("2006-01-02")
 			updates := db.Values{
 				"expected_amount": input.AmountPerObligation,
 				"updated_at":      now,

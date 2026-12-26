@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 
@@ -45,7 +46,7 @@ func AutoMatch(ctx context.Context, tx *models.BankTransaction, actor *models.Us
 	if len(suggestions) > 0 {
 		if err := model.Update(ctx, tx, db.Values{
 			"status":     enums.ReconciliationStatusSuggested,
-			"updated_at": time.Now().UTC(),
+			"updated_at": date.Now(ctx).UTC(),
 		}); err != nil {
 			return nil, err
 		}

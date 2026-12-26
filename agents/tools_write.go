@@ -8,12 +8,17 @@ import (
 	"time"
 
 	"go.laravel.com/ai"
+	"go.laravel.com/date"
 	"go.laravel.com/db"
+	"go.laravel.com/mail"
 	"go.laravel.com/model"
 	"go.laravel.com/str"
+	"go.laravel.com/urls"
 
 	"app/enums"
+	"app/mails"
 	"app/models"
+	"app/whatsapp"
 )
 
 const (
@@ -67,7 +72,7 @@ func RecordPaymentTool(user *models.User) ai.FunctionTool[RecordPaymentInput] {
 
 			paidAt := strings.TrimSpace(in.PaidAt)
 			if paidAt == "" {
-				paidAt = time.Now().UTC().Format("2006-01-02")
+				paidAt = date.Now(ctx).UTC().Format("2006-01-02")
 			}
 
 			allActive, err := model.Query[models.FamilyMembership]().
@@ -116,7 +121,7 @@ func RecordPaymentTool(user *models.User) ai.FunctionTool[RecordPaymentInput] {
 			}
 
 			if in.TargetYear != nil && in.TargetMonth != nil {
-				now := time.Now().UTC()
+				now := date.Now(ctx).UTC()
 				targetDate := time.Date(*in.TargetYear, time.Month(*in.TargetMonth), 1, 0, 0, 0, 0, time.UTC)
 				maxAdvance := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, 6, 0)
 				if targetDate.After(maxAdvance) {
@@ -199,7 +204,7 @@ func RecordExpenseTool(user *models.User) ai.FunctionTool[RecordExpenseInput] {
 
 			spentAt := strings.TrimSpace(in.SpentAt)
 			if spentAt == "" {
-				spentAt = time.Now().UTC().Format("2006-01-02")
+				spentAt = date.Now(ctx).UTC().Format("2006-01-02")
 			}
 
 			res, err := drafts.Create(ctx, user, family, enums.AiActionKindExpense, map[string]any{
@@ -253,7 +258,7 @@ func RecordFundAdjustmentTool(user *models.User) ai.FunctionTool[RecordFundAdjus
 
 			recordedAt := strings.TrimSpace(in.RecordedAt)
 			if recordedAt == "" {
-				recordedAt = time.Now().UTC().Format("2006-01-02")
+				recordedAt = date.Now(ctx).UTC().Format("2006-01-02")
 			}
 
 			res, err := drafts.Create(ctx, user, family, enums.AiActionKindAdjustment, map[string]any{
@@ -297,7 +302,7 @@ func GenerateContributionsTool(user *models.User) ai.FunctionTool[GenerateContri
 				return map[string]any{"error": "You do not have permission to prepare this action."}, nil
 			}
 
-			now := time.Now().UTC()
+			now := date.Now(ctx).UTC()
 			year := now.Year()
 			month := int(now.Month())
 			if in.Year != nil {
@@ -389,7 +394,7 @@ func prepareInvitation(ctx context.Context, actor *models.User, family *models.F
 			WhereEq("family_id", family.ID).
 			WhereEq("delivery_method", string(method)).
 			WhereNull("accepted_at").
-			WhereGt("expires_at", time.Now().UTC()).
+			WhereGt("expires_at", date.Now(ctx).UTC()).
 			WhereRaw("LOWER(email) = ?", email).
 			Exists(ctx)
 		if err != nil {
@@ -422,7 +427,7 @@ func prepareInvitation(ctx context.Context, actor *models.User, family *models.F
 			WhereEq("family_id", family.ID).
 			WhereEq("delivery_method", string(method)).
 			WhereNull("accepted_at").
-			WhereGt("expires_at", time.Now().UTC()).
+			WhereGt("expires_at", date.Now(ctx).UTC()).
 			WhereEq("whatsapp_phone", phone).
 			Exists(ctx)
 		if err != nil {
@@ -500,7 +505,7 @@ func SendInvitationTool(user *models.User, approved map[string]string) ai.Functi
 				return map[string]any{"error": "Use the app's approval controls to send this invitation."}, nil
 			}
 
-			now := time.Now().UTC()
+			now := date.Now(ctx).UTC()
 			token := str.Random(64)
 			catID := prepared.Category.ID
 			inviterID := user.ID
@@ -534,11 +539,23 @@ func SendInvitationTool(user *models.User, approved map[string]string) ai.Functi
 				return nil, err
 			}
 
-			return map[string]any{
+			acceptPath := "/invitations/" + inv.Token + "/accept"
+			acceptURL := urls.To(ctx, acceptPath)
+			if acceptURL == "" {
+				acceptURL = acceptPath
+			}
+			deliveryWarning := deliverInvitation(ctx, family, &inv, acceptURL)
+
+			resp := map[string]any{
 				"status":     "success",
 				"message":    fmt.Sprintf("Invitation sent to %s via %s.", inv.Contact(), inv.DeliveryMethod.Label()),
 				"source_url": familyRouteURL(family.Slug, "invitations", nil),
-			}, nil
+			}
+			if deliveryWarning != "" {
+				resp["warning"] = deliveryWarning
+				resp["message"] = deliveryWarning
+			}
+			return resp, nil
 		},
 	).NeedsApprovalWhen(func(ctx context.Context, in SendInvitationInput) (bool, error) {
 		family, membership, err := activeFamilyAndMembership(ctx, user)
@@ -599,4 +616,39 @@ func ChangeFamilyWorkflowTool(ctx context.Context, actor *models.User, family *m
 		}
 		return true, nil
 	})
+}
+
+// SendInvitationWhatsApp delivers an invitation via WhatsApp. Defaults to
+// whatsapp.NewClient().SendInvitation; tests or services.New may override it.
+var SendInvitationWhatsApp = func(ctx context.Context, to, familyName, roleLabel, acceptURL string) whatsapp.SendResult {
+	return whatsapp.NewClient().SendInvitation(ctx, to, familyName, roleLabel, acceptURL)
+}
+
+func deliverInvitation(ctx context.Context, family *models.Family, inv *models.FamilyInvitation, acceptURL string) string {
+	if inv.DeliveryMethod == enums.InvitationDeliveryMethodWhatsApp {
+		if inv.WhatsappPhone == nil || *inv.WhatsappPhone == "" {
+			return "Invitation created, but WhatsApp phone number is missing."
+		}
+		res := SendInvitationWhatsApp(ctx, *inv.WhatsappPhone, family.Name, inv.Role.Label(), acceptURL)
+		if !res.Success {
+			if res.Error != "" {
+				return "Invitation created, but WhatsApp delivery failed: " + res.Error
+			}
+			return "Invitation created, but WhatsApp delivery failed."
+		}
+		return ""
+	}
+	if inv.Email == nil || *inv.Email == "" {
+		return "Invitation created, but email address is missing."
+	}
+	if err := mail.To(mail.Addr(*inv.Email)).Send(ctx, mails.FamilyInvitationMail{
+		Invitation: *inv,
+		FamilyName: family.Name,
+		RoleLabel:  inv.Role.Label(),
+		ExpiresAt:  inv.ExpiresAt.Format("Jan 2, 2006"),
+		AcceptURL:  acceptURL,
+	}); err != nil {
+		return "Invitation created, but email delivery failed: " + err.Error()
+	}
+	return ""
 }

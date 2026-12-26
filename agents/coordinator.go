@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"go.laravel.com/ai"
+	"go.laravel.com/date"
 
 	"app/enums"
 	"app/models"
@@ -81,7 +82,7 @@ func CheckAccess(ctx context.Context, user *models.User) (*models.Family, *model
 		return nil, nil, newStatusError(http.StatusForbidden, "Active family membership is required.")
 	}
 
-	active, err := isAiAssistantActive(ctx)
+	active, err := isAiAssistantActive(ctx, user)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -104,7 +105,7 @@ func CheckAccess(ctx context.Context, user *models.User) (*models.Family, *model
 // authorized specialist sub-agents and workflow/invitation tools attached.
 func FamilyAssistant(ctx context.Context, user *models.User, opts ...AssistantOption) ai.Definition[string] {
 	cfg := assistantConfig{
-		now: time.Now().UTC(),
+		now: date.Now(ctx).UTC(),
 	}
 	for _, opt := range opts {
 		if opt != nil {

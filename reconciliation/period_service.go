@@ -127,7 +127,7 @@ func ClosePeriod(ctx context.Context, period *models.ReconciliationPeriod, actor
 		bankNet := bankCredits - bankDebits
 		closing := opening + ledgerNet
 		variance := bankNet - ledgerNet
-		now := time.Now().UTC()
+		now := date.Now(ctx).UTC()
 		actorID := actor.ID
 
 		locked.Status = enums.ReconciliationPeriodStatusClosed
@@ -207,7 +207,7 @@ func ReopenPeriod(ctx context.Context, period *models.ReconciliationPeriod, acto
 			"variance":        locked.Variance,
 			"closed_at":       locked.ClosedAt,
 		}
-		now := time.Now().UTC()
+		now := date.Now(ctx).UTC()
 		actorID := actor.ID
 
 		if err := model.Update(ctx, &locked, db.Values{
