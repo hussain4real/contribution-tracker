@@ -6,8 +6,8 @@ import (
 	"go.laravel.com/schema"
 )
 
-func createCampaignsAndDisputesTables(ctx context.Context) error {
-	if err := schema.Create(ctx, "campaigns", func(table *schema.Blueprint) {
+func createCampaignsTable(ctx context.Context) error {
+	return schema.Create(ctx, "campaigns", func(table *schema.Blueprint) {
 		table.ID()
 		table.ForeignID("family_id").Constrained().CascadeOnDelete()
 		table.ForeignID("branch_id").Nullable().References("family_branches").NullOnDelete()
@@ -34,11 +34,11 @@ func createCampaignsAndDisputesTables(ctx context.Context) error {
 		table.Unique("family_id", "idempotency_key")
 		table.Index("family_id", "status")
 		table.Index("family_id", "branch_id")
-	}); err != nil {
-		return err
-	}
+	})
+}
 
-	if err := schema.Create(ctx, "campaign_obligations", func(table *schema.Blueprint) {
+func createCampaignObligationsTable(ctx context.Context) error {
+	return schema.Create(ctx, "campaign_obligations", func(table *schema.Blueprint) {
 		table.ID()
 		table.ForeignID("family_id").Constrained().CascadeOnDelete()
 		table.ForeignID("campaign_id").References("campaigns").CascadeOnDelete()
@@ -56,11 +56,11 @@ func createCampaignsAndDisputesTables(ctx context.Context) error {
 		table.Index("family_id", "campaign_id", "due_date")
 		table.Index("family_id", "family_membership_id")
 		table.Index("family_id", "household_id")
-	}); err != nil {
-		return err
-	}
+	})
+}
 
-	if err := schema.Create(ctx, "campaign_obligation_waivers", func(table *schema.Blueprint) {
+func createCampaignObligationWaiversTable(ctx context.Context) error {
+	return schema.Create(ctx, "campaign_obligation_waivers", func(table *schema.Blueprint) {
 		table.ID()
 		table.ForeignID("family_id").Constrained().CascadeOnDelete()
 		table.ForeignID("campaign_obligation_id").References("campaign_obligations").CascadeOnDelete()
@@ -71,11 +71,11 @@ func createCampaignsAndDisputesTables(ctx context.Context) error {
 		table.Timestamps()
 
 		table.Index("family_id", "campaign_obligation_id")
-	}); err != nil {
-		return err
-	}
+	})
+}
 
-	if err := schema.Create(ctx, "campaign_payment_allocations", func(table *schema.Blueprint) {
+func createCampaignPaymentAllocationsTable(ctx context.Context) error {
+	return schema.Create(ctx, "campaign_payment_allocations", func(table *schema.Blueprint) {
 		table.ID()
 		table.ForeignID("family_id").Constrained().CascadeOnDelete()
 		table.ForeignID("campaign_id").References("campaigns").CascadeOnDelete()
@@ -89,11 +89,11 @@ func createCampaignsAndDisputesTables(ctx context.Context) error {
 
 		table.Index("family_id", "campaign_id", "paid_at")
 		table.Index("payment_batch_id")
-	}); err != nil {
-		return err
-	}
+	})
+}
 
-	if err := schema.Create(ctx, "payment_proofs", func(table *schema.Blueprint) {
+func createPaymentProofsTable(ctx context.Context) error {
+	return schema.Create(ctx, "payment_proofs", func(table *schema.Blueprint) {
 		table.ID()
 		table.ForeignID("family_id").References("families").CascadeOnDelete()
 		table.ForeignID("family_membership_id").References("family_members").CascadeOnDelete()
@@ -122,11 +122,11 @@ func createCampaignsAndDisputesTables(ctx context.Context) error {
 
 		table.Index("family_id", "status", "created_at")
 		table.Unique("family_id", "idempotency_key")
-	}); err != nil {
-		return err
-	}
+	})
+}
 
-	if err := schema.Create(ctx, "payment_disputes", func(table *schema.Blueprint) {
+func createPaymentDisputesTable(ctx context.Context) error {
+	return schema.Create(ctx, "payment_disputes", func(table *schema.Blueprint) {
 		table.ID()
 		table.ForeignID("family_id").References("families").CascadeOnDelete()
 		table.ForeignID("family_membership_id").References("family_members").CascadeOnDelete()
@@ -143,10 +143,10 @@ func createCampaignsAndDisputesTables(ctx context.Context) error {
 
 		table.Index("family_id", "status", "created_at")
 		table.Index("family_id", "opened_by")
-	}); err != nil {
-		return err
-	}
+	})
+}
 
+func createPaymentDisputeMessagesTable(ctx context.Context) error {
 	return schema.Create(ctx, "payment_dispute_messages", func(table *schema.Blueprint) {
 		table.ID()
 		table.ForeignID("payment_dispute_id").References("payment_disputes").CascadeOnDelete()

@@ -6,8 +6,8 @@ import (
 	"go.laravel.com/schema"
 )
 
-func createReportingTables(ctx context.Context) error {
-	if err := schema.Create(ctx, "report_artifacts", func(table *schema.Blueprint) {
+func createReportArtifactsTable(ctx context.Context) error {
+	return schema.Create(ctx, "report_artifacts", func(table *schema.Blueprint) {
 		table.ID()
 		table.UUID("uuid").Unique()
 		table.ForeignID("family_id").Constrained().CascadeOnDelete()
@@ -29,11 +29,11 @@ func createReportingTables(ctx context.Context) error {
 		table.Index("family_id", "filter_hash")
 		table.Index("family_id", "branch_id")
 		table.Index("expires_at")
-	}); err != nil {
-		return err
-	}
+	})
+}
 
-	if err := schema.Create(ctx, "report_schedules", func(table *schema.Blueprint) {
+func createReportSchedulesTable(ctx context.Context) error {
+	return schema.Create(ctx, "report_schedules", func(table *schema.Blueprint) {
 		table.ID()
 		table.ForeignID("family_id").Constrained().CascadeOnDelete()
 		table.ForeignID("branch_id").Nullable().References("family_branches").NullOnDelete()
@@ -54,10 +54,10 @@ func createReportingTables(ctx context.Context) error {
 		table.Index("is_active", "next_run_at")
 		table.Index("family_id", "is_active")
 		table.Index("family_id", "branch_id")
-	}); err != nil {
-		return err
-	}
+	})
+}
 
+func createReportDeliveriesTable(ctx context.Context) error {
 	return schema.Create(ctx, "report_deliveries", func(table *schema.Blueprint) {
 		table.ID()
 		table.UUID("uuid").Unique()

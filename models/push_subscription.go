@@ -14,7 +14,7 @@ type PushSubscription struct {
 	SubscribableID   int64     `json:"subscribable_id" db:"subscribable_id"`
 	Endpoint         string    `json:"endpoint" db:"endpoint"`
 	PublicKey        *string   `json:"public_key" db:"public_key"`
-	AuthToken        *string   `json:"auth_token" db:"auth_token"`
+	AuthToken        *string   `json:"-" db:"auth_token"`
 	ContentEncoding  *string   `json:"content_encoding" db:"content_encoding"`
 	CreatedAt        time.Time `json:"created_at" db:"created_at"`
 	UpdatedAt        time.Time `json:"updated_at" db:"updated_at"`

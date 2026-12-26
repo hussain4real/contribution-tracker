@@ -6,8 +6,8 @@ import (
 	"go.laravel.com/schema"
 )
 
-func createRiskWhatsAppAndAIUsageTables(ctx context.Context) error {
-	if err := schema.Create(ctx, "payment_risk_model_versions", func(table *schema.Blueprint) {
+func createPaymentRiskModelVersionsTable(ctx context.Context) error {
+	return schema.Create(ctx, "payment_risk_model_versions", func(table *schema.Blueprint) {
 		table.ID()
 		table.String("version").Length(100).Unique()
 		table.String("schema_version").Length(100)
@@ -29,11 +29,11 @@ func createRiskWhatsAppAndAIUsageTables(ctx context.Context) error {
 
 		table.Index("is_active", "activation_eligible")
 		table.Index("training_window_end")
-	}); err != nil {
-		return err
-	}
+	})
+}
 
-	if err := schema.Create(ctx, "payment_risk_predictions", func(table *schema.Blueprint) {
+func createPaymentRiskPredictionsTable(ctx context.Context) error {
+	return schema.Create(ctx, "payment_risk_predictions", func(table *schema.Blueprint) {
 		table.ID()
 		table.ForeignID("family_id").Constrained().CascadeOnDelete()
 		table.ForeignID("family_membership_id").References("family_members").CascadeOnDelete()
@@ -52,11 +52,11 @@ func createRiskWhatsAppAndAIUsageTables(ctx context.Context) error {
 		table.Unique("contribution_id", "payment_risk_model_version_id", "cutoff_at").Name("payment_risk_prediction_identity_unique")
 		table.Index("family_id", "history_tier", "generated_at").Name("payment_risk_family_tier_index")
 		table.Index("family_membership_id", "generated_at").Name("payment_risk_membership_index")
-	}); err != nil {
-		return err
-	}
+	})
+}
 
-	if err := schema.Create(ctx, "whatsapp_messages", func(table *schema.Blueprint) {
+func createWhatsAppMessagesTable(ctx context.Context) error {
+	return schema.Create(ctx, "whatsapp_messages", func(table *schema.Blueprint) {
 		table.ID()
 		table.String("wa_message_id").Nullable().Unique()
 		table.Enum("direction", "inbound", "outbound")
@@ -78,10 +78,10 @@ func createRiskWhatsAppAndAIUsageTables(ctx context.Context) error {
 		table.Index("direction", "created_at")
 		table.Index("from", "to")
 		table.Index("family_id", "created_at")
-	}); err != nil {
-		return err
-	}
+	})
+}
 
+func createAIUsageEventsTable(ctx context.Context) error {
 	return schema.Create(ctx, "ai_usage_events", func(table *schema.Blueprint) {
 		table.Char("id").Length(64).Primary()
 		table.ForeignID("user_id").Nullable().Constrained().NullOnDelete()

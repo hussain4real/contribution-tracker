@@ -6,8 +6,8 @@ import (
 	"go.laravel.com/schema"
 )
 
-func createPaystackAndAutopayTables(ctx context.Context) error {
-	if err := schema.Create(ctx, "paystack_transactions", func(table *schema.Blueprint) {
+func createPaystackTransactionsTable(ctx context.Context) error {
+	return schema.Create(ctx, "paystack_transactions", func(table *schema.Blueprint) {
 		table.ID()
 		table.String("reference").Unique()
 		table.ForeignID("user_id").Constrained().CascadeOnDelete()
@@ -32,11 +32,11 @@ func createPaystackAndAutopayTables(ctx context.Context) error {
 
 		table.Index("type", "status")
 		table.Index("family_id", "status", "created_at")
-	}); err != nil {
-		return err
-	}
+	})
+}
 
-	if err := schema.Create(ctx, "paystack_authorizations", func(table *schema.Blueprint) {
+func createPaystackAuthorizationsTable(ctx context.Context) error {
+	return schema.Create(ctx, "paystack_authorizations", func(table *schema.Blueprint) {
 		table.ID()
 		table.ForeignID("family_id").References("families").CascadeOnDelete()
 		table.ForeignID("family_membership_id").References("family_members").CascadeOnDelete()
@@ -57,11 +57,11 @@ func createPaystackAndAutopayTables(ctx context.Context) error {
 
 		table.Index("family_membership_id", "revoked_at")
 		table.Index("family_membership_id", "signature")
-	}); err != nil {
-		return err
-	}
+	})
+}
 
-	if err := schema.Create(ctx, "autopay_mandates", func(table *schema.Blueprint) {
+func createAutopayMandatesTable(ctx context.Context) error {
+	return schema.Create(ctx, "autopay_mandates", func(table *schema.Blueprint) {
 		table.ID()
 		table.ForeignID("family_id").References("families").CascadeOnDelete()
 		table.ForeignID("family_membership_id").References("family_members").CascadeOnDelete()
@@ -84,11 +84,11 @@ func createPaystackAndAutopayTables(ctx context.Context) error {
 
 		table.Index("status", "next_attempt_at")
 		table.Index("family_membership_id", "status")
-	}); err != nil {
-		return err
-	}
+	})
+}
 
-	if err := schema.Create(ctx, "autopay_consent_events", func(table *schema.Blueprint) {
+func createAutopayConsentEventsTable(ctx context.Context) error {
+	return schema.Create(ctx, "autopay_consent_events", func(table *schema.Blueprint) {
 		table.ID()
 		table.ForeignID("autopay_mandate_id").References("autopay_mandates").CascadeOnDelete()
 		table.ForeignID("family_id").References("families").CascadeOnDelete()
@@ -100,10 +100,10 @@ func createPaystackAndAutopayTables(ctx context.Context) error {
 		table.Timestamps()
 
 		table.Index("autopay_mandate_id", "created_at")
-	}); err != nil {
-		return err
-	}
+	})
+}
 
+func createAutopayAttemptsTable(ctx context.Context) error {
 	return schema.Create(ctx, "autopay_attempts", func(table *schema.Blueprint) {
 		table.ID()
 		table.ForeignID("autopay_mandate_id").References("autopay_mandates").CascadeOnDelete()

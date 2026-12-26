@@ -6,8 +6,8 @@ import (
 	"go.laravel.com/schema"
 )
 
-func createContributionsAndPaymentsTables(ctx context.Context) error {
-	if err := schema.Create(ctx, "contributions", func(table *schema.Blueprint) {
+func createContributionsTable(ctx context.Context) error {
+	return schema.Create(ctx, "contributions", func(table *schema.Blueprint) {
 		table.ID()
 		table.ForeignID("family_id").Nullable().Constrained().CascadeOnDelete()
 		table.ForeignID("branch_id").Nullable().References("family_branches").NullOnDelete()
@@ -31,11 +31,11 @@ func createContributionsAndPaymentsTables(ctx context.Context) error {
 		table.Index("year", "month", "reminder_sent_at").Name("contributions_month_reminder_sent_at_index")
 		table.Index("year", "month", "follow_up_sent_at").Name("contributions_month_follow_up_sent_at_index")
 		table.Index("family_id", "family_category_id", "year", "month").Name("contributions_category_period_index")
-	}); err != nil {
-		return err
-	}
+	})
+}
 
-	if err := schema.Create(ctx, "payment_batches", func(table *schema.Blueprint) {
+func createPaymentBatchesTable(ctx context.Context) error {
+	return schema.Create(ctx, "payment_batches", func(table *schema.Blueprint) {
 		table.ID()
 		table.ForeignID("family_id").Constrained().RestrictOnDelete()
 		table.ForeignID("branch_id").Nullable().References("family_branches").NullOnDelete()
@@ -58,11 +58,11 @@ func createContributionsAndPaymentsTables(ctx context.Context) error {
 		table.Index("family_id", "paid_at")
 		table.Index("family_id", "family_membership_id", "paid_at").Name("payment_batches_member_date_index")
 		table.Index("family_id", "source", "reference")
-	}); err != nil {
-		return err
-	}
+	})
+}
 
-	if err := schema.Create(ctx, "payments", func(table *schema.Blueprint) {
+func createPaymentsTable(ctx context.Context) error {
+	return schema.Create(ctx, "payments", func(table *schema.Blueprint) {
 		table.ID()
 		table.ForeignID("contribution_id").Constrained().CascadeOnDelete()
 		table.ForeignID("payment_batch_id").Nullable().References("payment_batches").RestrictOnDelete()
@@ -74,11 +74,11 @@ func createContributionsAndPaymentsTables(ctx context.Context) error {
 
 		table.Index("contribution_id")
 		table.Index("paid_at")
-	}); err != nil {
-		return err
-	}
+	})
+}
 
-	if err := schema.Create(ctx, "payment_receipt_deliveries", func(table *schema.Blueprint) {
+func createPaymentReceiptDeliveriesTable(ctx context.Context) error {
+	return schema.Create(ctx, "payment_receipt_deliveries", func(table *schema.Blueprint) {
 		table.ID()
 		table.ForeignID("payment_batch_id").Constrained().CascadeOnDelete()
 		table.String("channel").Length(20)
@@ -90,11 +90,11 @@ func createContributionsAndPaymentsTables(ctx context.Context) error {
 		table.Timestamps()
 
 		table.Unique("payment_batch_id", "channel")
-	}); err != nil {
-		return err
-	}
+	})
+}
 
-	if err := schema.Create(ctx, "contribution_reminder_deliveries", func(table *schema.Blueprint) {
+func createContributionReminderDeliveriesTable(ctx context.Context) error {
+	return schema.Create(ctx, "contribution_reminder_deliveries", func(table *schema.Blueprint) {
 		table.ID()
 		table.ForeignID("contribution_id").Constrained().CascadeOnDelete()
 		table.String("reminder_type").Length(20)
@@ -107,11 +107,11 @@ func createContributionsAndPaymentsTables(ctx context.Context) error {
 		table.Timestamps()
 
 		table.Index("contribution_id", "created_at").Name("reminder_deliveries_contribution_created_idx")
-	}); err != nil {
-		return err
-	}
+	})
+}
 
-	if err := schema.Create(ctx, "fund_adjustments", func(table *schema.Blueprint) {
+func createFundAdjustmentsTable(ctx context.Context) error {
+	return schema.Create(ctx, "fund_adjustments", func(table *schema.Blueprint) {
 		table.ID()
 		table.ForeignID("family_id").Nullable().Constrained().CascadeOnDelete()
 		table.ForeignID("branch_id").Nullable().References("family_branches").NullOnDelete()
@@ -126,11 +126,11 @@ func createContributionsAndPaymentsTables(ctx context.Context) error {
 		table.Index("recorded_at")
 		table.Index("family_id", "recorded_at")
 		table.Index("family_id", "branch_id")
-	}); err != nil {
-		return err
-	}
+	})
+}
 
-	if err := schema.Create(ctx, "financial_reversals", func(table *schema.Blueprint) {
+func createFinancialReversalsTable(ctx context.Context) error {
+	return schema.Create(ctx, "financial_reversals", func(table *schema.Blueprint) {
 		table.ID()
 		table.ForeignID("family_id").Constrained().RestrictOnDelete()
 		table.String("reversible_type")
@@ -146,10 +146,10 @@ func createContributionsAndPaymentsTables(ctx context.Context) error {
 		table.Index("family_id", "request_id")
 		table.Index("family_id", "created_at")
 		table.Index("replacement_type", "replacement_id")
-	}); err != nil {
-		return err
-	}
+	})
+}
 
+func createAuditEventsTable(ctx context.Context) error {
 	return schema.Create(ctx, "audit_events", func(table *schema.Blueprint) {
 		table.ID()
 		table.ForeignID("family_id").Nullable().Constrained().NullOnDelete()

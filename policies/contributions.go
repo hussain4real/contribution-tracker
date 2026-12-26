@@ -2,8 +2,6 @@ package policies
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
@@ -91,7 +89,7 @@ func ViewPayment(p *models.Payment) auth.Ability[models.User] {
 		c := p.Contribution
 		if c == nil {
 			loaded, err := model.Query[models.Contribution]().WhereEq("id", p.ContributionID).First(ctx)
-			if errors.Is(err, sql.ErrNoRows) {
+			if db.IsNotFound(err) {
 				return auth.Allow(false)
 			}
 			if err != nil {

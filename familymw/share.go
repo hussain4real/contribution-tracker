@@ -3,18 +3,20 @@ package familymw
 import (
 	"context"
 	"math/rand/v2"
-	"os"
 	"strings"
 
 	"go.laravel.com/config"
-	"go.laravel.com/feature"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
 	"go.laravel.com/web"
 
+	"app/agents"
 	"app/enums"
 	"app/features"
+	"app/githubrelease"
 	"app/models"
+	"app/plans"
+	"app/services"
 )
 
 type inspiringQuote struct {
@@ -67,9 +69,12 @@ func ShareInertiaProps(r *web.Request) (inertia.Props, error) {
 	var familiesProp any
 	var subscriptionProp any
 	var webPushProp any
+	var changelogUpdateProp any
+	var aiWorkflowReviewProp any
 	var branchesProp any = []map[string]any{}
 
 	if user != nil {
+		u := user
 		activeRole := user.Role
 		if currentMembership != nil {
 			activeRole = currentMembership.Role
@@ -136,20 +141,20 @@ func ShareInertiaProps(r *web.Request) (inertia.Props, error) {
 
 		permissions = buildPermissions(user, currentFamily, activeRole)
 		featureFlagsProp = inertia.Lazy(func(ctx context.Context) (map[string]bool, error) {
-			return loadFeatureFlags(ctx)
+			return loadFeatureFlags(ctx, u)
 		})
 		notificationsProp = map[string]any{
 			"unread_count": inertia.Lazy(func(ctx context.Context) (int, error) {
 				return model.Query[models.Notification]().
 					WhereEq("notifiable_type", model.MorphName[models.User]()).
-					WhereEq("notifiable_id", user.ID).
+					WhereEq("notifiable_id", u.ID).
 					WhereNull("read_at").
 					Count(ctx)
 			}),
 			"recent": inertia.Lazy(func(ctx context.Context) ([]map[string]any, error) {
 				items, err := model.Query[models.Notification]().
 					WhereEq("notifiable_type", model.MorphName[models.User]()).
-					WhereEq("notifiable_id", user.ID).
+					WhereEq("notifiable_id", u.ID).
 					WhereNull("read_at").
 					Latest().
 					Limit(10).
@@ -172,12 +177,25 @@ func ShareInertiaProps(r *web.Request) (inertia.Props, error) {
 		}
 
 		familiesProp = inertia.Lazy(func(context.Context) ([]map[string]any, error) {
-			return userFamiliesList(user), nil
+			return userFamiliesList(u), nil
 		})
 
 		webPushProp = inertia.Lazy(func(ctx context.Context) (map[string]any, error) {
-			return webPushData(ctx, user)
+			return webPushData(ctx, u)
 		})
+
+		changelogFn := func(ctx context.Context) (githubrelease.UpdateData, error) {
+			svc := services.From(ctx)
+			if svc == nil || svc.GitHubRelease == nil {
+				return githubrelease.UpdateData{}, nil
+			}
+			return svc.GitHubRelease.UpdateDataFor(ctx, u)
+		}
+		if r.RouteIs("changelog") {
+			changelogUpdateProp = changelogFn
+		} else {
+			changelogUpdateProp = inertia.Defer(changelogFn)
+		}
 
 		if currentFamily != nil {
 			fam := currentFamily
@@ -185,10 +203,23 @@ func ShareInertiaProps(r *web.Request) (inertia.Props, error) {
 				return subscriptionData(ctx, fam)
 			})
 			if fam.BranchesEnabled {
-				u := user
 				includeCrossBranch := r.RouteIs("reports.*")
 				branchesProp = inertia.Lazy(func(ctx context.Context) ([]map[string]any, error) {
 					return authorizedBranches(ctx, u, fam, includeCrossBranch)
+				})
+			}
+
+			if reviewKey := strings.TrimSpace(r.URL.Query().Get("ai_review")); reviewKey != "" {
+				routeName := ""
+				if route := r.Route(); route != nil {
+					routeName = route.Name
+				}
+				aiWorkflowReviewProp = inertia.Lazy(func(ctx context.Context) (*agents.ReviewPayload, error) {
+					svc := services.From(ctx)
+					if svc == nil || svc.AiWorkflows == nil {
+						return nil, nil
+					}
+					return svc.AiWorkflows.Review(ctx, u, fam, reviewKey, routeName)
 				})
 			}
 		}
@@ -230,12 +261,14 @@ func ShareInertiaProps(r *web.Request) (inertia.Props, error) {
 			"error":   sessionValue(r, "error"),
 			"warning": sessionValue(r, "warning"),
 		},
-		"subscription":  subscriptionProp,
-		"sidebarOpen":   sidebarOpen,
-		"impersonating": r.HasSession() && r.Session().Has("impersonating_from"),
-		"featureFlags":  featureFlagsProp,
-		"webPush":       webPushProp,
-		"notifications": notificationsProp,
+		"subscription":     subscriptionProp,
+		"sidebarOpen":      sidebarOpen,
+		"impersonating":    r.HasSession() && r.Session().Has("impersonating_from"),
+		"featureFlags":     featureFlagsProp,
+		"webPush":          webPushProp,
+		"notifications":    notificationsProp,
+		"changelogUpdate":  changelogUpdateProp,
+		"aiWorkflowReview": aiWorkflowReviewProp,
 	}, nil
 }
 
@@ -282,17 +315,16 @@ func buildPermissions(user *models.User, family *models.Family, activeRole enums
 	}
 }
 
-func loadFeatureFlags(ctx context.Context) (map[string]bool, error) {
-	global := feature.For(feature.Global{})
-	ai, err := global.Active(ctx, features.AiAssistant)
+func loadFeatureFlags(ctx context.Context, user *models.User) (map[string]bool, error) {
+	ai, err := features.IsActiveForUser(ctx, user, features.AiAssistant)
 	if err != nil {
 		return nil, err
 	}
-	autopay, err := global.Active(ctx, features.PaystackAutopay)
+	autopay, err := features.IsActiveForUser(ctx, user, features.PaystackAutopay)
 	if err != nil {
 		return nil, err
 	}
-	predictive, err := global.Active(ctx, features.PredictiveAnalytics)
+	predictive, err := features.IsActiveForUser(ctx, user, features.PredictiveAnalytics)
 	if err != nil {
 		return nil, err
 	}
@@ -305,7 +337,7 @@ func loadFeatureFlags(ctx context.Context) (map[string]bool, error) {
 }
 
 func subscriptionData(ctx context.Context, family *models.Family) (map[string]any, error) {
-	access, err := ResolveFamilyAccess(ctx, family)
+	access, err := plans.ForFamily(ctx, family)
 	if err != nil {
 		return nil, err
 	}
@@ -342,7 +374,7 @@ func subscriptionData(ctx context.Context, family *models.Family) (map[string]an
 }
 
 func webPushData(ctx context.Context, user *models.User) (map[string]any, error) {
-	publicKey := strings.TrimSpace(os.Getenv("WEBPUSH_VAPID_PUBLIC_KEY"))
+	publicKey := strings.TrimSpace(services.From(ctx).Config.VAPIDPublicKey)
 	if publicKey == "" {
 		return map[string]any{
 			"enabled":    false,

@@ -2,12 +2,11 @@ package plans
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"fmt"
 	"slices"
 	"time"
 
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 
@@ -40,9 +39,9 @@ type Entitlements struct {
 	Trial         *TrialInfo           `json:"trial"`
 }
 
-// NewTrial returns a 6-month (no-overflow) UTC trial window starting now.
-func NewTrial() TrialWindow {
-	return NewTrialAt(time.Now().UTC())
+// NewTrial returns a 6-month (no-overflow) UTC trial window starting at date.Now(ctx).
+func NewTrial(ctx context.Context) TrialWindow {
+	return NewTrialAt(date.Now(ctx).UTC())
 }
 
 // NewTrialAt returns a 6-month (no-overflow) UTC trial window starting at started.
@@ -102,7 +101,7 @@ func ForFamily(ctx context.Context, family *models.Family) (Entitlements, error)
 		return Entitlements{}, err
 	}
 
-	now := time.Now().UTC()
+	now := date.Now(ctx).UTC()
 	trial := buildTrialInfo(family, plan, now)
 	inactive := plan != nil && plan.IsPaid() && (family.SubscriptionStatus == "cancelled" || family.SubscriptionStatus == "past_due")
 
@@ -247,7 +246,7 @@ func AIQuotaError(ctx context.Context, family *models.Family) (*string, error) {
 		return nil, err
 	}
 
-	now := time.Now().UTC()
+	now := date.Now(ctx).UTC()
 	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC).Format("2006-01-02 15:04:05")
 	used, err := db.Table("ai_usage_events").
 		WhereEq("family_id", family.ID).
@@ -273,7 +272,7 @@ func WhatsAppQuotaError(ctx context.Context, family *models.Family) (*string, er
 		return nil, err
 	}
 
-	now := time.Now().UTC()
+	now := date.Now(ctx).UTC()
 	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
 	used, err := db.Table("whatsapp_messages").
 		WhereEq("family_id", family.ID).
@@ -333,7 +332,7 @@ func loadPlan(ctx context.Context, preloaded *models.PlatformPlan, id *int64) (*
 		return nil, nil
 	}
 	p, err := model.Query[models.PlatformPlan]().WhereEq("id", *id).First(ctx)
-	if errors.Is(err, sql.ErrNoRows) {
+	if db.IsNotFound(err) {
 		return nil, nil
 	}
 	if err != nil {
@@ -347,7 +346,7 @@ func findActivePlanBySlug(ctx context.Context, slug string) (*models.PlatformPla
 		WhereEq("slug", slug).
 		WhereEq("is_active", true).
 		First(ctx)
-	if errors.Is(err, sql.ErrNoRows) {
+	if db.IsNotFound(err) {
 		return nil, nil
 	}
 	if err != nil {
@@ -360,7 +359,7 @@ func findPlanBySlug(ctx context.Context, slug string) (*models.PlatformPlan, err
 	p, err := model.Query[models.PlatformPlan]().
 		WhereEq("slug", slug).
 		First(ctx)
-	if errors.Is(err, sql.ErrNoRows) {
+	if db.IsNotFound(err) {
 		return nil, nil
 	}
 	if err != nil {

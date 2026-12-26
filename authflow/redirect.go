@@ -2,7 +2,6 @@ package authflow
 
 import (
 	"context"
-	"errors"
 
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
@@ -43,7 +42,7 @@ func ResolveUserActiveFamily(ctx context.Context, user *models.User) (*models.Fa
 			WhereEq("id", m.FamilyID).
 			WhereNull("archived_at").
 			First(ctx)
-		if _, missing := errors.AsType[*db.NotFoundError](err); missing {
+		if db.IsNotFound(err) {
 			continue
 		}
 		if err != nil {
@@ -84,7 +83,7 @@ func activeFamilyWithMembership(ctx context.Context, userID, familyID int64) (*m
 		WhereEq("family_id", familyID).
 		WhereNull("archived_at").
 		First(ctx)
-	if _, missing := errors.AsType[*db.NotFoundError](err); missing {
+	if db.IsNotFound(err) {
 		return nil, nil, nil
 	}
 	if err != nil {
@@ -95,7 +94,7 @@ func activeFamilyWithMembership(ctx context.Context, userID, familyID int64) (*m
 		WhereEq("id", familyID).
 		WhereNull("archived_at").
 		First(ctx)
-	if _, missing := errors.AsType[*db.NotFoundError](err); missing {
+	if db.IsNotFound(err) {
 		return nil, nil, nil
 	}
 	if err != nil {

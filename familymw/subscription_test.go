@@ -8,11 +8,12 @@ import (
 	"go.laravel.com/web"
 
 	"app/models"
+	"app/plans"
 )
 
 func TestEnsureFamilySubscriptionMissingPlanModes(t *testing.T) {
 	family := &models.Family{ID: 1, Slug: "acme"}
-	unconfigured := FamilyAccess{Configured: false}
+	unconfigured := plans.Entitlements{Configured: false}
 
 	okNext := func(*web.Request) *web.Response {
 		return web.Text("ok")
@@ -40,7 +41,7 @@ func TestEnsureFamilySubscriptionMissingPlanModes(t *testing.T) {
 
 func TestEnsureFamilySubscriptionResolvedPlanEnforcesFeatures(t *testing.T) {
 	family := &models.Family{ID: 1, Slug: "acme"}
-	freePlan := FamilyAccess{
+	freePlan := plans.Entitlements{
 		Configured: true,
 		Features:   []string{"basic_contributions", "manual_payments"},
 		Inactive:   false,
@@ -67,7 +68,7 @@ func TestEnsureFamilySubscriptionResolvedPlanEnforcesFeatures(t *testing.T) {
 
 func TestEnsureFamilySubscriptionInactiveBlocksNonExemptRoutes(t *testing.T) {
 	family := &models.Family{ID: 1, Slug: "acme"}
-	inactive := FamilyAccess{
+	inactive := plans.Entitlements{
 		Configured: true,
 		Features:   []string{"reports"},
 		Inactive:   true,

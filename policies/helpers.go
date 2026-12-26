@@ -2,10 +2,9 @@ package policies
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 
 	"go.laravel.com/auth"
+	"go.laravel.com/db"
 	"go.laravel.com/model"
 
 	"app/enums"
@@ -34,7 +33,7 @@ func activeFamily(ctx context.Context, user *models.User) (*models.Family, error
 		return nil, nil
 	}
 	f, err := model.Query[models.Family]().WhereEq("id", fid).First(ctx)
-	if errors.Is(err, sql.ErrNoRows) {
+	if db.IsNotFound(err) {
 		return nil, nil
 	}
 	if err != nil {
@@ -54,7 +53,7 @@ func membershipForFamily(ctx context.Context, user *models.User, familyID int64)
 		}
 		if m.FamilyRoleID != nil && m.FamilyRole == nil {
 			role, err := model.Query[models.FamilyRole]().WhereEq("id", *m.FamilyRoleID).First(ctx)
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			if err != nil && !db.IsNotFound(err) {
 				return nil, err
 			}
 			if err == nil {
@@ -70,7 +69,7 @@ func membershipForFamily(ctx context.Context, user *models.User, familyID int64)
 		WhereNull("archived_at").
 		With("family_role").
 		First(ctx)
-	if errors.Is(err, sql.ErrNoRows) {
+	if db.IsNotFound(err) {
 		return nil, nil
 	}
 	if err != nil {

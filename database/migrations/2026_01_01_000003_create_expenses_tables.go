@@ -6,19 +6,19 @@ import (
 	"go.laravel.com/schema"
 )
 
-func createExpensesTables(ctx context.Context) error {
-	if err := schema.Create(ctx, "expense_categories", func(table *schema.Blueprint) {
+func createExpenseCategoriesTable(ctx context.Context) error {
+	return schema.Create(ctx, "expense_categories", func(table *schema.Blueprint) {
 		table.ID()
 		table.ForeignID("family_id").Constrained().RestrictOnDelete()
 		table.String("name").Length(80)
 		table.Timestamps()
 
 		table.Unique("family_id", "name")
-	}); err != nil {
-		return err
-	}
+	})
+}
 
-	if err := schema.Create(ctx, "expense_budgets", func(table *schema.Blueprint) {
+func createExpenseBudgetsTable(ctx context.Context) error {
+	return schema.Create(ctx, "expense_budgets", func(table *schema.Blueprint) {
 		table.ID()
 		table.ForeignID("family_id").Constrained().RestrictOnDelete()
 		table.ForeignID("expense_category_id").Constrained().RestrictOnDelete()
@@ -27,11 +27,11 @@ func createExpensesTables(ctx context.Context) error {
 		table.Timestamps()
 
 		table.Unique("family_id", "expense_category_id", "month")
-	}); err != nil {
-		return err
-	}
+	})
+}
 
-	if err := schema.Create(ctx, "expense_templates", func(table *schema.Blueprint) {
+func createExpenseTemplatesTable(ctx context.Context) error {
+	return schema.Create(ctx, "expense_templates", func(table *schema.Blueprint) {
 		table.ID()
 		table.ForeignID("family_id").Constrained().RestrictOnDelete()
 		table.ForeignID("expense_category_id").Nullable().Constrained().RestrictOnDelete()
@@ -45,11 +45,11 @@ func createExpensesTables(ctx context.Context) error {
 		table.Unique("family_id", "idempotency_key")
 		table.Index("next_run_on", "family_id")
 		table.Index("expense_category_id")
-	}); err != nil {
-		return err
-	}
+	})
+}
 
-	if err := schema.Create(ctx, "expense_requests", func(table *schema.Blueprint) {
+func createExpenseRequestsTable(ctx context.Context) error {
+	return schema.Create(ctx, "expense_requests", func(table *schema.Blueprint) {
 		table.ID()
 		table.ForeignID("family_id").Constrained().CascadeOnDelete()
 		table.ForeignID("requested_by").Nullable().References("users").NullOnDelete()
@@ -68,11 +68,11 @@ func createExpensesTables(ctx context.Context) error {
 		table.Unique("expense_template_id", "template_month")
 		table.Index("family_id", "status", "id")
 		table.Index("family_id", "spent_at", "expense_category_id")
-	}); err != nil {
-		return err
-	}
+	})
+}
 
-	if err := schema.Create(ctx, "expenses", func(table *schema.Blueprint) {
+func createExpensesTable(ctx context.Context) error {
+	return schema.Create(ctx, "expenses", func(table *schema.Blueprint) {
 		table.ID()
 		table.ForeignID("family_id").Nullable().Constrained().CascadeOnDelete()
 		table.ForeignID("branch_id").Nullable().References("family_branches").NullOnDelete()
@@ -90,11 +90,11 @@ func createExpensesTables(ctx context.Context) error {
 		table.Index("family_id", "spent_at")
 		table.Index("family_id", "spent_at", "expense_category_id")
 		table.Index("family_id", "branch_id")
-	}); err != nil {
-		return err
-	}
+	})
+}
 
-	if err := schema.Create(ctx, "expense_approvals", func(table *schema.Blueprint) {
+func createExpenseApprovalsTable(ctx context.Context) error {
+	return schema.Create(ctx, "expense_approvals", func(table *schema.Blueprint) {
 		table.ID()
 		table.ForeignID("family_id").Constrained().CascadeOnDelete()
 		table.ForeignID("expense_request_id").Constrained().CascadeOnDelete()
@@ -105,10 +105,10 @@ func createExpensesTables(ctx context.Context) error {
 		table.Timestamps()
 
 		table.Unique("expense_request_id", "user_id")
-	}); err != nil {
-		return err
-	}
+	})
+}
 
+func createExpenseDocumentsTable(ctx context.Context) error {
 	return schema.Create(ctx, "expense_documents", func(table *schema.Blueprint) {
 		table.ID()
 		table.ForeignID("family_id").Constrained().CascadeOnDelete()

@@ -1,6 +1,9 @@
 package bootstrap
 
 import (
+	"context"
+	"fmt"
+
 	backup "github.com/spatie/laravel-backup-go"
 	pdf "github.com/spatie/laravel-pdf-go"
 	laravel "go.laravel.com"
@@ -12,6 +15,7 @@ import (
 	"go.laravel.com/db/sqlite"
 	"go.laravel.com/inertia"
 	"go.laravel.com/notification"
+	"go.laravel.com/storage"
 
 	"app/authflow"
 	"app/commands"
@@ -63,6 +67,15 @@ func Options() laravel.Options {
 			backup.New(func(cfg *backup.Config) {
 				if cfg.Name == "" {
 					cfg.Name = "familyfund"
+				}
+				cfg.ResolveDisk = func(ctx context.Context, name string) (backup.Disk, error) {
+					if err := commands.RequireEncryptedProductionBackups(string(config.From(ctx).App.Env), cfg.Archive.Password); err != nil {
+						return nil, err
+					}
+					if _, ok := config.From(ctx).Filesystems.Disks[name]; !ok {
+						return nil, fmt.Errorf("backup: unknown disk %q", name)
+					}
+					return storage.From(ctx).Disk(name), nil
 				}
 			}),
 			pdf.New(func(cfg *pdf.Config) {
