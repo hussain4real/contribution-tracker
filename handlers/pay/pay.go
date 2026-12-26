@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/http"
-	"os"
 	"slices"
 	"strings"
 	"time"
@@ -116,7 +115,7 @@ func Show(r *web.Request) *web.Response {
 		"formatted_amount":             fmt.Sprintf("%s %d.00", family.Currency, monthlyAmount),
 		"has_paystack":                 bankStatus == "ready",
 		"bank_setup_status":            bankStatus,
-		"paystack_public_key":          os.Getenv("PAYSTACK_PUBLIC_KEY"),
+		"paystack_public_key":          services.From(r).Paystack.PublicKey(),
 		"paystack_fee":                 feeCalc.PublicConfig(),
 		"can_save_card":                canSaveCard,
 	})

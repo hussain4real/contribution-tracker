@@ -68,6 +68,10 @@ func (c *Client) IsConfigured() bool {
 	return strings.TrimSpace(c.cfg.PublicKey) != "" && strings.TrimSpace(c.cfg.SecretKey) != ""
 }
 
+func (c *Client) PublicKey() string {
+	return c.cfg.PublicKey
+}
+
 func (c *Client) InitializeTransaction(ctx context.Context, data map[string]any) (map[string]any, error) {
 	return c.post(ctx, "/transaction/initialize", data)
 }
