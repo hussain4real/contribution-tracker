@@ -3,19 +3,21 @@ package settings
 import (
 	"net/http"
 	"strings"
-	"time"
 
 	"go.laravel.com/auth"
 	"go.laravel.com/config"
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/hash"
 	"go.laravel.com/inertia"
+	"go.laravel.com/mail"
 	"go.laravel.com/model"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
 	"app/authflow"
+	"app/mails"
 	"app/models"
 )
 
@@ -163,7 +165,8 @@ func ConfirmTwoFactor(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	ok, err := authflow.VerifyTOTPCode(secret, strings.TrimSpace(form.Code), time.Now().UTC())
+	now := date.Now(r).UTC()
+	ok, err := authflow.VerifyTOTPCode(secret, strings.TrimSpace(form.Code), now)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -171,9 +174,19 @@ func ConfirmTwoFactor(r *web.Request) *web.Response {
 		return web.Invalid("code", "The provided two factor authentication code was invalid.")
 	}
 
-	now := time.Now().UTC()
 	if err := model.Update(r, user, db.Values{"two_factor_confirmed_at": now}); err != nil {
 		return web.Fail(err)
+	}
+
+	if user.TwoFactorRecoveryCodes != nil && *user.TwoFactorRecoveryCodes != "" {
+		if codes, err := authflow.DecryptRecoveryCodes(r, *user.TwoFactorRecoveryCodes); err == nil && len(codes) > 0 {
+			if err := mail.To(user).Send(r, mails.TwoFactorRecoveryCodesMail{
+				User:          *user,
+				RecoveryCodes: codes,
+			}); err != nil {
+				r.Report(err)
+			}
+		}
 	}
 
 	if r.ExpectsJSON() {
@@ -236,6 +249,13 @@ func RegenerateRecoveryCodes(r *web.Request) *web.Response {
 
 	if err := model.Update(r, user, db.Values{"two_factor_recovery_codes": encCodes}); err != nil {
 		return web.Fail(err)
+	}
+
+	if err := mail.To(user).Send(r, mails.TwoFactorRecoveryCodesMail{
+		User:          *user,
+		RecoveryCodes: codes,
+	}); err != nil {
+		r.Report(err)
 	}
 
 	if r.ExpectsJSON() {

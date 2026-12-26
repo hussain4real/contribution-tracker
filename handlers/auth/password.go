@@ -59,9 +59,14 @@ func SendResetLink(r *web.Request) *web.Response {
 	return web.Back()
 }
 
+type ResetPasswordQuery struct {
+	Email string `json:"email"`
+}
+
 func ShowResetPassword(r *web.Request) *web.Response {
 	token := r.PathValue("token")
-	email := r.URL.Query().Get("email")
+	q, _ := r.Query[ResetPasswordQuery]()
+	email := q.Email
 
 	if _, err := auth.ValidateResetToken[models.User](r, email, token); err != nil {
 		return web.Fail(err)

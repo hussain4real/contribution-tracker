@@ -299,17 +299,12 @@ func Cancel(r *web.Request) *web.Response {
 	return redirectIndex(r, family.Slug).With("success", "Subscription cancelled. You will retain access until the end of the current billing period.")
 }
 
-func currentFamily(r *web.Request, user *models.User) *models.Family {
-	if f := familymw.CurrentFamily(r); f != nil {
-		return f
-	}
-	if user == nil {
+func currentFamily(r *web.Request, _ *models.User) *models.Family {
+	family, err := familymw.RequireFamily(r)
+	if err != nil {
 		return nil
 	}
-	if user.CurrentFamily != nil {
-		return user.CurrentFamily
-	}
-	return user.Family
+	return family
 }
 
 func redirectIndex(r *web.Request, slug string) *web.Response {

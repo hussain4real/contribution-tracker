@@ -19,7 +19,6 @@ import (
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
-	"app/audit"
 	"app/enums"
 	"app/familymw"
 	"app/finance"
@@ -394,8 +393,12 @@ func Export(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	isMyStatementRoute := r.Route().Name == "contributions.my-statement" || strings.HasSuffix(r.URL.Path, "/contributions/my/statement")
+
 	reportType := enums.ReportType(strings.TrimSpace(query.Type))
-	if reportType == "" {
+	if isMyStatementRoute {
+		reportType = enums.ReportTypeMemberStatement
+	} else if reportType == "" {
 		reportType = enums.ReportTypeContributionRegister
 	}
 	if !reportType.Valid() || reportType == enums.ReportTypeReceipt {
@@ -410,7 +413,7 @@ func Export(r *web.Request) *web.Response {
 		return web.Invalid("format", "Select a valid report format.")
 	}
 
-	isSelfStatement := reportType == enums.ReportTypeMemberStatement && query.MemberID != nil && *query.MemberID == user.ID
+	isSelfStatement := isMyStatementRoute || (reportType == enums.ReportTypeMemberStatement && query.MemberID != nil && *query.MemberID == user.ID)
 	if !isSelfStatement {
 		if !user.HasFamilyPermission(enums.FamilyPermissionExportsDownload, family) {
 			canReport, err := policies.CanGenerateReports(r, user, family)
@@ -436,7 +439,9 @@ func Export(r *web.Request) *web.Response {
 	if query.DateTo != "" {
 		filters["date_to"] = query.DateTo
 	}
-	if query.MemberID != nil {
+	if isMyStatementRoute {
+		filters["member_id"] = user.ID
+	} else if query.MemberID != nil {
 		filters["member_id"] = *query.MemberID
 	}
 	if query.Category != "" {
@@ -469,7 +474,10 @@ func Export(r *web.Request) *web.Response {
 		}
 	}
 
-	data := buildReportData(r, family, reportType, filters)
+	data, err := finance.BuildReport(r, family, reportType, filters)
+	if err != nil {
+		return web.Fail(err)
+	}
 	artifact, err := reports.NewReportArtifactService().Generate(r, family, reportType, format, filters, data, user)
 	if err != nil {
 		return web.Fail(err)
@@ -644,53 +652,6 @@ func ScheduleDestroy(r *web.Request) *web.Response {
 	return web.Back().With("success", "Report schedule removed.")
 }
 
-func buildReportData(r *web.Request, family *models.Family, reportType enums.ReportType, filters map[string]any) reports.ReportData {
-	data := reports.ReportData{
-		Title:   reportType.Label(),
-		Filters: filters,
-	}
-	switch reportType {
-	case enums.ReportTypeExpenseTotals:
-		data.Columns = []reports.ReportColumn{
-			{Key: "spent_at", Label: "Date"},
-			{Key: "description", Label: "Description"},
-			{Key: "amount", Label: "Amount"},
-		}
-		rows, _ := model.Query[models.Expense]().
-			WhereEq("family_id", family.ID).
-			WhereRaw("NOT EXISTS (SELECT 1 FROM financial_reversals WHERE reversible_type = ? AND reversible_id = expenses.id)", audit.MorphExpense).
-			OrderByDesc("spent_at").
-			Get(r)
-		for _, e := range rows {
-			data.Rows = append(data.Rows, map[string]any{
-				"spent_at":    e.SpentAt.String(),
-				"description": e.Description,
-				"amount":      e.Amount,
-			})
-		}
-	default:
-		data.Columns = []reports.ReportColumn{
-			{Key: "period", Label: "Period"},
-			{Key: "expected_amount", Label: "Expected"},
-			{Key: "status", Label: "Status"},
-		}
-		rows, _ := model.Query[models.Contribution]().
-			WhereEq("family_id", family.ID).
-			OrderByDesc("year").
-			OrderByDesc("month").
-			Get(r)
-		now := date.Now(r).UTC()
-		for _, c := range rows {
-			data.Rows = append(data.Rows, map[string]any{
-				"period":          fmt.Sprintf("%04d-%02d", c.Year, c.Month),
-				"expected_amount": c.ExpectedAmount,
-				"status":          string(c.Status(now)),
-			})
-		}
-	}
-	return data
-}
-
 func downloadArtifact(r *web.Request, artifact *models.ReportArtifact) *web.Response {
 	if !isSafeStoragePath(artifact.Path) {
 		return web.Abort(http.StatusNotFound)
@@ -742,17 +703,12 @@ func authorizeReports(r *web.Request) (*models.User, *models.Family, *web.Respon
 	return user, family, nil
 }
 
-func currentFamily(r *web.Request, user *models.User) *models.Family {
-	if f := familymw.CurrentFamily(r); f != nil {
-		return f
-	}
-	if user == nil {
+func currentFamily(r *web.Request, _ *models.User) *models.Family {
+	family, err := familymw.RequireFamily(r)
+	if err != nil {
 		return nil
 	}
-	if user.CurrentFamily != nil {
-		return user.CurrentFamily
-	}
-	return user.Family
+	return family
 }
 
 func headline(s string) string {

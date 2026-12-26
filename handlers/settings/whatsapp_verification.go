@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"go.laravel.com/cache"
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
@@ -18,6 +19,8 @@ import (
 	"go.laravel.com/web"
 
 	"app/models"
+	"app/services"
+	"app/whatsapp"
 )
 
 const whatsAppOTPTTL = 10 * time.Minute
@@ -83,6 +86,17 @@ func WhatsAppSendCode(r *web.Request) *web.Response {
 			_ = cache.Forget(r, key)
 			return web.Invalid("whatsapp_phone", "Could not send verification code. Please check the number and try again.")
 		}
+	} else if svc := services.From(r); svc != nil && svc.WhatsApp != nil {
+		cfg := svc.WhatsApp.Config()
+		if cfg.AccessToken != "" && cfg.PhoneNumberID != "" {
+			body := fmt.Sprintf("Your FamilyFund verification code is %s. It expires in 10 minutes.", code)
+			uid := user.ID
+			res := svc.WhatsApp.Send(r, whatsapp.NormalisePhone(form.WhatsappPhone), whatsapp.NewTextMessage(body), user.CurrentFamilyID, &uid)
+			if !res.Success {
+				_ = cache.Forget(r, key)
+				return web.Invalid("whatsapp_phone", "Could not send verification code. Please check the number and try again.")
+			}
+		}
 	}
 
 	inertia.Flash(r, "status", "whatsapp-code-sent")
@@ -107,7 +121,7 @@ func WhatsAppVerify(r *web.Request) *web.Response {
 		return web.Invalid("code", "The verification code is invalid or has expired.")
 	}
 
-	now := time.Now().UTC()
+	now := date.Now(r).UTC()
 	if err := model.Update(r, user, db.Values{
 		"whatsapp_phone":       cached.Phone,
 		"whatsapp_verified_at": now,

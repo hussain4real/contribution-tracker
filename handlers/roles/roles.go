@@ -488,14 +488,12 @@ func authorizeManage(r *web.Request) (*models.User, *models.Family, *web.Respons
 	return user, family, nil
 }
 
-func currentFamily(r *web.Request, user *models.User) *models.Family {
-	if f := familymw.CurrentFamily(r); f != nil {
-		return f
+func currentFamily(r *web.Request, _ *models.User) *models.Family {
+	family, err := familymw.RequireFamily(r)
+	if err != nil {
+		return nil
 	}
-	if user.CurrentFamily != nil {
-		return user.CurrentFamily
-	}
-	return user.Family
+	return family
 }
 
 var nonSlugChars = regexp.MustCompile(`[^a-z0-9]+`)

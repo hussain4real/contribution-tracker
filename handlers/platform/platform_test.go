@@ -76,6 +76,8 @@ func newPlatformClient(t *testing.T) *laraveltest.Client {
 				g.Post("/feature-flags/{flag}/toggle", platform.FeatureFlagsToggle)
 				g.Post("/feature-flags/{flag}/activate", platform.FeatureFlagsActivate)
 				g.Post("/feature-flags/{flag}/deactivate", platform.FeatureFlagsDeactivate)
+				g.Post("/feature-flags/{flag}/users", platform.FeatureFlagsActivateUser)
+				g.Delete("/feature-flags/{flag}/users/{user}", platform.FeatureFlagsDeactivateUser)
 			})
 		route.Get("/f/{current_family}/dashboard", func(r *web.Request) *web.Response {
 			return web.Text("family-dashboard")
@@ -91,7 +93,7 @@ func newPlatformClient(t *testing.T) *laraveltest.Client {
 			"CACHE_STORE":          "memory",
 			"DATABASE_URL":         "sqlite::memory:",
 			"DB_CONNECTION":        "",
-			"FEATURE_STORE":        "memory",
+			"FEATURE_STORE":        "database",
 			"INERTIA_SSR":          "false",
 			"MAIL_MAILER":          "log",
 			"OTEL_SDK_DISABLED":    "true",
@@ -773,13 +775,14 @@ func TestAiUsageReportAndEvents(t *testing.T) {
 func TestFeatureFlagsGlobalToggleActivateDeactivate(t *testing.T) {
 	client := newPlatformClient(t)
 	admin := seedUser(t, client, "Platform Admin", "admin@example.com", enums.RoleAdmin, true)
+	member := seedUser(t, client, "Beta Member", "beta@example.com", enums.RoleMember, false)
 
 	assertFlagActive := func(key string, want bool) {
 		t.Helper()
 		res := client.ActingAs(&admin).Get("/platform/feature-flags").AssertOK()
 		assertComponent(t, res, "Platform/FeatureFlags").
 			AssertInertiaMatches(func(props *webtest.JSON) {
-				props.Equals("scopeMode", "global").
+				props.Equals("scopeMode", "global_and_user").
 					First("flags", func(flag *webtest.JSON) {
 						flag.Equals("key", key).Equals("active", want).Etc()
 					}).
@@ -812,6 +815,41 @@ func TestFeatureFlagsGlobalToggleActivateDeactivate(t *testing.T) {
 		Post("/platform/feature-flags/ai-assistant/deactivate", nil).
 		AssertRedirectBack()
 	assertFlagActive("ai-assistant", false)
+
+	// Per-user activation and deactivation.
+	client.ActingAs(&admin).
+		From("/platform/feature-flags").
+		PostJSON("/platform/feature-flags/ai-assistant/users", map[string]any{"user_id": member.ID}).
+		AssertRedirectBack()
+
+	res := client.ActingAs(&admin).Get("/platform/feature-flags").AssertOK()
+	assertComponent(t, res, "Platform/FeatureFlags").
+		AssertInertiaMatches(func(props *webtest.JSON) {
+			props.Equals("scopeMode", "global_and_user").
+				First("flags", func(flag *webtest.JSON) {
+					flag.Equals("key", "ai-assistant").
+						Equals("active", false).
+						Equals("activated_count", 1).
+						First("activated_users", func(u *webtest.JSON) {
+							u.Equals("id", member.ID).Equals("email", member.Email).Etc()
+						}).
+						Etc()
+				}).
+				Etc()
+		})
+
+	client.ActingAs(&admin).
+		From("/platform/feature-flags").
+		Delete(fmt.Sprintf("/platform/feature-flags/ai-assistant/users/%d", member.ID)).
+		AssertRedirectBack()
+
+	res = client.ActingAs(&admin).Get("/platform/feature-flags").AssertOK()
+	assertComponent(t, res, "Platform/FeatureFlags").
+		AssertInertiaMatches(func(props *webtest.JSON) {
+			props.First("flags", func(flag *webtest.JSON) {
+				flag.Equals("key", "ai-assistant").Equals("activated_count", 0).Etc()
+			}).Etc()
+		})
 
 	client.ActingAs(&admin).
 		From("/platform/feature-flags").

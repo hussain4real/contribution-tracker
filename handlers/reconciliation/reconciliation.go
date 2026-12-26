@@ -225,7 +225,7 @@ func ImportStore(r *web.Request) *web.Response {
 		return web.RedirectRoute("reconciliation.index", "current_family", family.Slug, "preview_import", imp.ID).
 			With("success", "Statement uploaded. Confirm the column mapping to import it.")
 	}
-	return web.Redirect("/"+family.Slug+"/reconciliation?preview_import="+strconv.FormatInt(imp.ID, 10)).
+	return web.Redirect("/f/"+family.Slug+"/reconciliation?preview_import="+strconv.FormatInt(imp.ID, 10)).
 		With("success", "Statement uploaded. Confirm the column mapping to import it.")
 }
 
@@ -271,7 +271,7 @@ func ImportCommit(r *web.Request) *web.Response {
 	if urls.Has(r, "reconciliation.index") {
 		return web.RedirectRoute("reconciliation.index", "current_family", family.Slug).With("success", msg)
 	}
-	return web.Redirect("/"+family.Slug+"/reconciliation").With("success", msg)
+	return web.Redirect("/f/"+family.Slug+"/reconciliation").With("success", msg)
 }
 
 // LinkStore attaches a ledger target to a bank transaction.
@@ -492,17 +492,12 @@ func SettlementStore(r *web.Request) *web.Response {
 	return web.Back().With("success", "Paystack settlement group created and reconciled.")
 }
 
-func currentFamily(r *web.Request, user *models.User) *models.Family {
-	if f := familymw.CurrentFamily(r); f != nil {
-		return f
-	}
-	if user == nil {
+func currentFamily(r *web.Request, _ *models.User) *models.Family {
+	family, err := familymw.RequireFamily(r)
+	if err != nil {
 		return nil
 	}
-	if user.CurrentFamily != nil {
-		return user.CurrentFamily
-	}
-	return user.Family
+	return family
 }
 
 func can(r *web.Request, user *models.User, ability auth.Ability[models.User]) bool {

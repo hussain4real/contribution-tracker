@@ -81,5 +81,5 @@ func OnboardingReview(r *web.Request) *web.Response {
 		return web.RedirectRoute("family.onboarding", "current_family", family.Slug).
 			With("success", "Setup step marked as reviewed.")
 	}
-	return web.Redirect("/"+family.Slug+"/get-started").With("success", "Setup step marked as reviewed.")
+	return web.Redirect("/f/"+family.Slug+"/get-started").With("success", "Setup step marked as reviewed.")
 }

@@ -4,9 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"go.laravel.com/auth"
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
@@ -103,7 +103,7 @@ func TwoFactorStore(r *web.Request) *web.Response {
 		if err != nil {
 			return web.Fail(err)
 		}
-		valid, err := authflow.VerifyTOTPCode(secret, code, time.Now().UTC())
+		valid, err := authflow.VerifyTOTPCode(secret, code, date.Now(r).UTC())
 		if err != nil || !valid {
 			return web.Invalid("code", "The provided two factor authentication code was invalid.")
 		}

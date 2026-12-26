@@ -4,12 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"os"
 	"strings"
-	"time"
 
 	"go.laravel.com/auth"
 	"go.laravel.com/config"
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/rate"
@@ -20,6 +19,7 @@ import (
 
 	"app/authflow"
 	"app/models"
+	"app/services"
 )
 
 type StorePasskeyForm struct {
@@ -77,7 +77,7 @@ func PasskeyRegisterStore(r *web.Request) *web.Response {
 	}
 
 	cfg := config.From(r)
-	reg, err := authflow.VerifyRegistration(r, cfg.App.URL, os.Getenv("PASSKEYS_ALLOWED_ORIGINS"), credJSON)
+	reg, err := authflow.VerifyRegistration(r, cfg.App.URL, services.From(r).Config.PasskeysAllowedOrigins, credJSON)
 	if err != nil {
 		return web.Fail(&web.Error{
 			Status:  http.StatusUnprocessableEntity,
@@ -115,7 +115,8 @@ func PasskeyLoginOptions(r *web.Request) *web.Response {
 			email = strings.ToLower(strings.TrimSpace(form.Email))
 		}
 	} else {
-		email = strings.ToLower(strings.TrimSpace(r.URL.Query().Get("email")))
+		q, _ := r.Query[PasskeyLoginOptionsForm]()
+		email = strings.ToLower(strings.TrimSpace(q.Email))
 	}
 
 	var allow []string
@@ -194,7 +195,7 @@ func PasskeyLoginStore(r *web.Request) *web.Response {
 	}
 
 	cfg := config.From(r)
-	res, err := authflow.VerifyAssertion(r, cfg.App.URL, os.Getenv("PASSKEYS_ALLOWED_ORIGINS"), coseKey, storedCount, credJSON)
+	res, err := authflow.VerifyAssertion(r, cfg.App.URL, services.From(r).Config.PasskeysAllowedOrigins, coseKey, storedCount, credJSON)
 	if err != nil {
 		return web.Fail(&web.Error{Status: http.StatusUnprocessableEntity, Message: err.Error()})
 	}
@@ -206,7 +207,7 @@ func PasskeyLoginStore(r *web.Request) *web.Response {
 	updatedCred["signCount"] = res.SignCount
 	updatedCred["backupEligible"] = res.BackupEligible
 	updatedCred["backupState"] = res.BackupState
-	now := time.Now().UTC()
+	now := date.Now(r).UTC()
 
 	if err := model.Update(r, &passkey, db.Values{
 		"credential":   db.NewJSON(updatedCred),

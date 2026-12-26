@@ -97,7 +97,8 @@ func Index(r *web.Request) *web.Response {
 	q := model.Query[models.Notification]().
 		WhereEq("notifiable_type", morph).
 		WhereEq("notifiable_id", user.ID).
-		Latest()
+		Latest().
+		OrderByDesc("id")
 	if filters["status"] == "unread" {
 		q = q.WhereNull("read_at")
 	} else if filters["status"] == "read" {

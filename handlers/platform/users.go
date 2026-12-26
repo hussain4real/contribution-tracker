@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"go.laravel.com/auth"
@@ -95,11 +96,12 @@ type SelectOption struct {
 }
 
 func UsersIndex(r *web.Request) *web.Response {
+	raw, _ := r.Query[UserFilters]()
 	filters := UserFilters{
-		Search:     queryStringParam(r, "search"),
-		Role:       queryStringParam(r, "role"),
-		Active:     queryStringParam(r, "active"),
-		SuperAdmin: queryStringParam(r, "super_admin"),
+		Search:     strings.TrimSpace(raw.Search),
+		Role:       strings.TrimSpace(raw.Role),
+		Active:     strings.TrimSpace(raw.Active),
+		SuperAdmin: strings.TrimSpace(raw.SuperAdmin),
 	}
 
 	q := model.Query[models.User]().

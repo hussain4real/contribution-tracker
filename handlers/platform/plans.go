@@ -70,8 +70,9 @@ func planFormRules(f *PlanForm, ignorePlan *models.PlatformPlan) []validation.Fi
 }
 
 func PlansIndex(r *web.Request) *web.Response {
+	raw, _ := r.Query[PlanFilters]()
 	filters := PlanFilters{
-		Active: queryStringParam(r, "active"),
+		Active: strings.TrimSpace(raw.Active),
 	}
 
 	q := model.Query[models.PlatformPlan]().

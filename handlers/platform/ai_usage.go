@@ -3,6 +3,7 @@ package platform
 import (
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"go.laravel.com/date"
@@ -60,34 +61,58 @@ type AiUsageEventItem struct {
 	EstimatedUSD string `json:"estimated_usd"`
 }
 
+type AiUsageQuery struct {
+	Days     string `json:"days"`
+	Since    string `json:"since"`
+	Group    string `json:"group"`
+	By       string `json:"by"`
+	FamilyID string `json:"family_id"`
+	Family   string `json:"family"`
+	UserID   string `json:"user_id"`
+	User     string `json:"user"`
+	Page     string `json:"page"`
+}
+
 func AiUsage(r *web.Request) *web.Response {
-	days := parseAiUsageDays(queryStringParam(r, "days"))
+	q, _ := r.Query[AiUsageQuery]()
+	days := parseAiUsageDays(strings.TrimSpace(q.Days))
 	since := date.Now(r).UTC().AddDate(0, 0, -days)
-	sinceParam := queryStringParam(r, "since")
+	sinceParam := strings.TrimSpace(q.Since)
 	if sinceParam != "" {
 		if parsed, ok := parseSinceTime(sinceParam); ok {
 			since = parsed
 		}
 	}
 
-	group := queryStringParam(r, "group", "by")
+	group := strings.TrimSpace(q.Group)
+	if group == "" {
+		group = strings.TrimSpace(q.By)
+	}
 	switch group {
 	case "family", "user", "tool", "model":
 	default:
 		group = "family"
 	}
 
-	familyID, ok := parseOptionalInt64(queryStringParam(r, "family_id", "family"))
+	rawFamilyID := strings.TrimSpace(q.FamilyID)
+	if rawFamilyID == "" {
+		rawFamilyID = strings.TrimSpace(q.Family)
+	}
+	familyID, ok := parseOptionalInt64(rawFamilyID)
 	if !ok {
 		familyID = nil
 	}
-	userID, ok := parseOptionalInt64(queryStringParam(r, "user_id", "user"))
+	rawUserID := strings.TrimSpace(q.UserID)
+	if rawUserID == "" {
+		rawUserID = strings.TrimSpace(q.User)
+	}
+	userID, ok := parseOptionalInt64(rawUserID)
 	if !ok {
 		userID = nil
 	}
 
 	pageNum := 1
-	if raw := queryStringParam(r, "page"); raw != "" {
+	if raw := strings.TrimSpace(q.Page); raw != "" {
 		if parsed, err := strconv.Atoi(raw); err == nil {
 			pageNum = parsed
 		}
