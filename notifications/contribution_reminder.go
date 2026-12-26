@@ -91,9 +91,9 @@ func (n ContributionReminderNotification) Messages(ctx context.Context, user *mo
 	}
 	dueDate := n.Contribution.EffectiveDueDate().Format("Jan 2, 2006")
 	periodLabel := n.Contribution.PeriodLabel()
-	contribURL := urls.To(ctx, fmt.Sprintf("/%s/contributions/%d", n.Family.Slug, n.Contribution.ID))
+	contribURL := urls.To(ctx, fmt.Sprintf("/f/%s/contributions/%d", n.Family.Slug, n.Contribution.ID))
 	if contribURL == "" {
-		contribURL = fmt.Sprintf("/%s/contributions/%d", n.Family.Slug, n.Contribution.ID)
+		contribURL = fmt.Sprintf("/f/%s/contributions/%d", n.Family.Slug, n.Contribution.ID)
 	}
 
 	isFollowUp := n.Type == "follow_up"

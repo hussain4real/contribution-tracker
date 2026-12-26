@@ -374,7 +374,7 @@ func Store(r *web.Request) *web.Response {
 		msg = fmt.Sprintf("Receipt #%d for %s was recorded and later reversed.", batch.ReceiptNumber, formattedAmount)
 	}
 
-	return web.Redirect(fmt.Sprintf("/%s/payments?receipt=%d", family.Slug, batch.ID)).With("success", msg)
+	return web.Redirect(fmt.Sprintf("/f/%s/payments?receipt=%d", family.Slug, batch.ID)).With("success", msg)
 }
 
 func loadPayingMembers(r *web.Request, family *models.Family, branchIDs []int64) ([]map[string]any, error) {

@@ -65,7 +65,7 @@ func HomeURL(ctx context.Context, user *models.User) (string, error) {
 		return "/", nil
 	}
 
-	return "/" + family.Slug + "/dashboard", nil
+	return "/f/" + family.Slug + "/dashboard", nil
 }
 
 // RedirectHome redirects to the intended URL or the user's active family dashboard (or "/").

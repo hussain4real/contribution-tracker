@@ -170,7 +170,7 @@ func Subscribe(r *web.Request) *web.Response {
 		}).WithStatus(http.StatusUnprocessableEntity)
 	}
 
-	callbackURL := "/" + family.Slug + "/subscription/callback"
+	callbackURL := "/f/" + family.Slug + "/subscription/callback"
 	if urls.Has(r, "subscription.callback") {
 		if u, err := urls.Route(r, "subscription.callback", "current_family", family.Slug); err == nil {
 			callbackURL = u
@@ -317,7 +317,7 @@ func redirectIndex(r *web.Request, slug string) *web.Response {
 		return web.RedirectRoute("subscription.index", "current_family", slug)
 	}
 	if slug != "" {
-		return web.Redirect("/" + slug + "/subscription")
+		return web.Redirect("/f/" + slug + "/subscription")
 	}
 	return web.Redirect("/subscription")
 }

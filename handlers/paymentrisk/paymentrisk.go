@@ -325,5 +325,5 @@ func redirectIndex(r *web.Request, slug, period string) *web.Response {
 	if urls.Has(r, "payment-risk.index") {
 		return web.RedirectRoute("payment-risk.index", "current_family", slug, "period", period)
 	}
-	return web.Redirect("/" + slug + "/payment-risk?period=" + period)
+	return web.Redirect("/f/" + slug + "/payment-risk?period=" + period)
 }

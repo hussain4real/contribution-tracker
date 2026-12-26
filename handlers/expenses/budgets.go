@@ -345,7 +345,7 @@ func BudgetDetails(r *web.Request) *web.Response {
 				"description": e.Description,
 				"amount":      e.Amount,
 				"spent_at":    e.SpentAt.String(),
-				"url":         fmt.Sprintf("/%s/expenses?entry=%d", family.Slug, e.ID),
+				"url":         fmt.Sprintf("/f/%s/expenses?entry=%d", family.Slug, e.ID),
 			}
 		})
 	} else {
@@ -386,7 +386,7 @@ func BudgetDetails(r *web.Request) *web.Response {
 				"description": er.Description,
 				"amount":      er.Amount,
 				"spent_at":    er.SpentAt.String(),
-				"url":         fmt.Sprintf("/%s/expense-requests?entry=%d", family.Slug, er.ID),
+				"url":         fmt.Sprintf("/f/%s/expense-requests?entry=%d", family.Slug, er.ID),
 			}
 		})
 	}

@@ -3,7 +3,7 @@ package feature_test
 import (
 	"testing"
 
-	laravel "go.laravel.com"
+	"go.laravel.com/webtest"
 
 	"app/tests"
 )
@@ -11,5 +11,12 @@ import (
 func TestTheWelcomePageRenders(t *testing.T) {
 	client := tests.New(t)
 
-	client.Get("/").AssertOK().AssertInertia("Welcome").AssertProp("laravelVersion", laravel.Version)
+	client.Get("/").
+		AssertOK().
+		AssertInertia("Welcome").
+		AssertInertiaMatches(func(props *webtest.JSON) {
+			props.Has("canRegister").
+				Has("availableFeatures").
+				Has("pricingPreviewPlans")
+		})
 }

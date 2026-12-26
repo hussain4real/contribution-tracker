@@ -146,11 +146,11 @@ func (c *Client) VerifySignature(payload []byte, header string) bool {
 }
 
 func (c *Client) Send(ctx context.Context, to string, message Message, familyID, userID *int64) SendResult {
-	if message.FamilyID != nil && familyID == nil {
-		familyID = message.FamilyID
+	if message.FamilyID == nil && familyID != nil {
+		message.FamilyID = familyID
 	}
-	if message.UserID != nil && userID == nil {
-		userID = message.UserID
+	if message.UserID == nil && userID != nil {
+		message.UserID = userID
 	}
 
 	payload := message.ToPayload(to)

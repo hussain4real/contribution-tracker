@@ -246,7 +246,7 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	return web.Redirect(fmt.Sprintf("/%s/members", family.Slug)).With("success", "Member created successfully.")
+	return web.Redirect(fmt.Sprintf("/f/%s/members", family.Slug)).With("success", "Member created successfully.")
 }
 
 func Show(r *web.Request) *web.Response {
@@ -509,7 +509,7 @@ func Update(r *web.Request) *web.Response {
 		}
 	}
 
-	res := web.Redirect(fmt.Sprintf("/%s/members/%d", family.Slug, member.ID)).
+	res := web.Redirect(fmt.Sprintf("/f/%s/members/%d", family.Slug, member.ID)).
 		With("success", "Member updated successfully.")
 	if warning != "" {
 		res = res.With("warning", warning)
@@ -558,7 +558,7 @@ func Destroy(r *web.Request) *web.Response {
 	}
 	_, _ = audit.RecordMembershipUpdated(r, &before, membership)
 
-	return web.Redirect(fmt.Sprintf("/%s/members", family.Slug)).
+	return web.Redirect(fmt.Sprintf("/f/%s/members", family.Slug)).
 		With("success", "Member archived successfully.")
 }
 
@@ -616,7 +616,7 @@ func Restore(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	return web.Redirect(fmt.Sprintf("/%s/members/%d", family.Slug, member.ID)).
+	return web.Redirect(fmt.Sprintf("/f/%s/members/%d", family.Slug, member.ID)).
 		With("success", "Member restored successfully.")
 }
 

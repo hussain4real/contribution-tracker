@@ -518,7 +518,7 @@ func familyCurrency(family *models.Family) string {
 }
 
 func familyRouteURL(slug, path string, query map[string]string) string {
-	base := "/" + url.PathEscape(slug)
+	base := "/f/" + url.PathEscape(slug)
 	if path != "" {
 		base += "/" + strings.TrimPrefix(path, "/")
 	}

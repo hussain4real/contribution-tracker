@@ -56,5 +56,5 @@ func FamilySwitch(r *web.Request) *web.Response {
 		"message": "Switched to " + family.Name + ".",
 	})
 
-	return web.Redirect("/" + family.Slug + "/dashboard")
+	return web.Redirect("/f/" + family.Slug + "/dashboard")
 }

@@ -54,9 +54,9 @@ func (j SendPaymentReceipt) Handle(ctx context.Context) error {
 		return nil
 	}
 
-	receiptURL := urls.To(ctx, fmt.Sprintf("/%s/payments/%d/receipt", batch.Family.Slug, batch.ID))
+	receiptURL := urls.To(ctx, fmt.Sprintf("/f/%s/payment-batches/%d/receipt", batch.Family.Slug, batch.ID))
 	if receiptURL == "" {
-		receiptURL = fmt.Sprintf("/%s/payments/%d/receipt", batch.Family.Slug, batch.ID)
+		receiptURL = fmt.Sprintf("/f/%s/payment-batches/%d/receipt", batch.Family.Slug, batch.ID)
 	}
 	now := time.Now().UTC()
 

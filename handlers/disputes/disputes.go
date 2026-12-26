@@ -252,7 +252,7 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	return web.Redirect(fmt.Sprintf("/%s/disputes/%d", family.Slug, dispute.ID)).With("success", "Dispute opened.")
+	return web.Redirect(fmt.Sprintf("/f/%s/disputes/%d", family.Slug, dispute.ID)).With("success", "Dispute opened.")
 }
 
 func Show(r *web.Request) *web.Response {

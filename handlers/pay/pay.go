@@ -355,7 +355,7 @@ func initializeCheckout(
 		pMeta[k] = v
 	}
 
-	callbackURL := r.Root() + fmt.Sprintf("/%s/pay/callback", family.Slug)
+	callbackURL := r.Root() + fmt.Sprintf("/f/%s/pay/callback", family.Slug)
 	payload := map[string]any{
 		"email":        user.Email,
 		"amount":       feeEstimate.GrossAmountKobo,
@@ -469,7 +469,7 @@ func Callback(r *web.Request) *web.Response {
 
 func paymentResult(r *web.Request, family *models.Family, kind, message string) *web.Response {
 	inertia.Flash(r, "payment_result", map[string]string{"kind": kind, "message": message})
-	return web.Redirect(fmt.Sprintf("/%s/contributions/my", family.Slug))
+	return web.Redirect(fmt.Sprintf("/f/%s/contributions/my", family.Slug))
 }
 
 func bankSetupStatus(family *models.Family, paystackConfigured bool) string {

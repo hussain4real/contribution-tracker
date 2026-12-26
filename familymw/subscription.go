@@ -157,7 +157,7 @@ func subscriptionBlocked(r *web.Request, familySlug, message string) *web.Respon
 		return web.RedirectRoute("subscription.index", "current_family", familySlug)
 	}
 
-	return web.Redirect("/" + familySlug + "/subscription")
+	return web.Redirect("/f/" + familySlug + "/subscription")
 }
 
 // ResolveFamilyAccess computes effective entitlements for family without importing sibling Wave 2 packages.

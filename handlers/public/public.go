@@ -120,5 +120,5 @@ func LegacyDashboard(r *web.Request) *web.Response {
 		}
 	}
 
-	return web.Redirect("/" + family.Slug + "/dashboard")
+	return web.Redirect("/f/" + family.Slug + "/dashboard")
 }

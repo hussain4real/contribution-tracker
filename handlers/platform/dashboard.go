@@ -164,7 +164,7 @@ func Dashboard(r *web.Request) *web.Response {
 		if family, _, err := authflow.ResolveUserActiveFamily(r, user); err != nil {
 			return web.Fail(err)
 		} else if family != nil && family.Slug != "" {
-			familyDashboardURL = "/" + family.Slug + "/dashboard"
+			familyDashboardURL = "/f/" + family.Slug + "/dashboard"
 		}
 	}
 

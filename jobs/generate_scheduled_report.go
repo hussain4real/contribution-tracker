@@ -196,9 +196,9 @@ func deliverScheduledReport(ctx context.Context, family *models.Family, delivery
 		"updated_at":   now,
 	})
 
-	downloadURL := urls.To(ctx, fmt.Sprintf("/%s/reports/artifacts/%s/download", family.Slug, artifact.UUID.String()))
+	downloadURL := urls.To(ctx, fmt.Sprintf("/f/%s/reports/artifacts/%s", family.Slug, artifact.UUID.String()))
 	if downloadURL == "" {
-		downloadURL = fmt.Sprintf("/%s/reports/artifacts/%s/download", family.Slug, artifact.UUID.String())
+		downloadURL = fmt.Sprintf("/f/%s/reports/artifacts/%s", family.Slug, artifact.UUID.String())
 	}
 
 	var sendErr error
