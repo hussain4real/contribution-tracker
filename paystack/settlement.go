@@ -13,6 +13,7 @@ import (
 	"go.laravel.com/model"
 
 	"app/enums"
+	"app/expenses"
 	"app/models"
 )
 
@@ -438,12 +439,14 @@ func recordFeeShortfall(ctx context.Context, txModel *models.PaystackTransaction
 	famID := txModel.FamilyID
 	catID := category.ID
 	feeAmount := (shortfallKobo + 99) / 100
+	feeKey := expenses.PaystackFeeIdempotencyKey(txModel.ID)
 	expense := models.Expense{
 		FamilyID:          &famID,
 		ExpenseCategoryID: &catID,
 		Amount:            feeAmount,
 		Description:       fmt.Sprintf("Paystack processing fee (Ref: %s)", txModel.Reference),
 		SpentAt:           paidDate,
+		IdempotencyKey:    &feeKey,
 	}
 	if err := model.Create(ctx, &expense); err != nil {
 		return nil, err

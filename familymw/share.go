@@ -210,10 +210,7 @@ func ShareInertiaProps(r *web.Request) (inertia.Props, error) {
 			}
 
 			if reviewKey := strings.TrimSpace(r.URL.Query().Get("ai_review")); reviewKey != "" {
-				routeName := ""
-				if route := r.Route(); route != nil {
-					routeName = route.Name
-				}
+				routeName := r.Route().Name
 				aiWorkflowReviewProp = inertia.Lazy(func(ctx context.Context) (*agents.ReviewPayload, error) {
 					svc := services.From(ctx)
 					if svc == nil || svc.AiWorkflows == nil {

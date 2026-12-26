@@ -24,6 +24,7 @@ import (
 	"app/database/seeders"
 	"app/familymw"
 	"app/features"
+	"app/finance"
 	"app/jobs"
 	"app/listeners"
 	"app/models"
@@ -34,6 +35,8 @@ import (
 )
 
 func Options() laravel.Options {
+	jobs.BuildReportData = finance.BuildReport
+
 	return laravel.Options{
 		Routes: laravel.Routes{
 			Web:      routes.Web,
