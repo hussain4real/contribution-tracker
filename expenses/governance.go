@@ -3,11 +3,15 @@ package expenses
 import (
 	"context"
 	"database/sql"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"math"
-	"time"
+	"strconv"
+	"strings"
+	"uuid"
 
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 
@@ -54,7 +58,7 @@ func SupportsApprovals(ctx context.Context, family *models.Family) (bool, error)
 	if plan == nil || plan.Slug != plans.Organization || !family.HasActiveSubscription() {
 		return false, nil
 	}
-	return family.CurrentPeriodEnd == nil || family.CurrentPeriodEnd.After(time.Now().UTC()), nil
+	return family.CurrentPeriodEnd == nil || family.CurrentPeriodEnd.After(date.Now(ctx).UTC()), nil
 }
 
 // RequiredApprovals parses family expense_approval_settings and returns the number of independent approvals required for amount.
@@ -294,7 +298,7 @@ func SubmitDraft(ctx context.Context, req *models.ExpenseRequest, actor *models.
 			"requested_by":       actorID,
 			"status":             status,
 			"required_approvals": required,
-			"updated_at":         time.Now().UTC(),
+			"updated_at":         date.Now(ctx).UTC(),
 		}); err != nil {
 			return err
 		}
@@ -387,7 +391,7 @@ func Decide(ctx context.Context, req *models.ExpenseRequest, actor *models.User,
 
 		if err := model.Update(ctx, &locked, db.Values{
 			"status":     nextStatus,
-			"updated_at": time.Now().UTC(),
+			"updated_at": date.Now(ctx).UTC(),
 		}); err != nil {
 			return err
 		}
@@ -451,7 +455,7 @@ func Pay(ctx context.Context, req *models.ExpenseRequest, actor *models.User) (*
 		}
 		if err := model.Update(ctx, &locked, db.Values{
 			"status":     "paid",
-			"updated_at": time.Now().UTC(),
+			"updated_at": date.Now(ctx).UTC(),
 		}); err != nil {
 			return err
 		}
@@ -493,14 +497,50 @@ func authorizeOfficer(ctx context.Context, familyID int64, actor *models.User) e
 	return nil
 }
 
-func providerFeeTransactionID(expense *models.Expense) (int64, bool) {
-	if expense.IdempotencyKey == nil {
+const paystackFeeKeyPrefix = "paystack-fee:"
+
+// providerFeeUUIDPrefix marks deterministic 16-byte UUID idempotency keys
+// encoding a Paystack transaction ID in the trailing 8 big-endian bytes so
+// expenses.idempotency_key stays valid on both SQLite and PostgreSQL.
+var providerFeeUUIDPrefix = [8]byte{'p', 'a', 'y', 'f', 'e', 'e', 0x00, 0x01}
+
+// PaystackFeeIdempotencyKey encodes a positive Paystack transaction ID into a
+// deterministic uuid.UUID recognized by providerFeeTransactionID.
+func PaystackFeeIdempotencyKey(txID int64) uuid.UUID {
+	var key uuid.UUID
+	if txID <= 0 {
+		return key
+	}
+	copy(key[:8], providerFeeUUIDPrefix[:])
+	binary.BigEndian.PutUint64(key[8:], uint64(txID))
+	return key
+}
+
+func parseProviderFeeKey(key string) (int64, bool) {
+	raw, ok := strings.CutPrefix(strings.TrimSpace(key), paystackFeeKeyPrefix)
+	if !ok || raw == "" {
 		return 0, false
 	}
-	// Deterministic Paystack fee idempotency keys are handled by the Paystack settlement service.
-	// Return false here so standard approval/period checks run unless matched by caller metadata.
-	_ = math.MaxInt64
-	return 0, false
+	id, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || id <= 0 {
+		return 0, false
+	}
+	return id, true
+}
+
+func providerFeeTransactionID(expense *models.Expense) (int64, bool) {
+	if expense == nil || expense.IdempotencyKey == nil {
+		return 0, false
+	}
+	key := *expense.IdempotencyKey
+	if [8]byte(key[:8]) == providerFeeUUIDPrefix {
+		raw := binary.BigEndian.Uint64(key[8:])
+		if raw == 0 || raw > math.MaxInt64 {
+			return 0, false
+		}
+		return int64(raw), true
+	}
+	return parseProviderFeeKey(key.String())
 }
 
 func asPositiveInt64(v any) (int64, bool) {

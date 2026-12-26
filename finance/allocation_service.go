@@ -93,7 +93,7 @@ func CreateBatch(ctx context.Context, input CreateBatchInput) (*models.PaymentBa
 			return err
 		}
 
-		if input.ReviewExpiresAt != nil && input.ReviewExpiresAt.Before(time.Now().UTC()) {
+		if input.ReviewExpiresAt != nil && input.ReviewExpiresAt.Before(date.Now(ctx).UTC()) {
 			return errors.New("the payment details changed or the review expired; review it again")
 		}
 
@@ -101,7 +101,7 @@ func CreateBatch(ctx context.Context, input CreateBatchInput) (*models.PaymentBa
 			return err
 		}
 
-		now := time.Now().UTC()
+		now := date.Now(ctx).UTC()
 		maxDate := addMonthsNoOverflow(time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC), 6)
 		maxPeriod := int64(maxDate.Year()*100) + int64(maxDate.Month())
 		if input.TargetYear != nil && input.TargetMonth != nil {
@@ -342,7 +342,7 @@ func allocateToContributions(
 	}
 
 	if len(pending) == 0 {
-		now := time.Now().UTC()
+		now := date.Now(ctx).UTC()
 		y, m := int64(now.Year()), int64(now.Month())
 		if input.TargetYear != nil && input.TargetMonth != nil {
 			y, m = *input.TargetYear, *input.TargetMonth

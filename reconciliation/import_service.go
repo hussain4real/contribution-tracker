@@ -97,7 +97,7 @@ func PreviewStatement(ctx context.Context, family *models.Family, actor *models.
 				"imported_at":     nil,
 				"failed_at":       nil,
 				"error":           nil,
-				"updated_at":      time.Now().UTC(),
+				"updated_at":      date.Now(ctx).UTC(),
 			}); err != nil {
 				return nil, err
 			}
@@ -268,7 +268,7 @@ func CommitImport(ctx context.Context, imp *models.ReconciliationImport, actor *
 			}
 		}
 
-		now := time.Now().UTC()
+		now := date.Now(ctx).UTC()
 		mappingJSON := db.JSON[map[string]*string]{V: mapping.toMap()}
 		if err := model.Update(ctx, &locked, db.Values{
 			"mapping":         mappingJSON,
@@ -311,9 +311,9 @@ func CommitImport(ctx context.Context, imp *models.ReconciliationImport, actor *
 			WhereEq("status", enums.ReconciliationImportStatusPreviewed).
 			Update(ctx, db.Values{
 				"status":     enums.ReconciliationImportStatusFailed,
-				"failed_at":  time.Now().UTC(),
+				"failed_at":  date.Now(ctx).UTC(),
 				"error":      msg,
-				"updated_at": time.Now().UTC(),
+				"updated_at": date.Now(ctx).UTC(),
 			})
 		return ImportResult{}, err
 	}

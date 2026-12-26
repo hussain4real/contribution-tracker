@@ -11,6 +11,7 @@ import (
 
 	"go.laravel.com/cache"
 	"go.laravel.com/crypt"
+	"go.laravel.com/date"
 	"go.laravel.com/str"
 
 	"app/enums"
@@ -66,11 +67,11 @@ func NewAiActionDrafts() *AiActionDrafts {
 	return &AiActionDrafts{}
 }
 
-func (d *AiActionDrafts) now() time.Time {
+func (d *AiActionDrafts) now(ctx context.Context) time.Time {
 	if d != nil && d.Now != nil {
 		return d.Now()
 	}
-	return time.Now()
+	return date.Now(ctx)
 }
 
 // Allowed reports whether user is permitted to prepare a financial draft of
@@ -124,7 +125,7 @@ func (d *AiActionDrafts) Create(ctx context.Context, user *models.User, family *
 	}
 
 	key := str.UUID7()
-	expiry := d.now().Add(DraftLifetime)
+	expiry := d.now(ctx).Add(DraftLifetime)
 	payload := storedDraft{
 		UserID:    user.ID,
 		FamilyID:  fresh.ID,
@@ -190,7 +191,7 @@ func (d *AiActionDrafts) Read(ctx context.Context, draftKey string, user *models
 	if payload.UserID != user.ID || payload.FamilyID != family.ID || payload.Action != string(kind) {
 		return nil, ErrDraftForbidden
 	}
-	if payload.ExpiresAt <= d.now().Unix() {
+	if payload.ExpiresAt <= d.now(ctx).Unix() {
 		return nil, ErrDraftExpired
 	}
 

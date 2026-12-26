@@ -107,7 +107,7 @@ func GenerateRecurringDraft(ctx context.Context, tmpl *models.ExpenseTemplate, t
 		nextRun := dateInMonth(locked.DayOfMonth, nextMonth.Year(), nextMonth.Month())
 		return model.Update(ctx, &locked, db.Values{
 			"next_run_on": nextRun,
-			"updated_at":  time.Now().UTC(),
+			"updated_at":  date.Now(ctx).UTC(),
 		})
 	})
 

@@ -63,7 +63,7 @@ func GetFundBalanceTool(user *models.User) ai.FunctionTool[GetFundBalanceInput] 
 
 			balance := totalPayments + totalAdjustments - totalExpenses
 			result := map[string]any{
-				"as_of":        time.Now().UTC().Format(time.RFC3339),
+				"as_of":        date.Now(ctx).UTC().Format(time.RFC3339),
 				"period":       "All recorded effective entries, including future-dated entries",
 				"source_url":   familyRouteURL(family.Slug, "dashboard", nil),
 				"fund_balance": balance,
@@ -172,7 +172,7 @@ func GetMyOutstandingTool(user *models.User) ai.FunctionTool[GetMyOutstandingInp
 				return nil, err
 			}
 
-			today := date.Of(time.Now().UTC())
+			today := date.Of(date.Now(ctx).UTC())
 			var (
 				totalOutstanding int64
 				overdueTotal     int64
@@ -216,7 +216,7 @@ func GetMyOutstandingTool(user *models.User) ai.FunctionTool[GetMyOutstandingInp
 			}
 
 			return map[string]any{
-				"as_of":             time.Now().UTC().Format(time.RFC3339),
+				"as_of":             date.Now(ctx).UTC().Format(time.RFC3339),
 				"currency":          familyCurrency(family),
 				"scope":             "personal",
 				"period":            period,
@@ -253,7 +253,7 @@ func GetContributionSummaryTool(user *models.User) ai.FunctionTool[GetContributi
 				return map[string]any{"error": "User is not associated with a family."}, nil
 			}
 
-			now := time.Now().UTC()
+			now := date.Now(ctx).UTC()
 			year := now.Year()
 			if in.Year != nil {
 				if *in.Year < 2020 || *in.Year > 2030 {
@@ -448,7 +448,7 @@ func GetExpenseSummaryTool(user *models.User) ai.FunctionTool[GetExpenseSummaryI
 				return map[string]any{"error": "The family has restricted access to expense details."}, nil
 			}
 
-			now := time.Now().UTC()
+			now := date.Now(ctx).UTC()
 			startStr := strings.TrimSpace(in.StartDate)
 			if startStr == "" {
 				startStr = time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC).Format("2006-01-02")
@@ -570,7 +570,7 @@ func GetMemberOverviewTool(user *models.User) ai.FunctionTool[GetMemberOverviewI
 				return strings.ToLower(memberships[i].DisplayName()) < strings.ToLower(memberships[j].DisplayName())
 			})
 
-			now := time.Now().UTC()
+			now := date.Now(ctx).UTC()
 			contribs, err := model.Query[models.Contribution]().
 				WhereEq("family_id", family.ID).
 				WhereEq("year", now.Year()).

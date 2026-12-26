@@ -2,10 +2,9 @@ package finance
 
 import (
 	"context"
-	"math"
-	"time"
-
+	"go.laravel.com/date"
 	"go.laravel.com/model"
+	"math"
 
 	"app/enums"
 	"app/models"
@@ -53,7 +52,7 @@ type ContributionReviewResult struct {
 // BuildContributionReview builds the per-member contribution status table and summary for a month.
 func BuildContributionReview(ctx context.Context, family *models.Family, filters ContributionReviewFilters) (ContributionReviewResult, error) {
 	if filters.Year == 0 || filters.Month == 0 {
-		now := time.Now().UTC()
+		now := date.Now(ctx).UTC()
 		filters.Year = int64(now.Year())
 		filters.Month = int64(now.Month())
 	}
@@ -94,7 +93,7 @@ func BuildContributionReview(ctx context.Context, family *models.Family, filters
 		contribByUser[c.UserID] = c
 	}
 
-	today := time.Now().UTC().Format("2006-01-02")
+	today := date.Now(ctx).UTC().Format("2006-01-02")
 	rows := make([]ContributionReviewRow, 0, len(memberships))
 	summary := emptyReviewSummary()
 

@@ -12,15 +12,19 @@ import (
 	"go.laravel.com/ai"
 	"go.laravel.com/aitest"
 	"go.laravel.com/auth"
+	"go.laravel.com/date"
 	"go.laravel.com/db"
-	"go.laravel.com/feature"
+	"go.laravel.com/mail"
+	"go.laravel.com/mailtest"
 	"go.laravel.com/model"
 
 	"app/agents"
 	"app/enums"
 	"app/features"
+	"app/mails"
 	"app/models"
 	"app/tests"
+	"app/whatsapp"
 )
 
 type testFixture struct {
@@ -37,7 +41,7 @@ type testFixture struct {
 
 func seedFamilyFixture(t *testing.T, ctx context.Context) testFixture {
 	t.Helper()
-	now := time.Now().UTC()
+	now := date.Now(ctx).UTC()
 
 	// Create users.
 	admin := createTestUser(t, ctx, "Ada Admin", "ada@example.com", enums.RoleAdmin)
@@ -100,7 +104,7 @@ func seedFamilyFixture(t *testing.T, ctx context.Context) testFixture {
 
 func createTestUser(t *testing.T, ctx context.Context, name, email string, role enums.Role) models.User {
 	t.Helper()
-	now := time.Now().UTC()
+	now := date.Now(ctx).UTC()
 	if err := db.Table("users").Insert(ctx, db.Values{
 		"name":              name,
 		"email":             email,
@@ -121,7 +125,7 @@ func createTestUser(t *testing.T, ctx context.Context, name, email string, role 
 
 func attachMembership(t *testing.T, ctx context.Context, user *models.User, familyID, catID int64, role enums.Role, displayName string) models.FamilyMembership {
 	t.Helper()
-	now := time.Now().UTC()
+	now := date.Now(ctx).UTC()
 	if _, err := db.Table("users").WhereEq("id", user.ID).Update(ctx, db.Values{
 		"family_id":          familyID,
 		"current_family_id":  familyID,
@@ -157,7 +161,7 @@ func attachMembership(t *testing.T, ctx context.Context, user *models.User, fami
 
 func activateAiFeature(t *testing.T, ctx context.Context) {
 	t.Helper()
-	if err := feature.For(feature.Global{}).Activate(ctx, features.AiAssistant); err != nil {
+	if err := features.ActivateForEveryone(ctx, features.AiAssistant); err != nil {
 		t.Fatalf("activate ai feature: %v", err)
 	}
 }
@@ -258,7 +262,7 @@ func TestFamilyAssistantRoleGating(t *testing.T) {
 	fx := seedFamilyFixture(t, ctx)
 
 	toolNames := func(user *models.User) map[string]bool {
-		fake := aitest.New(client)
+		fake := aitest.New(client).PreventStrayPrompts()
 		fake.For(agents.FamilyAssistantName, aitest.Text("ok"))
 		agent := agents.FamilyAssistant(ctx, user)
 		if _, err := agent.Prompt("hi").Run(ctx); err != nil {
@@ -303,7 +307,7 @@ func TestFamilyAssistantRoleGating(t *testing.T) {
 	client2 := tests.New(t)
 	ctx2 := client2.Context()
 	fx2 := seedFamilyFixture(t, ctx2)
-	fake2 := aitest.New(client2)
+	fake2 := aitest.New(client2).PreventStrayPrompts()
 	fake2.For(agents.FamilyAssistantName, aitest.Text("ok"))
 	if _, err := agents.FamilyAssistant(ctx2, &fx2.finsec).Prompt("hi").Run(ctx2); err != nil {
 		t.Fatalf("run finsec: %v", err)
@@ -331,7 +335,7 @@ func TestFamilyAssistantRoleGating(t *testing.T) {
 	client3 := tests.New(t)
 	ctx3 := client3.Context()
 	fx3 := seedFamilyFixture(t, ctx3)
-	fake3 := aitest.New(client3)
+	fake3 := aitest.New(client3).PreventStrayPrompts()
 	fake3.For(agents.FamilyAssistantName, aitest.Text("ok"))
 	if _, err := agents.FamilyAssistant(ctx3, &fx3.admin).Prompt("hi").Run(ctx3); err != nil {
 		t.Fatalf("run admin: %v", err)
@@ -349,7 +353,7 @@ func TestReadToolsRespectFinancialVisibilityAndReversals(t *testing.T) {
 	client := tests.New(t)
 	ctx := client.Context()
 	fx := seedFamilyFixture(t, ctx)
-	now := time.Now().UTC()
+	now := date.Now(ctx).UTC()
 	todayStr := now.Format("2006-01-02")
 
 	// Seed contributions for admin & member.
@@ -587,7 +591,7 @@ func TestFinancialRecordingToolsOnlyPrepareDrafts(t *testing.T) {
 	client := tests.New(t)
 	ctx := client.Context()
 	fx := seedFamilyFixture(t, ctx)
-	now := time.Now().UTC()
+	now := date.Now(ctx).UTC()
 	today := now.Format("2006-01-02")
 
 	fake := aitest.New(client).PreventStrayPrompts()
@@ -710,7 +714,7 @@ func TestExpenseGovernanceRedirectsHighValueExpensesToApproval(t *testing.T) {
 	client := tests.New(t)
 	ctx := client.Context()
 	fx := seedFamilyFixture(t, ctx)
-	now := time.Now().UTC()
+	now := date.Now(ctx).UTC()
 
 	// Enable expense approval threshold of 50000 with 2 approvers.
 	if _, err := db.Table("families").WhereEq("id", fx.family.ID).Update(ctx, db.Values{
@@ -781,6 +785,7 @@ func TestSendInvitationToolApprovalPauseAndResume(t *testing.T) {
 	fx := seedFamilyFixture(t, ctx)
 	activateAiFeature(t, ctx)
 
+	emails := mailtest.New(client)
 	fake := aitest.New(client).PreventStrayPrompts()
 	fake.For(agents.FamilyAssistantName,
 		aitest.Reply{}.CallWithID("call_inv_1", agents.ToolNameSendInvitation, map[string]any{
@@ -806,6 +811,7 @@ func TestSendInvitationToolApprovalPauseAndResume(t *testing.T) {
 	if count, _ := db.Table("family_invitations").Count(ctx); count != 0 {
 		t.Fatalf("invitation must NOT be sent before approval; found %d", count)
 	}
+	emails.AssertNothingSent()
 
 	// Step 2: sending another chat message while approval is pending is blocked (409).
 	if _, err := agents.RunChat(ctx, &fx.admin, paused.ConversationID, "Yes go ahead and send it!"); err == nil {
@@ -836,10 +842,14 @@ func TestSendInvitationToolApprovalPauseAndResume(t *testing.T) {
 		t.Fatalf("unexpected resumed text: %q", resumed.Text)
 	}
 
-	// Invitation was now created exactly once!
+	// Invitation was now created exactly once and emailed via FamilyInvitationMail!
 	if count, _ := db.Table("family_invitations").Count(ctx); count != 1 {
 		t.Fatalf("expected 1 invitation after approval, got %d", count)
 	}
+	emails.AssertSentTimes[mails.FamilyInvitationMail](1)
+	emails.AssertSent(func(m mails.FamilyInvitationMail, email *mail.Email) bool {
+		return email.HasTo("newmember@example.com") && strings.Contains(m.AcceptURL, "/invitations/")
+	})
 
 	// Replaying the same decision fails cleanly (409).
 	if _, err := approvals.Decide(ctx, &fx.adminMem, paused.ConversationID, pending.MessageID, map[string]string{
@@ -855,6 +865,7 @@ func TestSendInvitationApprovalDenyDoesNotCreateInvitation(t *testing.T) {
 	fx := seedFamilyFixture(t, ctx)
 	activateAiFeature(t, ctx)
 
+	emails := mailtest.New(client)
 	fake := aitest.New(client).PreventStrayPrompts()
 	fake.For(agents.FamilyAssistantName,
 		aitest.Reply{}.CallWithID("call_inv_deny", agents.ToolNameSendInvitation, map[string]any{
@@ -888,6 +899,56 @@ func TestSendInvitationApprovalDenyDoesNotCreateInvitation(t *testing.T) {
 	}
 	if count, _ := db.Table("family_invitations").Count(ctx); count != 0 {
 		t.Fatalf("expected 0 invitations after deny, got %d", count)
+	}
+	emails.AssertNothingSent()
+}
+
+func TestSendInvitationToolWhatsAppDeliveryAfterApproval(t *testing.T) {
+	client := tests.New(t)
+	ctx := client.Context()
+	fx := seedFamilyFixture(t, ctx)
+	activateAiFeature(t, ctx)
+
+	origWA := agents.SendInvitationWhatsApp
+	t.Cleanup(func() { agents.SendInvitationWhatsApp = origWA })
+	var waCalls []string
+	agents.SendInvitationWhatsApp = func(_ context.Context, to, familyName, roleLabel, acceptURL string) whatsapp.SendResult {
+		waCalls = append(waCalls, to+"|"+familyName+"|"+roleLabel+"|"+acceptURL)
+		return whatsapp.SendResult{Success: true, WAMessageID: "wamid.test"}
+	}
+
+	fake := aitest.New(client).PreventStrayPrompts()
+	fake.For(agents.FamilyAssistantName,
+		aitest.Reply{}.CallWithID("call_inv_wa", agents.ToolNameSendInvitation, map[string]any{
+			"delivery_method": "whatsapp",
+			"whatsapp_phone":  "+2348012345678",
+			"role":            "member",
+			"category":        "employed",
+		}),
+		aitest.Text("WhatsApp invitation sent."),
+	)
+
+	paused, err := agents.RunChat(ctx, &fx.admin, "", "Invite +2348012345678 via WhatsApp.")
+	if err != nil || !paused.AwaitingApproval() {
+		t.Fatalf("expected paused approval turn, err=%v", err)
+	}
+	if len(waCalls) != 0 {
+		t.Fatalf("WhatsApp invitation must not send before approval, got %v", waCalls)
+	}
+
+	approvals := agents.NewAiToolApprovals()
+	pending, err := approvals.Pending(ctx, paused.ConversationID, agents.OwnerForMembership(&fx.adminMem))
+	if err != nil || pending == nil {
+		t.Fatalf("Pending failed: %v", err)
+	}
+
+	if _, err := approvals.Resume(ctx, &fx.admin, &fx.adminMem, paused.ConversationID, pending.MessageID, map[string]string{
+		"call_inv_wa": "approve",
+	}); err != nil {
+		t.Fatalf("Resume approve failed: %v", err)
+	}
+	if len(waCalls) != 1 || !strings.Contains(waCalls[0], "+2348012345678|Okafor Family|Member|") {
+		t.Fatalf("expected 1 WhatsApp invitation call, got %v", waCalls)
 	}
 }
 
@@ -935,7 +996,7 @@ func TestChangeFamilyWorkflowApprovalPauseAndResume(t *testing.T) {
 }
 
 func TestModelsDevPricingCalculations(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	pricing := &agents.ModelsDevPricing{
 		CatalogOverride: map[string]map[string]map[string]any{
 			"google": {
@@ -1071,7 +1132,7 @@ func TestUsageRecordingAndReporting(t *testing.T) {
 	}
 
 	usageSvc := agents.NewAiUsage()
-	since := time.Now().UTC().Add(-time.Hour)
+	since := date.Now(ctx).UTC().Add(-time.Hour)
 
 	report, err := usageSvc.Report(ctx, since, &fx.family.ID, nil, "family", 1)
 	if err != nil {
@@ -1156,7 +1217,7 @@ func TestCoordinatorDelegatesToSubAgentAndWorkflowQueries(t *testing.T) {
 	fx := seedFamilyFixture(t, ctx)
 	activateAiFeature(t, ctx)
 
-	now := time.Now().UTC()
+	now := date.Now(ctx).UTC()
 	_ = db.Table("fund_adjustments").Insert(ctx, db.Values{
 		"family_id":   fx.family.ID,
 		"amount":      15000,

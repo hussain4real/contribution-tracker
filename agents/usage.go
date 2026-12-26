@@ -18,6 +18,7 @@ import (
 	laravel "go.laravel.com"
 	"go.laravel.com/ai"
 	"go.laravel.com/cache"
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 
 	"app/models"
@@ -433,7 +434,7 @@ func (u *AiUsage) Record(ctx context.Context, event models.AiUsageEvent) error {
 	}
 
 	if event.OccurredAt.IsZero() {
-		event.OccurredAt = time.Now().UTC()
+		event.OccurredAt = date.Now(ctx).UTC()
 	}
 
 	return db.Table(aiUsageEventsTable).Insert(ctx, db.Values{
@@ -660,7 +661,7 @@ func recordModelUsageEvent(ctx context.Context, id, kind string, failed bool, pr
 		ID:         id,
 		UserID:     &uid,
 		FamilyID:   actor.FamilyID,
-		OccurredAt: time.Now().UTC(),
+		OccurredAt: date.Now(ctx).UTC(),
 		Kind:       kind,
 		Failed:     failed,
 		Provider:   provPtr,
@@ -702,7 +703,7 @@ func recordToolUsageEvent(ctx context.Context, invocationID, callID, toolName st
 		ID:                  usageEventHash(invocationID, "tool", callID),
 		UserID:              &uid,
 		FamilyID:            actor.FamilyID,
-		OccurredAt:          time.Now().UTC(),
+		OccurredAt:          date.Now(ctx).UTC(),
 		Kind:                "tool",
 		Failed:              failed,
 		Tool:                &toolName,
@@ -778,7 +779,7 @@ func RecordToolFailureUsage(ctx context.Context, ev ai.ToolFailed) error {
 // RecordTranscriptionUsage records audio transcription usage and cost.
 func RecordTranscriptionUsage(ctx context.Context, ev ai.TranscriptionGenerated) error {
 	u := ev.Usage.Usage
-	id := usageEventHash("transcription", ev.Provider, ev.Model, fmt.Sprintf("%d", time.Now().UnixNano()))
+	id := usageEventHash("transcription", ev.Provider, ev.Model, fmt.Sprintf("%d", date.Now(ctx).UnixNano()))
 	recordModelUsageEvent(
 		ctx,
 		id,
