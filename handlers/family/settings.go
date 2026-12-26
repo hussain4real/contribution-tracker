@@ -122,6 +122,7 @@ func SettingsEdit(r *web.Request) *web.Response {
 		"family": map[string]any{
 			"id":                      family.ID,
 			"name":                    family.Name,
+			"slug":                    family.Slug,
 			"currency":                family.Currency,
 			"due_day":                 family.DueDay,
 			"bank_name":               family.BankName,

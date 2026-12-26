@@ -167,7 +167,7 @@ export default function PaymentsIndex({ members, receipts }: PaymentsIndexProps)
                         {filteredMembers.length === 0 ? (
                             <p className="text-sm text-muted-foreground">No members match your search.</p>
                         ) : (
-                            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                            <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
                                 {filteredMembers.map((member) => (
                                     <Link
                                         key={member.id}

@@ -101,6 +101,16 @@ func formatNaira(amount int64) string {
 	return "₦" + formatWithCommas(amount)
 }
 
+func formatCurrencyAmount(amount int64, currency string) string {
+	c := strings.TrimSpace(currency)
+	switch c {
+	case "", "NGN", "₦":
+		return "₦" + formatWithCommas(amount)
+	default:
+		return c + " " + formatWithCommas(amount)
+	}
+}
+
 func formatWithCommas(n int64) string {
 	negative := n < 0
 	if negative {

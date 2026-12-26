@@ -87,7 +87,11 @@ func (SetFamilyContext) Handle(r *web.Request, next web.Next) *web.Response {
 	if family != nil {
 		user.CurrentFamily = family
 		user.Family = family
-		r = r.WithContext(WithCurrentFamily(r, family, membership))
+		if err := model.LoadMissing(r, user, "family_memberships.family_role", "family_memberships.branch_memberships"); err != nil {
+			return web.Fail(err)
+		}
+		ctx := models.WithEnrichedUser(WithCurrentFamily(r, family, membership), user)
+		r = r.WithContext(ctx)
 	}
 
 	return next(r)
@@ -168,7 +172,11 @@ func (EnsureFamilyMember) Handle(r *web.Request, next web.Next) *web.Response {
 
 	user.CurrentFamily = family
 	user.Family = family
-	r = r.WithContext(WithCurrentFamily(r, family, &membership))
+	if err := model.LoadMissing(r, user, "family_memberships.family_role", "family_memberships.branch_memberships"); err != nil {
+		return web.Fail(err)
+	}
+	ctx := models.WithEnrichedUser(WithCurrentFamily(r, family, &membership), user)
+	r = r.WithContext(ctx)
 
 	return next(r)
 }

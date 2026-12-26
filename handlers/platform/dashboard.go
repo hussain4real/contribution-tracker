@@ -42,6 +42,7 @@ type RecentFamilyItem struct {
 type RecentPaymentItem struct {
 	ID              int64     `json:"id"`
 	Amount          int64     `json:"amount"`
+	Currency        string    `json:"currency"`
 	FormattedAmount string    `json:"formatted_amount"`
 	PaidAt          string    `json:"paid_at"`
 	MemberName      *string   `json:"member_name"`
@@ -52,6 +53,7 @@ type RecentPaymentItem struct {
 type recentPaymentRow struct {
 	ID           int64     `db:"id"`
 	Amount       int64     `db:"amount"`
+	Currency     string    `db:"currency"`
 	PaidAt       string    `db:"paid_at"`
 	MemberName   *string   `db:"member_name"`
 	RecorderName *string   `db:"recorder_name"`
@@ -132,12 +134,29 @@ func Dashboard(r *web.Request) *web.Response {
 		})
 	}
 
+	// Resolve primary display currency for platform-wide totals when families share one currency.
+	displayCurrency := "NGN"
+	if len(families) > 0 && families[0].Currency != "" {
+		single := families[0].Currency
+		allSame := true
+		for _, f := range families[1:] {
+			if f.Currency != single {
+				allSame = false
+				break
+			}
+		}
+		if allSame {
+			displayCurrency = single
+		}
+	}
+
 	paymentRows, err := db.Table("payments").
 		LeftJoin("contributions", "contributions.id", "=", "payments.contribution_id").
+		LeftJoin("families", "families.id", "=", "contributions.family_id").
 		LeftJoin("users as members", "members.id", "=", "contributions.user_id").
 		LeftJoin("users as recorders", "recorders.id", "=", "payments.recorded_by").
 		WhereRaw("(payments.payment_batch_id IS NULL OR NOT EXISTS (SELECT 1 FROM financial_reversals WHERE reversible_type = ? AND reversible_id = payments.payment_batch_id))", audit.MorphPaymentBatch).
-		SelectRaw("payments.id, payments.amount, payments.paid_at, members.name AS member_name, recorders.name AS recorder_name, payments.created_at").
+		SelectRaw("payments.id, payments.amount, COALESCE(families.currency, 'NGN') AS currency, payments.paid_at, members.name AS member_name, recorders.name AS recorder_name, payments.created_at").
 		OrderByDesc("payments.created_at").
 		OrderByDesc("payments.id").
 		Limit(5).
@@ -151,7 +170,8 @@ func Dashboard(r *web.Request) *web.Response {
 		recentPayments = append(recentPayments, RecentPaymentItem{
 			ID:              p.ID,
 			Amount:          p.Amount,
-			FormattedAmount: formatNaira(p.Amount),
+			Currency:        p.Currency,
+			FormattedAmount: formatCurrencyAmount(p.Amount, p.Currency),
 			PaidAt:          p.PaidAt,
 			MemberName:      p.MemberName,
 			RecorderName:    p.RecorderName,
@@ -177,9 +197,9 @@ func Dashboard(r *web.Request) *web.Response {
 			ArchivedUsers:          archivedUsers,
 			TotalContributions:     totalContributions,
 			TotalPayments:          totalPayments,
-			FormattedTotalPayments: formatNaira(totalPayments),
+			FormattedTotalPayments: formatCurrencyAmount(totalPayments, displayCurrency),
 			TotalExpenses:          totalExpenses,
-			FormattedTotalExpenses: formatNaira(totalExpenses),
+			FormattedTotalExpenses: formatCurrencyAmount(totalExpenses, displayCurrency),
 		},
 		"recentFamilies":     recentFamilies,
 		"recentPayments":     recentPayments,

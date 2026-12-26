@@ -15,12 +15,19 @@ type Users struct {
 }
 
 func (Users) Find(ctx context.Context, id string) (*models.User, error) {
-	user, err := model.Query[models.User]().WhereNull("archived_at").Find(ctx, id)
+	user, err := model.Query[models.User]().
+		WhereNull("archived_at").
+		With("family_memberships.family_role", "family_memberships.branch_memberships").
+		Find(ctx, id)
 	return auth.Found(&user, err)
 }
 
 func (Users) FindForLogin(ctx context.Context, email string) (*models.User, error) {
-	user, err := model.Query[models.User]().WhereNull("archived_at").WhereEq("email", email).First(ctx)
+	user, err := model.Query[models.User]().
+		WhereNull("archived_at").
+		WhereEq("email", email).
+		With("family_memberships.family_role", "family_memberships.branch_memberships").
+		First(ctx)
 	return auth.Found(&user, err)
 }
 

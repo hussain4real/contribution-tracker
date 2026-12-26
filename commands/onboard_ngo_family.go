@@ -128,6 +128,9 @@ func (cmd *OnboardNgoFamily) Run(ctx context.Context, c *console.Console) error 
 		if err := model.Create(ctx, &adminUser); err != nil {
 			return err
 		}
+		if err := model.Update(ctx, &family, db.Values{"created_by": adminUser.ID}); err != nil {
+			return err
+		}
 
 		fsUser = models.User{
 			Name:                 strings.TrimSpace(cmd.fsName),

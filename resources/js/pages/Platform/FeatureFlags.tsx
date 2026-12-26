@@ -192,8 +192,8 @@ export default function FeatureFlags({ flags, scopeMode, scopeNote, users }: Fea
                                     </div>
 
                                     <div className="space-y-3 border-t border-border pt-4">
-                                        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                                            <div className="space-y-0.5">
+                                        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                                            <div className="min-w-0 space-y-0.5">
                                                 <h3 className="text-sm font-medium text-foreground">
                                                     Per-user overrides
                                                 </h3>
@@ -206,8 +206,8 @@ export default function FeatureFlags({ flags, scopeMode, scopeNote, users }: Fea
                                                 </p>
                                             </div>
 
-                                            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                                                <div className="w-full sm:w-72">
+                                            <div className="flex min-w-0 flex-wrap items-center gap-2">
+                                                <div className="min-w-0 flex-1 sm:w-64 sm:flex-none">
                                                     <Select
                                                         aria-label={`Select user to activate ${flag.name}`}
                                                         value={selectedUserId}

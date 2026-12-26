@@ -71,7 +71,6 @@ export default function FundAdjustmentsIndex({
     can_create,
     aiDraft,
     idempotencyKey,
-    idempotencyScope,
 }: FundAdjustmentsIndexProps) {
     const { family, branches } = useAppProps();
     const slug = family?.slug ?? '';
@@ -241,7 +240,7 @@ export default function FundAdjustmentsIndex({
                 open={showCreate}
                 onClose={() => setShowCreate(false)}
                 title="Record fund adjustment"
-                description={`Use a positive integer to increase the balance or a negative integer to decrease it. Scope: ${idempotencyScope}`}
+                description="Use a positive integer to increase the balance or a negative integer to decrease it."
             >
                 <form onSubmit={submitCreate} className="space-y-4">
                     <div className="grid gap-4 sm:grid-cols-2">

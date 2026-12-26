@@ -512,3 +512,69 @@ func TestManifestWebmanifestExistsAndIsServed(t *testing.T) {
 		t.Errorf("expected served /manifest.webmanifest to contain FamilyFunds, got: %q", res.Body)
 	}
 }
+
+func TestAdminPermissionsPreservedAcrossSessionAndActingAs(t *testing.T) {
+	client := newDefaultClient(t)
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "Perms Family", planID: &plan.ID})
+	admin, _ := createUser(t, client, userOpts{
+		name:     "Admin Perms",
+		email:    "admin-perms@familyfund.test",
+		password: "Password123!@#",
+		role:     enums.RoleAdmin,
+		family:   &fam,
+	})
+	member, _ := createUser(t, client, userOpts{
+		name:   "Member Perms",
+		email:  "member-perms@familyfund.test",
+		role:   enums.RoleMember,
+		family: &fam,
+	})
+	now := time.Now().UTC()
+	contrib := createContribution(t, client, fam, member, now.Year(), int(now.Month()), 10000)
+
+	checkRoutes := func(t *testing.T, label string, c *laraveltest.Client) {
+		t.Helper()
+		t.Run(label, func(t *testing.T) {
+			c.Get("/f/" + fam.Slug + "/members").
+				AssertOK().
+				AssertInertia("Members/Index").
+				AssertInertiaMatches(func(props *webtest.JSON) {
+					props.Equals("canAddMembers", true).
+						Equals("canManageMembers", true).
+						Etc()
+				})
+
+			c.Get("/f/" + fam.Slug + "/members/create").
+				AssertOK().
+				AssertInertia("Members/Create")
+
+			c.Get("/f/" + fam.Slug + "/members/" + int64ToStr(member.ID) + "/edit").
+				AssertOK().
+				AssertInertia("Members/Edit")
+
+			c.Get("/f/" + fam.Slug + "/contributions/" + int64ToStr(contrib.ID)).
+				AssertOK().
+				AssertInertia("Contributions/Show").
+				AssertInertiaMatches(func(props *webtest.JSON) {
+					props.Equals("can_record_payment", true).
+						Equals("can_send_email_reminder", true).
+						Equals("can_send_whatsapp_reminder", true).
+						Equals("can_send_web_push_reminder", true).
+						Etc()
+				})
+		})
+	}
+
+	// 1. ActingAs with a bare user (no preloaded family_memberships).
+	checkRoutes(t, "acting_as", client.ActingAs(&admin))
+
+	// 2. Real session-authenticated browser flow (loads user via authflow.Users.Find).
+	browser := client.NewBrowser()
+	browser.Post("/login", url.Values{
+		"email":    {admin.Email},
+		"password": {"Password123!@#"},
+	}).AssertRedirect("/f/" + fam.Slug + "/dashboard").
+		AssertAuthenticatedAs(&admin)
+	checkRoutes(t, "session", browser)
+}

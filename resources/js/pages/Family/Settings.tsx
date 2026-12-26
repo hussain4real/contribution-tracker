@@ -203,13 +203,26 @@ export default function FamilySettings({
                                                 name="currency"
                                                 defaultValue={currentFamily.currency}
                                             >
-                                                {['NGN', 'USD', 'GBP', 'EUR', 'GHS', 'KES', 'ZAR', 'CAD'].map(
-                                                    (code) => (
+                                                {Array.from(
+                                                    new Set([
+                                                        currentFamily.currency,
+                                                        'NGN',
+                                                        'QAR',
+                                                        'USD',
+                                                        'GBP',
+                                                        'EUR',
+                                                        'GHS',
+                                                        'KES',
+                                                        'ZAR',
+                                                        'CAD',
+                                                    ]),
+                                                )
+                                                    .filter(Boolean)
+                                                    .map((code) => (
                                                         <option key={code} value={code}>
                                                             {code}
                                                         </option>
-                                                    ),
-                                                )}
+                                                    ))}
                                             </Select>
                                             <InputError message={errors.currency} />
                                         </div>

@@ -210,7 +210,7 @@ export function PlatformLayout({ title = 'Platform Admin', children }: PlatformL
 
                             <div className="flex shrink-0 items-center gap-2">
                                 <ThemeToggle />
-                                <div className="flex items-center gap-2 rounded-full border border-border bg-muted/40 py-1 pr-3 pl-1">
+                                <div className="flex items-center gap-2 rounded-full border border-border bg-muted/40 py-1 pr-1 pl-1 sm:pr-3">
                                     <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary/15 text-[11px] font-semibold text-primary">
                                         {getInitials(auth.user?.name)}
                                     </span>

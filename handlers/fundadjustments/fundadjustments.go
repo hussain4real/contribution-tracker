@@ -174,10 +174,15 @@ func Index(r *web.Request) *web.Response {
 		}
 	})
 
+	var aiDraftProp any
+	if len(draftValues) > 0 {
+		aiDraftProp = draftValues
+	}
+
 	return inertia.Render("FundAdjustments/Index", inertia.Props{
 		"adjustments":      rows,
 		"can_create":       can(r, user, policies.CreateFundAdjustment()),
-		"aiDraft":          draftValues,
+		"aiDraft":          aiDraftProp,
 		"idempotencyKey":   idempotencyKey,
 		"idempotencyScope": idempotencyScope,
 	})

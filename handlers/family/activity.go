@@ -80,7 +80,8 @@ func ActivityIndex(r *web.Request) *web.Response {
 	searchLower := strings.ToLower(search)
 
 	payments, _ := model.Query[models.Payment]().
-		WhereEq("family_id", family.ID).
+		WhereRaw("contribution_id IN (SELECT id FROM contributions WHERE family_id = ?)", family.ID).
+		WhereRaw("(payment_batch_id IS NULL OR NOT EXISTS (SELECT 1 FROM financial_reversals WHERE reversible_type = ? AND reversible_id = payments.payment_batch_id))", audit.MorphPaymentBatch).
 		Where("paid_at", ">=", startStr).
 		Where("paid_at", "<", endStr).
 		Get(r)

@@ -93,8 +93,28 @@ func (u User) MailAddress() mail.Address {
 	return mail.Address{Name: u.Name, Email: u.Email}
 }
 
+type enrichedUserKey struct{}
+
+// WithEnrichedUser stores a copy of user in ctx so CurrentUser preserves
+// middleware-loaded relations without replacing the underlying auth guard.
+func WithEnrichedUser(ctx context.Context, user *User) context.Context {
+	if user == nil {
+		return ctx
+	}
+	copied := *user
+	return context.WithValue(ctx, enrichedUserKey{}, &copied)
+}
+
 func CurrentUser(ctx context.Context) *User {
-	return auth.User[User](ctx)
+	u := auth.User[User](ctx)
+	if u == nil {
+		return nil
+	}
+	if enriched, ok := ctx.Value(enrichedUserKey{}).(*User); ok && enriched != nil && enriched.ID == u.ID {
+		copied := *enriched
+		return &copied
+	}
+	return u
 }
 
 func (u User) IsArchived() bool {
