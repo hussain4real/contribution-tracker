@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"time"
 
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 
@@ -95,7 +96,7 @@ func (s *ScoreFamilyPaymentRisk) Handle(ctx context.Context, family *models.Fami
 		}
 	}
 
-	now := time.Now().UTC()
+	now := date.Now(ctx).UTC()
 	var rows []db.Values
 
 	for _, target := range targets {

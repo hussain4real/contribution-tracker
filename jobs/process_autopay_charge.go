@@ -7,14 +7,15 @@ import (
 	"time"
 	"uuid"
 
+	"go.laravel.com/date"
 	"go.laravel.com/db"
-	"go.laravel.com/feature"
 	"go.laravel.com/model"
 
 	"app/enums"
 	"app/features"
 	"app/models"
 	"app/paystack"
+	"app/services"
 )
 
 const MaxAutopayAttemptsPerPeriod = 3
@@ -25,18 +26,17 @@ type ProcessAutopayCharge struct {
 }
 
 func (j ProcessAutopayCharge) Handle(ctx context.Context) error {
-	client := paystack.NewClient()
+	svc := services.From(ctx)
+	client := svc.Paystack
+	if client == nil {
+		client = paystack.NewClient()
+	}
 	if !client.IsConfigured() {
 		return nil
 	}
 
 	family, err := model.Find[models.Family](ctx, j.FamilyID)
 	if err != nil || family.IsArchived() || !family.HasBankDetails() {
-		return nil
-	}
-
-	active, err := feature.For(feature.Global{}).Active(ctx, features.PaystackAutopay)
-	if err != nil || !active {
 		return nil
 	}
 
@@ -53,6 +53,11 @@ func (j ProcessAutopayCharge) Handle(ctx context.Context) error {
 		return nil
 	}
 
+	active, err := features.IsActiveForUser(ctx, &user, features.PaystackAutopay)
+	if err != nil || !active {
+		return nil
+	}
+
 	authorization, err := model.Query[models.PaystackAuthorization]().
 		WhereEq("family_id", family.ID).
 		WhereEq("family_membership_id", mandate.FamilyMembershipID).
@@ -62,9 +67,15 @@ func (j ProcessAutopayCharge) Handle(ctx context.Context) error {
 		return nil
 	}
 
-	now := time.Now().UTC()
+	now := date.Now(ctx).UTC()
 	billingPeriod := now.Format("2006-01")
-	feeCalc := paystack.NewFeeCalculator()
+	feeCalc := paystack.NewFeeCalculator(paystack.FeeConfig{
+		Policy:              svc.Config.PaystackFeePolicy,
+		BasisPoints:         svc.Config.PaystackFeeBps,
+		FixedKobo:           svc.Config.PaystackFeeFixedKobo,
+		WaiverThresholdKobo: svc.Config.PaystackFeeWaiverKobo,
+		CapKobo:             svc.Config.PaystackFeeCapKobo,
+	})
 	chargeCalc := paystack.NewAutopayChargeCalculator()
 
 	var (
@@ -116,7 +127,7 @@ func (j ProcessAutopayCharge) Handle(ctx context.Context) error {
 		openContribs, err := model.Query[models.Contribution]().
 			WhereEq("family_id", family.ID).
 			WhereEq("user_id", user.ID).
-			With("Payments").
+			With("payments").
 			Get(ctx)
 		if err != nil {
 			return err
@@ -227,7 +238,7 @@ func (j ProcessAutopayCharge) Handle(ctx context.Context) error {
 		updates := db.Values{
 			"status":          enums.AutopayAttemptStatusChallengeRequired,
 			"provider_status": providerStatus,
-			"updated_at":      time.Now().UTC(),
+			"updated_at":      date.Now(ctx).UTC(),
 		}
 		if challengeURL != "" {
 			updates["challenge_url"] = challengeURL
@@ -238,7 +249,7 @@ func (j ProcessAutopayCharge) Handle(ctx context.Context) error {
 		// Settlement happens exclusively upon verified charge.success webhook delivery.
 		_, err = db.Table("autopay_attempts").WhereEq("id", attempt.ID).Update(ctx, db.Values{
 			"provider_status": "success",
-			"updated_at":      time.Now().UTC(),
+			"updated_at":      date.Now(ctx).UTC(),
 		})
 		return err
 	default:
@@ -251,7 +262,7 @@ func (j ProcessAutopayCharge) Handle(ctx context.Context) error {
 }
 
 func recordAutopayFailure(ctx context.Context, attemptID, txID int64, mandate models.AutopayMandate, calc *paystack.AutopayChargeCalculator, attemptNumber int, reason string) error {
-	now := time.Now().UTC()
+	now := date.Now(ctx).UTC()
 	return db.Transaction(ctx, func(ctx context.Context) error {
 		if _, err := db.Table("autopay_attempts").WhereEq("id", attemptID).Update(ctx, db.Values{
 			"status":         enums.AutopayAttemptStatusFailed,

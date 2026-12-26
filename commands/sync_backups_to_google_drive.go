@@ -6,12 +6,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
+	"go.laravel.com/config"
 	"go.laravel.com/console"
 	"go.laravel.com/storage"
+
+	"app/services"
 )
 
 type SyncBackupsToGoogleDrive struct {
@@ -28,31 +30,35 @@ func (cmd *SyncBackupsToGoogleDrive) Flags(flags *flag.FlagSet) {
 }
 
 func (cmd *SyncBackupsToGoogleDrive) Run(ctx context.Context, c *console.Console) error {
-	enabled, _ := strconv.ParseBool(strings.TrimSpace(os.Getenv("BACKUP_RCLONE_ENABLED")))
-	if !enabled {
+	appCfg := config.From(ctx)
+	svcCfg := services.From(ctx).Config
+	if err := RequireEncryptedProductionBackups(string(appCfg.App.Env), svcCfg.BackupArchivePassword); err != nil {
+		c.Error(err.Error())
+		return console.Exit(1)
+	}
+
+	if !svcCfg.BackupRcloneEnabled {
 		c.Error("Google Drive backup sync is disabled. Set BACKUP_RCLONE_ENABLED=true to enable it.")
 		return console.Exit(1)
 	}
 
-	remote := strings.TrimSpace(os.Getenv("BACKUP_RCLONE_REMOTE"))
+	remote := svcCfg.BackupRcloneRemote
 	if remote == "" {
 		c.Error("Google Drive backup sync remote is missing. Set BACKUP_RCLONE_REMOTE.")
 		return console.Exit(1)
 	}
 
-	binary := strings.TrimSpace(os.Getenv("BACKUP_RCLONE_BINARY"))
+	binary := svcCfg.BackupRcloneBinary
 	if binary == "" {
 		binary = "/usr/bin/rclone"
 	}
 
-	timeoutSec := 3600
-	if raw := strings.TrimSpace(os.Getenv("BACKUP_RCLONE_TIMEOUT")); raw != "" {
-		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
-			timeoutSec = n
-		}
+	timeout := svcCfg.BackupRcloneTimeout
+	if timeout <= 0 {
+		timeout = 3600 * time.Second
 	}
 
-	backupName := strings.TrimSpace(os.Getenv("BACKUP_NAME"))
+	backupName := svcCfg.BackupName
 	if backupName == "" {
 		backupName = "familyfund"
 	}
@@ -84,7 +90,7 @@ func (cmd *SyncBackupsToGoogleDrive) Run(ctx context.Context, c *console.Console
 	if cmd.dryRun {
 		syncArgs = append(syncArgs, "--dry-run")
 	}
-	if err := runRclone(ctx, c, binary, syncArgs, time.Duration(timeoutSec)*time.Second, "sync"); err != nil {
+	if err := runRclone(ctx, c, binary, syncArgs, timeout, "sync"); err != nil {
 		return console.Exit(1)
 	}
 
@@ -95,7 +101,7 @@ func (cmd *SyncBackupsToGoogleDrive) Run(ctx context.Context, c *console.Console
 		"--one-way",
 		"--checksum",
 	}
-	if err := runRclone(ctx, c, binary, checkArgs, time.Duration(timeoutSec)*time.Second, "check"); err != nil {
+	if err := runRclone(ctx, c, binary, checkArgs, timeout, "check"); err != nil {
 		return console.Exit(1)
 	}
 

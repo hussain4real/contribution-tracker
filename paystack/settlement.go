@@ -53,7 +53,7 @@ func (s *ContributionSettlementService) RecordProviderFailure(ctx context.Contex
 			return nil
 		}
 
-		now := time.Now().UTC()
+		now := date.Now(ctx).UTC()
 		reason := "Paystack reported the transaction as failed."
 		if _, err := db.Table("paystack_transactions").WhereEq("id", txModel.ID).Update(ctx, db.Values{
 			"status":         enums.TransactionStatusFailed,
@@ -142,7 +142,7 @@ func (s *ContributionSettlementService) Settle(ctx context.Context, reference st
 			effectiveFeeKobo = *txModel.EstimatedFeeKobo
 		}
 		settledAmountKobo := max(int64(0), receivedAmountKobo-effectiveFeeKobo)
-		now := time.Now().UTC()
+		now := date.Now(ctx).UTC()
 
 		if _, err := db.Table("paystack_transactions").WhereEq("id", txModel.ID).Update(ctx, db.Values{
 			"status":              enums.TransactionStatusVerified,
@@ -232,7 +232,7 @@ func (s *ContributionSettlementService) Settle(ctx context.Context, reference st
 	})
 	if err != nil {
 		// Record failure status outside rolled-back settlement transaction.
-		now := time.Now().UTC()
+		now := date.Now(ctx).UTC()
 		reason := err.Error()
 		if len(reason) > 255 {
 			reason = reason[:255]
@@ -303,7 +303,7 @@ func recordContributionBatch(ctx context.Context, family *models.Family, member 
 	q := model.Query[models.Contribution]().
 		WhereEq("family_id", family.ID).
 		WhereEq("user_id", member.ID).
-		With("Payments").
+		With("payments").
 		OrderBy("year").
 		OrderBy("month").
 		OrderBy("id")
@@ -523,7 +523,7 @@ func captureReusableAuthorization(ctx context.Context, family *models.Family, me
 			"family_id":                    family.ID,
 			"family_membership_id":         membership.ID,
 			"user_id":                      member.ID,
-			"authorization_code_encrypted": code,
+			"authorization_code_encrypted": crypt.NewEncrypted(code),
 			"authorization_email":          email,
 			"signature":                    signature,
 			"card_type":                    optString(authMap["card_type"]),

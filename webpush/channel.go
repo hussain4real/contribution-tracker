@@ -11,11 +11,13 @@ import (
 	"strings"
 	"time"
 
+	"go.laravel.com/date"
 	"go.laravel.com/httpclient"
 	"go.laravel.com/model"
 	"go.laravel.com/notification"
 
 	"app/models"
+	"app/services"
 )
 
 const DefaultTTLSeconds = 86400
@@ -69,7 +71,7 @@ func SendEncrypted(ctx context.Context, sub Subscription, message Message, keys 
 		return 0, err
 	}
 
-	authHeader, err := BuildVAPIDHeader(sub.Endpoint, keys, time.Now().UTC())
+	authHeader, err := BuildVAPIDHeader(sub.Endpoint, keys, date.Now(ctx).UTC())
 	if err != nil {
 		return 0, err
 	}
@@ -110,7 +112,12 @@ func sendToUser(ctx context.Context, userID int64, message Message) error {
 		return nil
 	}
 
-	keys := KeysFromEnv()
+	cfg := services.From(ctx).Config
+	keys := VAPIDKeys{
+		Subject:    cfg.VAPIDSubject,
+		PublicKey:  cfg.VAPIDPublicKey,
+		PrivateKey: cfg.VAPIDPrivateKey,
+	}
 	if keys.Subject == "" || keys.PublicKey == "" || keys.PrivateKey == "" {
 		slog.WarnContext(ctx, "WebPush VAPID keys are not configured; skipping push delivery")
 		return nil

@@ -3,11 +3,14 @@ package commands
 import (
 	"context"
 	"errors"
-	"os"
 	"strings"
 	"time"
 
+	"go.laravel.com/config"
+	"go.laravel.com/date"
 	"go.laravel.com/schedule"
+
+	"app/services"
 )
 
 var ErrUnencryptedProductionBackups = errors.New("production backups require BACKUP_ARCHIVE_PASSWORD to be configured")
@@ -64,10 +67,10 @@ func Schedule(ctx context.Context, s *schedule.Schedule) {
 		WithoutOverlapping().
 		OnOneRunner().
 		When(func(ctx context.Context) (bool, error) {
-			if err := RequireEncryptedProductionBackups(os.Getenv("APP_ENV"), os.Getenv("BACKUP_ARCHIVE_PASSWORD")); err != nil {
+			if err := RequireEncryptedProductionBackups(string(config.From(ctx).App.Env), services.From(ctx).Config.BackupArchivePassword); err != nil {
 				return false, err
 			}
-			now := time.Now().In(qatar)
+			now := date.Now(ctx).In(qatar)
 			return now.Hour() == 2 && now.Minute() == 30, nil
 		})
 
@@ -78,7 +81,7 @@ func Schedule(ctx context.Context, s *schedule.Schedule) {
 		WithoutOverlapping().
 		OnOneRunner().
 		When(func(ctx context.Context) (bool, error) {
-			now := time.Now().In(qatar)
+			now := date.Now(ctx).In(qatar)
 			return now.Hour() == 3 && now.Minute() == 15, nil
 		})
 
@@ -89,7 +92,7 @@ func Schedule(ctx context.Context, s *schedule.Schedule) {
 		WithoutOverlapping().
 		OnOneRunner().
 		When(func(ctx context.Context) (bool, error) {
-			now := time.Now().In(qatar)
+			now := date.Now(ctx).In(qatar)
 			return now.Hour() == 3 && now.Minute() == 30, nil
 		})
 
@@ -100,7 +103,7 @@ func Schedule(ctx context.Context, s *schedule.Schedule) {
 		WithoutOverlapping().
 		OnOneRunner().
 		When(func(ctx context.Context) (bool, error) {
-			now := time.Now().In(qatar)
+			now := date.Now(ctx).In(qatar)
 			return now.Hour() == 8 && now.Minute() == 0, nil
 		})
 }

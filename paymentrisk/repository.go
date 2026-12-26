@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"go.laravel.com/date"
 	"go.laravel.com/model"
 	"go.laravel.com/storage"
 
@@ -70,7 +71,8 @@ func (r *PaymentRiskModelRepository) Active(ctx context.Context) (LoadedModel, e
 		return LoadedModel{}, errors.New("The active payment-risk artifact checksum is invalid.")
 	}
 
-	artifact, err := r.validator.ValidateJSON(raw, time.Now().UTC())
+	now := date.Now(ctx).UTC()
+	artifact, err := r.validator.ValidateJSON(raw, now)
 	if err != nil {
 		return LoadedModel{}, errors.New("The active payment-risk artifact is corrupt or incompatible.")
 	}
@@ -105,7 +107,7 @@ func (r *PaymentRiskModelRepository) Active(ctx context.Context) (LoadedModel, e
 
 	maxAgeDays := maxModelAgeDaysFromEnv()
 	endTime := time.Date(m.TrainingWindowEnd.Year, m.TrainingWindowEnd.Month, m.TrainingWindowEnd.Day, 23, 59, 59, 0, time.UTC)
-	if endTime.Before(time.Now().UTC().AddDate(0, 0, -maxAgeDays)) {
+	if endTime.Before(now.AddDate(0, 0, -maxAgeDays)) {
 		return LoadedModel{}, errors.New("The active payment-risk model is stale and must be retrained.")
 	}
 

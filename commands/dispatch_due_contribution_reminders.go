@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"go.laravel.com/console"
+	"go.laravel.com/date"
 	"go.laravel.com/model"
 
 	"app/models"
@@ -20,7 +21,7 @@ func (*DispatchDueContributionReminders) Description() string {
 }
 
 func (*DispatchDueContributionReminders) Run(ctx context.Context, c *console.Console) error {
-	now := time.Now().UTC()
+	now := date.Now(ctx).UTC()
 	monthStr := now.Format("2006-01")
 	families, err := model.Query[models.Family]().
 		WhereNull("archived_at").

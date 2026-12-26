@@ -3,9 +3,9 @@ package commands
 import (
 	"context"
 	"flag"
-	"time"
 
 	"go.laravel.com/console"
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 
@@ -31,7 +31,7 @@ func (cmd *GenerateMonthlyContributions) Flags(flags *flag.FlagSet) {
 }
 
 func (cmd *GenerateMonthlyContributions) Run(ctx context.Context, c *console.Console) error {
-	now := time.Now().UTC()
+	now := date.Now(ctx).UTC()
 	year := cmd.year
 	if year == 0 {
 		year = now.Year()
@@ -77,7 +77,7 @@ func (cmd *GenerateMonthlyContributions) Run(ctx context.Context, c *console.Con
 		memberships, err := model.Query[models.FamilyMembership]().
 			WhereEq("family_id", family.ID).
 			WhereNull("archived_at").
-			With("FamilyCategory", "User").
+			With("family_category", "user").
 			Get(ctx)
 		if err != nil {
 			return err

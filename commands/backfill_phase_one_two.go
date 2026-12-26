@@ -4,7 +4,6 @@ import (
 	"context"
 	"flag"
 	"fmt"
-	"time"
 
 	"go.laravel.com/console"
 	"go.laravel.com/date"
@@ -79,7 +78,7 @@ func backfillMemberships(ctx context.Context) (int, error) {
 			}
 
 			if len(updates) > 0 {
-				updates["updated_at"] = time.Now().UTC()
+				updates["updated_at"] = date.Now(ctx).UTC()
 				if _, err := db.Table("family_members").WhereEq("id", m.ID).Update(ctx, updates); err != nil {
 					return err
 				}
@@ -93,7 +92,7 @@ func backfillMemberships(ctx context.Context) (int, error) {
 				if !exists {
 					created := m.CreatedAt
 					if created.IsZero() {
-						created = time.Now().UTC()
+						created = date.Now(ctx).UTC()
 					}
 					eff := date.Date{Year: created.Year(), Month: created.Month(), Day: 1}
 					assignment := models.FamilyMembershipCategoryAssignment{
@@ -155,7 +154,7 @@ func backfillContributions(ctx context.Context) (int, error) {
 			"category_name":   name,
 			"category_slug":   slug,
 			"category_amount": amount,
-			"updated_at":      time.Now().UTC(),
+			"updated_at":      date.Now(ctx).UTC(),
 		}
 		if catID != nil {
 			updates["family_category_id"] = *catID
@@ -211,7 +210,7 @@ func backfillPayments(ctx context.Context) (int, error) {
 		}
 		if _, err := db.Table("payments").WhereEq("id", p.ID).Update(ctx, db.Values{
 			"payment_batch_id": batch.ID,
-			"updated_at":       time.Now().UTC(),
+			"updated_at":       date.Now(ctx).UTC(),
 		}); err == nil {
 			updated++
 		}

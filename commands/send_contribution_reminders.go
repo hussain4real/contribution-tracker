@@ -8,6 +8,7 @@ import (
 
 	"go.laravel.com/cache"
 	"go.laravel.com/console"
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 
@@ -45,7 +46,7 @@ func (cmd *SendContributionReminders) Run(ctx context.Context, c *console.Consol
 }
 
 func (cmd *SendContributionReminders) runWithOptions(ctx context.Context, c *console.Console) error {
-	now := time.Now().UTC()
+	now := date.Now(ctx).UTC()
 	day := cmd.day
 	if day == 0 {
 		day = now.Day()
@@ -142,7 +143,7 @@ func (cmd *SendContributionReminders) runWithOptions(ctx context.Context, c *con
 					return err
 				}
 
-				sentAt := time.Now().UTC()
+				sentAt := date.Now(ctx).UTC()
 				if _, err := db.Table("contributions").WhereEq("id", fresh.ID).Update(ctx, db.Values{
 					sentCol:      sentAt,
 					"updated_at": sentAt,

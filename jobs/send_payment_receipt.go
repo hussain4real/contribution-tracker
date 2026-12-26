@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/mail"
 	"go.laravel.com/model"
@@ -14,6 +15,7 @@ import (
 	"app/mails"
 	"app/models"
 	"app/reports"
+	"app/services"
 	"app/whatsapp"
 )
 
@@ -58,7 +60,7 @@ func (j SendPaymentReceipt) Handle(ctx context.Context) error {
 	if receiptURL == "" {
 		receiptURL = fmt.Sprintf("/f/%s/payment-batches/%d/receipt", batch.Family.Slug, batch.ID)
 	}
-	now := time.Now().UTC()
+	now := date.Now(ctx).UTC()
 
 	if j.Channel == "mail" {
 		artifact, err := reports.NewReportArtifactService().Receipt(ctx, batch.Family, &batch, &member)
@@ -103,7 +105,10 @@ func (j SendPaymentReceipt) Handle(ctx context.Context) error {
 		return err
 	}
 
-	wa := whatsapp.NewClient()
+	wa := services.From(ctx).WhatsApp
+	if wa == nil {
+		wa = whatsapp.NewClient()
+	}
 	cfg := wa.Config()
 	res := wa.SendTemplate(
 		ctx,
