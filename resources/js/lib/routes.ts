@@ -145,6 +145,9 @@ export const routes = {
             toggle: (flag: string) => `/platform/feature-flags/${encodeURIComponent(flag)}/toggle`,
             activate: (flag: string) => `/platform/feature-flags/${encodeURIComponent(flag)}/activate`,
             deactivate: (flag: string) => `/platform/feature-flags/${encodeURIComponent(flag)}/deactivate`,
+            activateUser: (flag: string) => `/platform/feature-flags/${encodeURIComponent(flag)}/users`,
+            deactivateUser: (flag: string, userId: Param) =>
+                `/platform/feature-flags/${encodeURIComponent(flag)}/users/${encodeURIComponent(String(userId))}`,
         },
     },
 

@@ -114,6 +114,35 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
     return outputArray;
 }
 
+const SERVICE_WORKER_URL = '/web-push-sw.js';
+const SERVICE_WORKER_READY_TIMEOUT_MS = 8000;
+
+async function getServiceWorkerRegistration(): Promise<ServiceWorkerRegistration> {
+    const existing = await navigator.serviceWorker.getRegistration();
+    if (!existing) {
+        await navigator.serviceWorker.register(SERVICE_WORKER_URL);
+    }
+
+    let timeoutId: number | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+        timeoutId = window.setTimeout(() => {
+            reject(
+                new Error(
+                    'Browser push service worker took too long to become ready. Please refresh the page and try again.',
+                ),
+            );
+        }, SERVICE_WORKER_READY_TIMEOUT_MS);
+    });
+
+    try {
+        return await Promise.race([navigator.serviceWorker.ready, timeout]);
+    } finally {
+        if (timeoutId !== undefined) {
+            window.clearTimeout(timeoutId);
+        }
+    }
+}
+
 function arrayBufferToBase64(buffer: ArrayBuffer | null): string {
     if (!buffer) return '';
     const bytes = new Uint8Array(buffer);
@@ -231,7 +260,7 @@ export default function NotificationsIndex({
         setPushLoading(true);
 
         try {
-            const registration = await navigator.serviceWorker.ready;
+            const registration = await getServiceWorkerRegistration();
             const existing = await registration.pushManager.getSubscription();
 
             if (pushSubscribed) {
