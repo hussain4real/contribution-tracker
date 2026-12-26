@@ -6,8 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"go.laravel.com/feature"
-
 	"app/commands"
 	"app/enums"
 	"app/features"
@@ -21,7 +19,7 @@ func TestPaymentRiskStrictGate(t *testing.T) {
 		fam := createFamily(t, client, familyOpts{name: "NoPlan Family"})
 		admin, _ := createUser(t, client, userOpts{role: enums.RoleAdmin, family: &fam})
 
-		if err := feature.For(feature.Global{}).Activate(client.Context(), features.PredictiveAnalytics); err != nil {
+		if err := features.ActivateForEveryone(client.Context(), features.PredictiveAnalytics); err != nil {
 			t.Fatalf("activate flag: %v", err)
 		}
 
@@ -43,7 +41,7 @@ func TestPaymentRiskStrictGate(t *testing.T) {
 		fam := createFamily(t, client, familyOpts{planID: &plan.ID})
 		member, _ := createUser(t, client, userOpts{role: enums.RoleMember, family: &fam})
 
-		if err := feature.For(feature.Global{}).Activate(client.Context(), features.PredictiveAnalytics); err != nil {
+		if err := features.ActivateForEveryone(client.Context(), features.PredictiveAnalytics); err != nil {
 			t.Fatalf("activate flag: %v", err)
 		}
 
@@ -56,7 +54,7 @@ func TestPaymentRiskStrictGate(t *testing.T) {
 		fam := createFamily(t, client, familyOpts{planID: &freePlan.ID})
 		admin, _ := createUser(t, client, userOpts{role: enums.RoleAdmin, family: &fam})
 
-		if err := feature.For(feature.Global{}).Activate(client.Context(), features.PredictiveAnalytics); err != nil {
+		if err := features.ActivateForEveryone(client.Context(), features.PredictiveAnalytics); err != nil {
 			t.Fatalf("activate flag: %v", err)
 		}
 
@@ -69,7 +67,7 @@ func TestPaymentRiskStrictGate(t *testing.T) {
 		fam := createFamily(t, client, familyOpts{planID: &plan.ID})
 		admin, _ := createUser(t, client, userOpts{role: enums.RoleAdmin, family: &fam})
 
-		if err := feature.For(feature.Global{}).Deactivate(client.Context(), features.PredictiveAnalytics); err != nil {
+		if err := features.DeactivateForEveryone(client.Context(), features.PredictiveAnalytics); err != nil {
 			t.Fatalf("deactivate flag: %v", err)
 		}
 
@@ -82,7 +80,7 @@ func TestPaymentRiskStrictGate(t *testing.T) {
 		fam := createFamily(t, client, familyOpts{planID: &plan.ID})
 		admin, _ := createUser(t, client, userOpts{role: enums.RoleAdmin, family: &fam})
 
-		if err := feature.For(feature.Global{}).Activate(client.Context(), features.PredictiveAnalytics); err != nil {
+		if err := features.ActivateForEveryone(client.Context(), features.PredictiveAnalytics); err != nil {
 			t.Fatalf("activate flag: %v", err)
 		}
 

@@ -14,7 +14,6 @@ import (
 
 	"go.laravel.com/aitest"
 	"go.laravel.com/db"
-	"go.laravel.com/feature"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 	"go.laravel.com/queuetest"
@@ -124,13 +123,13 @@ func TestAIAssistantGatingStreamingRenameDeleteAndTranscribe(t *testing.T) {
 	freeAdmin, _ := createUser(t, client, userOpts{role: enums.RoleAdmin, family: &freeFam})
 
 	// Feature flag OFF -> 404.
-	if err := feature.For(feature.Global{}).Deactivate(client.Context(), features.AiAssistant); err != nil {
+	if err := features.DeactivateForEveryone(client.Context(), features.AiAssistant); err != nil {
 		t.Fatalf("deactivate flag: %v", err)
 	}
 	client.ActingAs(&admin).Get("/f/" + fam.Slug + "/ai").AssertNotFound()
 
 	// Feature flag ON, Free plan (no ai_assistant entitlement) -> blocked.
-	if err := feature.For(feature.Global{}).Activate(client.Context(), features.AiAssistant); err != nil {
+	if err := features.ActivateForEveryone(client.Context(), features.AiAssistant); err != nil {
 		t.Fatalf("activate flag: %v", err)
 	}
 	client.ActingAs(&freeAdmin).GetJSON("/f/" + freeFam.Slug + "/ai").AssertForbidden()
@@ -139,7 +138,7 @@ func TestAIAssistantGatingStreamingRenameDeleteAndTranscribe(t *testing.T) {
 	client.ActingAs(&admin).Get("/f/" + fam.Slug + "/ai").AssertOK().AssertInertia("Ai/Chat")
 
 	// Streaming chat via aitest fake.
-	aiFake := aitest.New(client)
+	aiFake := aitest.New(client).PreventStrayPrompts()
 	aiFake.Respond(aitest.Text("Your family fund balance is NGN 50,000."))
 	streamRes := client.ActingAs(&admin).PostJSON("/f/"+fam.Slug+"/ai/chat", map[string]any{
 		"message": "What is our family balance?",
@@ -186,7 +185,7 @@ func TestAIAssistantGatingStreamingRenameDeleteAndTranscribe(t *testing.T) {
 	})
 
 	// Transcription endpoint with aitest.FakeTranscriptions.
-	txFake := aitest.FakeTranscriptions(client)
+	txFake := aitest.FakeTranscriptions(client).PreventStray()
 	txFake.Respond("Record 4000 payment for Ada.")
 	wav := append([]byte("RIFF\x24\x08\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x44\xac\x00\x00\x88\x58\x01\x00\x02\x00\x10\x00data\x00\x08\x00\x00"), make([]byte, 2048)...)
 	txRes := client.ActingAs(&admin).Upload("/f/"+fam.Slug+"/ai/transcribe", url.Values{
