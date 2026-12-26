@@ -17,6 +17,7 @@ import (
 	"app/database/migrations"
 	"app/database/schema"
 	"app/database/seeders"
+	"app/features"
 	"app/jobs"
 	"app/listeners"
 	"app/models"
@@ -63,6 +64,7 @@ func Options() laravel.Options {
 
 		Commands:  commands.All,
 		Schedule:  commands.Schedule,
+		Features:  features.All,
 		Listeners: listeners.All,
 		Jobs:      jobs.All,
 
