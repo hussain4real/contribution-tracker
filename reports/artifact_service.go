@@ -184,7 +184,7 @@ func (s *ReportArtifactService) Generate(
 }
 
 func (s *ReportArtifactService) Receipt(ctx context.Context, family *models.Family, batch *models.PaymentBatch, requester *models.User) (models.ReportArtifact, error) {
-	if err := model.Load(ctx, batch, "Membership", "Allocations"); err != nil {
+	if err := model.Load(ctx, batch, "membership", "allocations"); err != nil {
 		return models.ReportArtifact{}, err
 	}
 

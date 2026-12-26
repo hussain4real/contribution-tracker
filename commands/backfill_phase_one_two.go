@@ -49,7 +49,7 @@ func (cmd *BackfillPhaseOneTwo) Run(ctx context.Context, c *console.Console) err
 }
 
 func backfillMemberships(ctx context.Context) (int, error) {
-	memberships, err := model.Query[models.FamilyMembership]().With("User", "FamilyCategory").OrderBy("id").Get(ctx)
+	memberships, err := model.Query[models.FamilyMembership]().With("user", "family_category").OrderBy("id").Get(ctx)
 	if err != nil {
 		return 0, err
 	}

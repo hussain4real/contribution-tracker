@@ -34,7 +34,7 @@ func (j SendPaymentReceipt) Handle(ctx context.Context) error {
 	if err != nil {
 		return nil
 	}
-	if err := model.Load(ctx, &batch, "Family", "Membership"); err != nil || batch.Family == nil || batch.Membership == nil {
+	if err := model.Load(ctx, &batch, "family", "membership"); err != nil || batch.Family == nil || batch.Membership == nil {
 		return nil
 	}
 

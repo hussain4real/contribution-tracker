@@ -91,7 +91,7 @@ func (cmd *SendContributionReminders) runWithOptions(ctx context.Context, c *con
 		q = q.Where("id", "<=", cmd.through)
 	}
 
-	contribs, err := q.With("Payments").Get(ctx)
+	contribs, err := q.With("payments").Get(ctx)
 	if err != nil {
 		return err
 	}
@@ -115,7 +115,7 @@ func (cmd *SendContributionReminders) runWithOptions(ctx context.Context, c *con
 				if sentCol == "follow_up_sent_at" && fresh.FollowUpSentAt != nil {
 					return nil
 				}
-				_ = model.Load(ctx, &fresh, "Payments")
+				_ = model.Load(ctx, &fresh, "payments")
 				if fresh.IsPaid() {
 					return nil
 				}

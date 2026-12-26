@@ -6,8 +6,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"os"
 
+	"go.laravel.com/config"
 	"go.laravel.com/date"
 	"go.laravel.com/queue"
 	"go.laravel.com/web"
@@ -89,8 +89,8 @@ func WhatsAppHandle(r *web.Request) *web.Response {
 	appSecret := services.From(r).WhatsApp.Config().AppSecret
 	signatureHeader := r.Header.Get("X-Hub-Signature-256")
 	if appSecret == "" {
-		env := os.Getenv("APP_ENV")
-		if env != "local" && env != "testing" {
+		appEnv := config.From(r).App.Env
+		if appEnv != config.Local && appEnv != config.Testing {
 			slog.ErrorContext(r, "WhatsApp app_secret is not configured — rejecting webhook in non-local environment.")
 			return web.JSON(map[string]string{"message": "Webhook verification not configured"}).WithStatus(http.StatusForbidden)
 		}

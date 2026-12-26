@@ -354,7 +354,7 @@ func AssignMember(r *web.Request) *web.Response {
 	if membership.FamilyID != family.ID {
 		return web.Abort(http.StatusNotFound)
 	}
-	_ = model.Load(r, &membership, "User")
+	_ = model.Load(r, &membership, "user")
 
 	form, err := r.Validate[AssignMemberForm]()
 	if err != nil {
