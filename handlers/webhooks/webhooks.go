@@ -17,15 +17,6 @@ import (
 	"app/whatsapp"
 )
 
-type whatsAppVerifyQuery struct {
-	DotMode      string `json:"hub.mode"`
-	DotToken     string `json:"hub.verify_token"`
-	DotChallenge string `json:"hub.challenge"`
-	Mode         string `json:"hub_mode"`
-	Token        string `json:"hub_verify_token"`
-	Challenge    string `json:"hub_challenge"`
-}
-
 func Paystack(r *web.Request) *web.Response {
 	rawBody, err := io.ReadAll(r.Body)
 	if err != nil {
@@ -59,18 +50,20 @@ func Paystack(r *web.Request) *web.Response {
 }
 
 func WhatsAppVerify(r *web.Request) *web.Response {
-	q, _ := r.Query[whatsAppVerifyQuery]()
-	mode := q.DotMode
+	// Meta sends dotted query parameter names (hub.mode, hub.verify_token, hub.challenge),
+	// which go.laravel.com/validation rejects in struct json tags as dot-path syntax.
+	query := r.URL.Query()
+	mode := query.Get("hub.mode")
 	if mode == "" {
-		mode = q.Mode
+		mode = query.Get("hub_mode")
 	}
-	token := q.DotToken
+	token := query.Get("hub.verify_token")
 	if token == "" {
-		token = q.Token
+		token = query.Get("hub_verify_token")
 	}
-	challenge := q.DotChallenge
+	challenge := query.Get("hub.challenge")
 	if challenge == "" {
-		challenge = q.Challenge
+		challenge = query.Get("hub_challenge")
 	}
 
 	expectedToken := services.From(r).WhatsApp.Config().WebhookVerifyToken
