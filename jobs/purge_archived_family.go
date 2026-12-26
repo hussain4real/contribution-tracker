@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/queue"
@@ -32,7 +33,8 @@ func (j PurgeArchivedFamily) Handle(ctx context.Context) error {
 	if err != nil || !family.IsArchived() || family.IsOnLegalHold() {
 		return nil
 	}
-	if family.PurgeAfter != nil && family.PurgeAfter.After(time.Now().UTC()) {
+	now := date.Now(ctx).UTC()
+	if family.PurgeAfter != nil && family.PurgeAfter.After(now) {
 		return nil
 	}
 
@@ -41,7 +43,7 @@ func (j PurgeArchivedFamily) Handle(ctx context.Context) error {
 		if err != nil || !locked.IsArchived() || locked.IsOnLegalHold() {
 			return nil
 		}
-		if locked.PurgeAfter != nil && locked.PurgeAfter.After(time.Now().UTC()) {
+		if locked.PurgeAfter != nil && locked.PurgeAfter.After(date.Now(ctx).UTC()) {
 			return nil
 		}
 

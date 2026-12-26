@@ -2,9 +2,9 @@ package commands
 
 import (
 	"context"
-	"time"
 
 	"go.laravel.com/console"
+	"go.laravel.com/date"
 	"go.laravel.com/model"
 	"go.laravel.com/queue"
 
@@ -23,7 +23,7 @@ func (*PurgeArchivedFamilies) Run(ctx context.Context, c *console.Console) error
 	families, err := model.Query[models.Family]().
 		WhereNotNull("archived_at").
 		WhereNull("legal_hold_at").
-		Where("purge_after", "<=", time.Now().UTC()).
+		Where("purge_after", "<=", date.Now(ctx).UTC()).
 		OrderBy("id").
 		Get(ctx)
 	if err != nil {

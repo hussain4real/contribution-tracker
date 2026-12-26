@@ -3,12 +3,11 @@ package notifications
 import (
 	"context"
 	"fmt"
-	"slices"
-	"time"
-
+	"go.laravel.com/date"
 	"go.laravel.com/model"
 	"go.laravel.com/notification"
 	"go.laravel.com/urls"
+	"slices"
 
 	"app/mails"
 	"app/models"
@@ -52,7 +51,7 @@ func (n ContributionReminderNotification) ResolveChannels(ctx context.Context, u
 		return nil
 	}
 
-	settings, err := n.Family.ReminderSettingsForMonth(time.Now().UTC().Format("2006-01"))
+	settings, err := n.Family.ReminderSettingsForMonth(date.Now(ctx).UTC().Format("2006-01"))
 	if err != nil {
 		settings = models.DefaultFamilyReminderSettings()
 	}
@@ -151,7 +150,7 @@ func (n ContributionReminderNotification) outstandingBalances(ctx context.Contex
 	rows, err := model.Query[models.Contribution]().
 		WhereEq("family_id", *n.Contribution.FamilyID).
 		WhereEq("user_id", n.Contribution.UserID).
-		With("Payments").
+		With("payments").
 		Get(ctx)
 	if err != nil {
 		rem := n.Contribution.RemainingAmount()

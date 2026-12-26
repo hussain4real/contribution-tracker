@@ -3,7 +3,6 @@ package commands
 import (
 	"context"
 	"flag"
-	"time"
 	"uuid"
 
 	"go.laravel.com/console"
@@ -32,7 +31,7 @@ func (cmd *GenerateExpenseDrafts) Flags(flags *flag.FlagSet) {
 func (cmd *GenerateExpenseDrafts) Run(ctx context.Context, c *console.Console) error {
 	targetDateStr := cmd.dateStr
 	if targetDateStr == "" {
-		targetDateStr = time.Now().UTC().Format("2006-01-02")
+		targetDateStr = date.Now(ctx).UTC().Format("2006-01-02")
 	}
 	targetDate, err := date.Parse(targetDateStr)
 	if err != nil {
@@ -81,7 +80,7 @@ func (cmd *GenerateExpenseDrafts) Run(ctx context.Context, c *console.Console) e
 			nextRun := runOn.AddMonths(1)
 			_, err := db.Table("expense_templates").WhereEq("id", tpl.ID).Update(ctx, db.Values{
 				"next_run_on": nextRun.String(),
-				"updated_at":  time.Now().UTC(),
+				"updated_at":  date.Now(ctx).UTC(),
 			})
 			return err
 		})

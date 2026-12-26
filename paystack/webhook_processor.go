@@ -3,8 +3,8 @@ package paystack
 import (
 	"context"
 	"log/slog"
-	"time"
 
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 
@@ -98,7 +98,7 @@ func (p *WebhookProcessor) processSubscriptionCreated(ctx context.Context, data 
 	updates := db.Values{
 		"paystack_subscription_code": subscriptionCode,
 		"subscription_status":        "active",
-		"updated_at":                 time.Now().UTC(),
+		"updated_at":                 date.Now(ctx).UTC(),
 	}
 	if token, ok := data["email_token"].(string); ok {
 		updates["paystack_subscription_email_token"] = token
@@ -121,7 +121,7 @@ func (p *WebhookProcessor) processSubscriptionNotRenewing(ctx context.Context, d
 		WhereEq("paystack_subscription_code", subscriptionCode).
 		Update(ctx, db.Values{
 			"subscription_status": "cancelled",
-			"updated_at":          time.Now().UTC(),
+			"updated_at":          date.Now(ctx).UTC(),
 		})
 	return err
 }
@@ -140,7 +140,7 @@ func (p *WebhookProcessor) processSubscriptionPaymentFailure(ctx context.Context
 		WhereEq("paystack_subscription_code", subscriptionCode).
 		Update(ctx, db.Values{
 			"subscription_status": "past_due",
-			"updated_at":          time.Now().UTC(),
+			"updated_at":          date.Now(ctx).UTC(),
 		})
 	return err
 }

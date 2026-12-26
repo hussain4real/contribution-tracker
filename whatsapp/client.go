@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/httpclient"
 	"go.laravel.com/model"
@@ -255,7 +256,7 @@ func (c *Client) recordOutbound(ctx context.Context, to string, message Message,
 	if !res.Success {
 		status = "failed"
 	}
-	now := time.Now().UTC()
+	now := date.Now(ctx).UTC()
 	fromStr := c.cfg.PhoneNumberID
 	toStr := to
 	row := models.WhatsAppMessage{

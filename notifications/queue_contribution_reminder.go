@@ -2,7 +2,6 @@ package notifications
 
 import (
 	"context"
-	"time"
 
 	"go.laravel.com/db"
 	"go.laravel.com/model"
@@ -37,13 +36,12 @@ func (q *QueueContributionReminder) Queue(ctx context.Context, member *models.Us
 			}
 		}
 
-		conn, err := q.txQueue.Connection()
+		conn, err := q.txQueue.ConnectionFor(ctx)
 		if err != nil {
 			return err
 		}
 
 		notifier := notification.OnConnection(conn)
-		_ = time.Now()
 
 		return notifier.Queue(ctx, n, member)
 	})

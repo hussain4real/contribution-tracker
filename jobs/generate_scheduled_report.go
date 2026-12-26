@@ -20,8 +20,12 @@ import (
 	"app/mails"
 	"app/models"
 	"app/reports"
+	"app/services"
 	"app/whatsapp"
 )
+
+// BuildReportData optionally populates report data for scheduled report artifacts.
+var BuildReportData func(ctx context.Context, family *models.Family, reportType enums.ReportType, filters map[string]any) (reports.ReportData, error)
 
 type GenerateScheduledReport struct {
 	ScheduleID  int64
@@ -103,9 +107,17 @@ func (j GenerateScheduledReport) Handle(ctx context.Context) error {
 		}
 	}
 	if !foundArtifact {
-		reportData := reports.ReportData{
-			Title:   schedule.ReportType.Label(),
-			Filters: filters,
+		var reportData reports.ReportData
+		if BuildReportData != nil {
+			reportData, err = BuildReportData(ctx, &family, schedule.ReportType, filters)
+			if err != nil {
+				return err
+			}
+		} else {
+			reportData = reports.ReportData{
+				Title:   schedule.ReportType.Label(),
+				Filters: filters,
+			}
 		}
 		artifact, err = reports.NewReportArtifactService().Generate(ctx, &family, schedule.ReportType, schedule.Format, filters, reportData, requester)
 		if err != nil {
@@ -113,7 +125,10 @@ func (j GenerateScheduledReport) Handle(ctx context.Context) error {
 		}
 	}
 
-	wa := whatsapp.NewClient()
+	wa := services.From(ctx).WhatsApp
+	if wa == nil {
+		wa = whatsapp.NewClient()
+	}
 	for _, pair := range expected {
 		delivery, err := findOrCreateReportDelivery(ctx, &schedule, &artifact, j.PeriodStart, j.PeriodEnd, pair[0], pair[1])
 		if err != nil {
@@ -131,7 +146,7 @@ func (j GenerateScheduledReport) Handle(ctx context.Context) error {
 	if err != nil {
 		loc = time.UTC
 	}
-	now := time.Now().UTC()
+	now := date.Now(ctx).UTC()
 	nextRun := schedule.Frequency.NextRun(schedule.NextRunAt.In(loc)).UTC()
 	_, err = db.Table("report_schedules").WhereEq("id", schedule.ID).Update(ctx, db.Values{
 		"last_run_at": now,
@@ -190,7 +205,7 @@ func findOrCreateReportDelivery(ctx context.Context, schedule *models.ReportSche
 }
 
 func deliverScheduledReport(ctx context.Context, family *models.Family, delivery *models.ReportDelivery, artifact *models.ReportArtifact, channel, recipient string, wa *whatsapp.Client) error {
-	now := time.Now().UTC()
+	now := date.Now(ctx).UTC()
 	_, _ = db.Table("report_deliveries").WhereEq("id", delivery.ID).Update(ctx, db.Values{
 		"attempted_at": now,
 		"updated_at":   now,

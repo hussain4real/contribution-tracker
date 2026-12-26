@@ -6,12 +6,14 @@ import (
 	"log/slog"
 	"time"
 
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/queue"
 
 	"app/models"
 	"app/paystack"
+	"app/services"
 )
 
 type SyncPaystackSubaccount struct {
@@ -35,7 +37,10 @@ func (j SyncPaystackSubaccount) Handle(ctx context.Context) error {
 		return nil
 	}
 
-	client := paystack.NewClient()
+	client := services.From(ctx).Paystack
+	if client == nil {
+		client = paystack.NewClient()
+	}
 	payload := map[string]any{
 		"business_name":     family.Name,
 		"bank_code":         *family.BankCode,
@@ -63,7 +68,7 @@ func (j SyncPaystackSubaccount) Handle(ctx context.Context) error {
 
 	_, err = db.Table("families").WhereEq("id", family.ID).Update(ctx, db.Values{
 		"paystack_subaccount_code": code,
-		"updated_at":               time.Now().UTC(),
+		"updated_at":               date.Now(ctx).UTC(),
 	})
 	return err
 }

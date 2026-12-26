@@ -2,9 +2,9 @@ package commands
 
 import (
 	"context"
-	"time"
 
 	"go.laravel.com/console"
+	"go.laravel.com/date"
 	"go.laravel.com/model"
 	"go.laravel.com/queue"
 
@@ -21,7 +21,7 @@ func (*DispatchAutopayCharges) Description() string {
 }
 
 func (*DispatchAutopayCharges) Run(ctx context.Context, c *console.Console) error {
-	now := time.Now().UTC()
+	now := date.Now(ctx).UTC()
 	mandates, err := model.Query[models.AutopayMandate]().
 		WhereEq("status", enums.AutopayStatusActive).
 		OrderBy("id").

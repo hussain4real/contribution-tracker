@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"go.laravel.com/console"
+	"go.laravel.com/date"
 	"go.laravel.com/model"
 	"go.laravel.com/queue"
 
@@ -21,7 +22,7 @@ func (*DispatchScheduledReports) Description() string {
 }
 
 func (*DispatchScheduledReports) Run(ctx context.Context, c *console.Console) error {
-	now := time.Now().UTC()
+	now := date.Now(ctx).UTC()
 	schedules, err := model.Query[models.ReportSchedule]().
 		WhereEq("is_active", true).
 		Where("next_run_at", "<=", now).

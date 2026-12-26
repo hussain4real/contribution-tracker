@@ -47,7 +47,7 @@ func (i *InstallPaymentRiskModel) Handle(ctx context.Context, artifactPath strin
 		return models.PaymentRiskModelVersion{}, errors.New("The payment-risk artifact could not be read.")
 	}
 
-	now := time.Now().UTC()
+	now := date.Now(ctx).UTC()
 	artifact, err := i.validator.ValidateJSON(raw, now)
 	if err != nil {
 		return models.PaymentRiskModelVersion{}, err

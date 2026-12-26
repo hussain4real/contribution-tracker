@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"go.laravel.com/console"
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/hash"
 	"go.laravel.com/mail"
@@ -20,6 +21,7 @@ import (
 	"app/enums"
 	"app/mails"
 	"app/models"
+	"app/services"
 	"app/whatsapp"
 )
 
@@ -84,8 +86,9 @@ func (cmd *OnboardNgoFamily) Run(ctx context.Context, c *console.Console) error 
 		fsUser    models.User
 	)
 
+	now := date.Now(ctx).UTC()
 	err = db.Transaction(ctx, func(ctx context.Context) error {
-		slug := slugifyName(cmd.name)
+		slug := slugifyName(cmd.name, now)
 		family = models.Family{
 			Name:     strings.TrimSpace(cmd.name),
 			Slug:     slug,
@@ -106,7 +109,6 @@ func (cmd *OnboardNgoFamily) Run(ctx context.Context, c *console.Console) error 
 			return err
 		}
 
-		now := time.Now().UTC()
 		famID := family.ID
 		catID := category.ID
 		adminWA := optStr(cmd.adminWhatsApp)
@@ -174,7 +176,10 @@ func (cmd *OnboardNgoFamily) Run(ctx context.Context, c *console.Console) error 
 	c.Linef("Admin: %s <%s>", adminUser.Name, adminUser.Email)
 	c.Linef("Financial Secretary: %s <%s>", fsUser.Name, fsUser.Email)
 
-	wa := whatsapp.NewClient()
+	wa := services.From(ctx).WhatsApp
+	if wa == nil {
+		wa = whatsapp.NewClient()
+	}
 	for _, entry := range []struct {
 		label string
 		user  models.User
@@ -220,7 +225,7 @@ func randomPassword() string {
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
-func slugifyName(s string) string {
+func slugifyName(s string, now time.Time) string {
 	s = strings.ToLower(strings.TrimSpace(s))
 	var b strings.Builder
 	dash := false
@@ -235,7 +240,7 @@ func slugifyName(s string) string {
 	}
 	res := strings.TrimRight(b.String(), "-")
 	if res == "" {
-		return "family-" + strconv.FormatInt(time.Now().Unix(), 10)
+		return "family-" + strconv.FormatInt(now.Unix(), 10)
 	}
 	return res
 }

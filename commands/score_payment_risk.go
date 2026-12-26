@@ -3,14 +3,13 @@ package commands
 import (
 	"context"
 	"flag"
+	laravel "go.laravel.com"
+	"go.laravel.com/console"
+	"go.laravel.com/date"
+	"go.laravel.com/model"
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
-
-	laravel "go.laravel.com"
-	"go.laravel.com/console"
-	"go.laravel.com/model"
 
 	"app/models"
 	"app/paymentrisk"
@@ -45,7 +44,7 @@ func (cmd *ScorePaymentRisk) Run(ctx context.Context, c *console.Console) error 
 	familyKey := strings.TrimSpace(c.Args[0])
 	period := strings.TrimSpace(cmd.period)
 	if period == "" {
-		period = time.Now().UTC().Format("2006-01")
+		period = date.Now(ctx).UTC().Format("2006-01")
 	}
 	if !periodPattern.MatchString(period) {
 		c.Error("The --period option must use YYYY-MM format.")
