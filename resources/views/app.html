@@ -2,15 +2,55 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1">
-        <link rel="icon" href="/favicon.ico">
+        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+
+        <meta name="theme-color" content="#f8f8f6" media="(prefers-color-scheme: light)">
+        <meta name="theme-color" content="#111312" media="(prefers-color-scheme: dark)">
+        <meta name="mobile-web-app-capable" content="yes">
+        <meta name="apple-mobile-web-app-capable" content="yes">
+        <meta name="apple-mobile-web-app-status-bar-style" content="default">
+        <meta name="apple-mobile-web-app-name" content="FamilyFund">
+        <meta name="description" content="Track family and group contributions with calm clarity. Manage monthly dues, record payments, review reports, and keep everyone aligned.">
+
+        <script>
+            (function () {
+                try {
+                    var stored = localStorage.getItem('familyfund-theme');
+                    var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+                    var isDark = stored === 'dark' || ((!stored || stored === 'system') && prefersDark);
+                    if (isDark) {
+                        document.documentElement.classList.add('dark');
+                    } else {
+                        document.documentElement.classList.remove('dark');
+                    }
+                } catch (e) {
+                    // Storage unavailable; keep default light class
+                }
+            })();
+        </script>
+
+        <style>
+            html {
+                background-color: #f8f8f6;
+            }
+            html.dark {
+                background-color: #111312;
+            }
+        </style>
+
+        <link rel="icon" href="/favicon.ico" sizes="any">
+        <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+        <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+        <link rel="mask-icon" href="/favicon.svg" color="#047857">
+
         <link rel="preconnect" href="https://fonts.bunny.net">
-        <link rel="stylesheet" href="https://fonts.bunny.net/css?family=instrument-sans:400,500,600|instrument-serif:400,400i">
+        <link rel="stylesheet" href="https://fonts.bunny.net/css?family=instrument-sans:400,500,600,700|instrument-serif:400,400i">
+
         {{viteReactRefresh}}
-        {{vite "resources/js/app.tsx" (print "resources/js/pages/" .Component ".tsx")}}
+        {{vite "resources/css/app.css" "resources/js/app.tsx" (print "resources/js/pages/" .Component ".tsx")}}
         {{.Head}}
     </head>
-    <body class="antialiased">
+    <body class="font-sans antialiased">
         {{.Body}}
     </body>
 </html>
