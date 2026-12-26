@@ -6,6 +6,4 @@ import (
 	"app/agents"
 )
 
-var All = append([]laravel.Listener{
-	laravel.Listen(HandleExample),
-}, agents.UsageListeners()...)
+var All []laravel.Listener = agents.UsageListeners()

@@ -18,7 +18,7 @@ type FamilyInvitation struct {
 	WhatsappPhone    *string                        `json:"whatsapp_phone" db:"whatsapp_phone"`
 	Role             enums.Role                     `json:"role" db:"role,default"`
 	FamilyCategoryID *int64                         `json:"family_category_id" db:"family_category_id"`
-	Token            string                         `json:"token" db:"token"`
+	Token            string                         `json:"-" db:"token"`
 	InvitedBy        *int64                         `json:"invited_by" db:"invited_by"`
 	AcceptedAt       *time.Time                     `json:"accepted_at" db:"accepted_at"`
 	ExpiresAt        time.Time                      `json:"expires_at" db:"expires_at"`

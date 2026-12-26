@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"go.laravel.com/date"
 	"go.laravel.com/web"
 )
 
@@ -27,7 +28,7 @@ func PasswordConfirmed(r *web.Request, maxAge time.Duration) bool {
 		return false
 	}
 
-	return time.Since(time.Unix(ts, 0)) <= maxAge
+	return date.Now(r).Sub(time.Unix(ts, 0)) <= maxAge
 }
 
 // MarkPasswordConfirmed records the current timestamp as the session's password confirmation time.
@@ -36,7 +37,7 @@ func MarkPasswordConfirmed(r *web.Request) {
 		return
 	}
 
-	r.Session().Put(SessionPasswordConfirmedAt, time.Now().Unix())
+	r.Session().Put(SessionPasswordConfirmedAt, date.Now(r).Unix())
 }
 
 // AllowRegistration reports whether public registration is enabled via ALLOW_REGISTRATION (defaults to true).

@@ -6,8 +6,8 @@ import (
 	"go.laravel.com/schema"
 )
 
-func createReconciliationTables(ctx context.Context) error {
-	if err := schema.Create(ctx, "reconciliation_imports", func(table *schema.Blueprint) {
+func createReconciliationImportsTable(ctx context.Context) error {
+	return schema.Create(ctx, "reconciliation_imports", func(table *schema.Blueprint) {
 		table.ID()
 		table.ForeignID("family_id").Constrained().CascadeOnDelete()
 		table.ForeignID("uploaded_by").Nullable().References("users").NullOnDelete()
@@ -32,11 +32,11 @@ func createReconciliationTables(ctx context.Context) error {
 
 		table.Unique("family_id", "file_fingerprint")
 		table.Index("family_id", "status", "created_at")
-	}); err != nil {
-		return err
-	}
+	})
+}
 
-	if err := schema.Create(ctx, "bank_transactions", func(table *schema.Blueprint) {
+func createBankTransactionsTable(ctx context.Context) error {
+	return schema.Create(ctx, "bank_transactions", func(table *schema.Blueprint) {
 		table.ID()
 		table.ForeignID("family_id").Constrained().CascadeOnDelete()
 		table.ForeignID("reconciliation_import_id").Constrained().CascadeOnDelete()
@@ -58,11 +58,11 @@ func createReconciliationTables(ctx context.Context) error {
 		table.Index("family_id", "status", "transacted_at")
 		table.Index("family_id", "direction", "amount")
 		table.Index("family_id", "reference")
-	}); err != nil {
-		return err
-	}
+	})
+}
 
-	if err := schema.Create(ctx, "reconciliation_links", func(table *schema.Blueprint) {
+func createReconciliationLinksTable(ctx context.Context) error {
+	return schema.Create(ctx, "reconciliation_links", func(table *schema.Blueprint) {
 		table.ID()
 		table.ForeignID("family_id").Constrained().CascadeOnDelete()
 		table.ForeignID("bank_transaction_id").Constrained().CascadeOnDelete()
@@ -75,11 +75,11 @@ func createReconciliationTables(ctx context.Context) error {
 
 		table.Unique("bank_transaction_id", "reconcilable_type", "reconcilable_id").Name("reconciliation_links_target_unique")
 		table.Index("family_id", "reconcilable_type", "reconcilable_id").Name("reconciliation_links_family_target_index")
-	}); err != nil {
-		return err
-	}
+	})
+}
 
-	if err := schema.Create(ctx, "reconciliation_periods", func(table *schema.Blueprint) {
+func createReconciliationPeriodsTable(ctx context.Context) error {
+	return schema.Create(ctx, "reconciliation_periods", func(table *schema.Blueprint) {
 		table.ID()
 		table.ForeignID("family_id").Constrained().CascadeOnDelete()
 		table.ForeignID("branch_id").Nullable().References("family_branches").NullOnDelete()
@@ -100,11 +100,11 @@ func createReconciliationTables(ctx context.Context) error {
 
 		table.Index("family_id", "status", "starts_at", "ends_at")
 		table.Index("family_id", "branch_id")
-	}); err != nil {
-		return err
-	}
+	})
+}
 
-	if err := schema.Create(ctx, "provider_settlement_groups", func(table *schema.Blueprint) {
+func createProviderSettlementGroupsTable(ctx context.Context) error {
+	return schema.Create(ctx, "provider_settlement_groups", func(table *schema.Blueprint) {
 		table.ID()
 		table.ForeignID("family_id").Constrained().CascadeOnDelete()
 		table.ForeignID("bank_transaction_id").Nullable().Constrained().NullOnDelete()
@@ -122,10 +122,10 @@ func createReconciliationTables(ctx context.Context) error {
 
 		table.Unique("family_id", "provider", "reference")
 		table.Index("family_id", "settled_at")
-	}); err != nil {
-		return err
-	}
+	})
+}
 
+func createProviderSettlementItemsTable(ctx context.Context) error {
 	return schema.Create(ctx, "provider_settlement_items", func(table *schema.Blueprint) {
 		table.ID()
 		table.ForeignID("provider_settlement_group_id").Constrained().CascadeOnDelete()

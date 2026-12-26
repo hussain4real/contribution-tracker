@@ -1,7 +1,6 @@
 package familymw
 
 import (
-	"errors"
 	"net/http"
 	"slices"
 	"time"
@@ -15,8 +14,42 @@ import (
 	"go.laravel.com/web"
 
 	"app/authflow"
+	"app/features"
 	"app/models"
 )
+
+// RequireFamily returns the active family bound to the request, resolving the route
+// family or the signed-in user's active family if needed, or an error if none exists.
+func RequireFamily(r *web.Request) (*models.Family, error) {
+	if family := CurrentFamily(r); family != nil {
+		return family, nil
+	}
+
+	if family, err := resolveRouteFamily(r); err != nil {
+		return nil, err
+	} else if family != nil {
+		return family, nil
+	}
+
+	if user := models.CurrentUser(r); user != nil {
+		if user.CurrentFamily != nil {
+			return user.CurrentFamily, nil
+		}
+		if user.Family != nil {
+			return user.Family, nil
+		}
+		if family, _, err := authflow.ResolveUserActiveFamily(r, user); err != nil {
+			return nil, err
+		} else if family != nil {
+			return family, nil
+		}
+	}
+
+	return nil, &web.Error{
+		Status:  http.StatusNotFound,
+		Message: "Family not found.",
+	}
+}
 
 // EnsureUserIsNotArchived logs out and blocks archived accounts.
 type EnsureUserIsNotArchived struct{}
@@ -117,7 +150,7 @@ func (EnsureFamilyMember) Handle(r *web.Request, next web.Next) *web.Response {
 		WhereEq("user_id", user.ID).
 		WhereNull("archived_at").
 		First(r)
-	if _, missing := errors.AsType[*db.NotFoundError](err); missing {
+	if db.IsNotFound(err) {
 		return web.Fail(&web.Error{Status: http.StatusForbidden})
 	}
 	if err != nil {
@@ -178,7 +211,7 @@ func (EnsurePlatformSuperAdmin) Handle(r *web.Request, next web.Next) *web.Respo
 	return next(r)
 }
 
-// EnsureFeatureActive gates a route behind a global feature flag definition.
+// EnsureFeatureActive gates a route behind a feature flag definition.
 type EnsureFeatureActive struct {
 	Flag feature.Definition
 }
@@ -186,6 +219,17 @@ type EnsureFeatureActive struct {
 func (m EnsureFeatureActive) Handle(r *web.Request, next web.Next) *web.Response {
 	if m.Flag == nil {
 		return web.Abort(http.StatusNotFound)
+	}
+
+	if userFlag, ok := m.Flag.(*feature.Flag[*models.User, bool]); ok {
+		active, err := features.IsActiveForUser(r, models.CurrentUser(r), userFlag)
+		if err != nil {
+			return web.Fail(err)
+		}
+		if !active {
+			return web.Abort(http.StatusNotFound)
+		}
+		return next(r)
 	}
 
 	val, err := feature.For(feature.Global{}).ValueOf(r, m.Flag)
@@ -291,7 +335,7 @@ func resolveRouteFamily(r *web.Request) (*models.Family, error) {
 	}
 
 	family, err := model.Query[models.Family]().WhereEq("slug", slug).First(r)
-	if _, missing := errors.AsType[*db.NotFoundError](err); missing {
+	if db.IsNotFound(err) {
 		return nil, nil
 	}
 	if err != nil {

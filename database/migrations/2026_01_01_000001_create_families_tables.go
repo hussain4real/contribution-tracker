@@ -6,8 +6,8 @@ import (
 	"go.laravel.com/schema"
 )
 
-func createFamiliesTables(ctx context.Context) error {
-	if err := schema.Create(ctx, "platform_plans", func(table *schema.Blueprint) {
+func createPlatformPlansTable(ctx context.Context) error {
+	return schema.Create(ctx, "platform_plans", func(table *schema.Blueprint) {
 		table.ID()
 		table.String("name")
 		table.String("slug").Unique()
@@ -18,11 +18,11 @@ func createFamiliesTables(ctx context.Context) error {
 		table.Boolean("is_active").Default(true)
 		table.SmallInteger("sort_order").Unsigned().Default(0)
 		table.Timestamps()
-	}); err != nil {
-		return err
-	}
+	})
+}
 
-	if err := schema.Create(ctx, "families", func(table *schema.Blueprint) {
+func createFamiliesTable(ctx context.Context) error {
+	return schema.Create(ctx, "families", func(table *schema.Blueprint) {
 		table.ID()
 		table.String("name")
 		table.String("slug").Unique()
@@ -64,11 +64,11 @@ func createFamiliesTables(ctx context.Context) error {
 		table.Index("platform_plan_override_id")
 		table.Index("archived_at", "purge_after")
 		table.Index("purge_after", "legal_hold_at")
-	}); err != nil {
-		return err
-	}
+	})
+}
 
-	if err := schema.Create(ctx, "family_categories", func(table *schema.Blueprint) {
+func createFamilyCategoriesTable(ctx context.Context) error {
+	return schema.Create(ctx, "family_categories", func(table *schema.Blueprint) {
 		table.ID()
 		table.ForeignID("family_id").Constrained().CascadeOnDelete()
 		table.String("name")
@@ -79,22 +79,22 @@ func createFamiliesTables(ctx context.Context) error {
 
 		table.Unique("family_id", "slug")
 		table.Index("family_id")
-	}); err != nil {
-		return err
-	}
+	})
+}
 
-	// Add circular foreign keys to users after families and family_categories exist.
-	if err := schema.Alter(ctx, "users", func(table *schema.Blueprint) {
+// addFamilyColumnsToUsersTable adds circular foreign keys to users after families and family_categories exist.
+func addFamilyColumnsToUsersTable(ctx context.Context) error {
+	return schema.Alter(ctx, "users", func(table *schema.Blueprint) {
 		table.ForeignID("family_id").Nullable().Constrained().CascadeOnDelete()
 		table.ForeignID("current_family_id").Nullable().References("families").NullOnDelete()
 		table.ForeignID("family_category_id").Nullable().References("family_categories").NullOnDelete()
 
 		table.Index("family_id")
-	}); err != nil {
-		return err
-	}
+	})
+}
 
-	if err := schema.Create(ctx, "family_branches", func(table *schema.Blueprint) {
+func createFamilyBranchesTable(ctx context.Context) error {
+	return schema.Create(ctx, "family_branches", func(table *schema.Blueprint) {
 		table.ID()
 		table.ForeignID("family_id").Constrained().CascadeOnDelete()
 		table.String("name").Length(120)
@@ -107,11 +107,11 @@ func createFamiliesTables(ctx context.Context) error {
 
 		table.Unique("family_id", "slug")
 		table.Index("family_id", "archived_at")
-	}); err != nil {
-		return err
-	}
+	})
+}
 
-	if err := schema.Create(ctx, "family_roles", func(table *schema.Blueprint) {
+func createFamilyRolesTable(ctx context.Context) error {
+	return schema.Create(ctx, "family_roles", func(table *schema.Blueprint) {
 		table.ID()
 		table.ForeignID("family_id").Constrained().CascadeOnDelete()
 		table.String("name").Length(80)
@@ -124,11 +124,11 @@ func createFamiliesTables(ctx context.Context) error {
 
 		table.Unique("family_id", "slug")
 		table.Unique("family_id", "system_key")
-	}); err != nil {
-		return err
-	}
+	})
+}
 
-	if err := schema.Create(ctx, "family_members", func(table *schema.Blueprint) {
+func createFamilyMembersTable(ctx context.Context) error {
+	return schema.Create(ctx, "family_members", func(table *schema.Blueprint) {
 		table.ID()
 		table.ForeignID("family_id").Constrained().CascadeOnDelete()
 		table.ForeignID("user_id").Constrained().CascadeOnDelete()
@@ -152,11 +152,11 @@ func createFamiliesTables(ctx context.Context) error {
 		table.Index("family_id", "family_category_id", "archived_at").Name("family_members_category_active_index")
 		table.Index("family_id", "family_role_id")
 		table.Index("family_id", "primary_branch_id")
-	}); err != nil {
-		return err
-	}
+	})
+}
 
-	if err := schema.Create(ctx, "branch_memberships", func(table *schema.Blueprint) {
+func createBranchMembershipsTable(ctx context.Context) error {
+	return schema.Create(ctx, "branch_memberships", func(table *schema.Blueprint) {
 		table.ID()
 		table.ForeignID("family_id").Constrained().CascadeOnDelete()
 		table.ForeignID("branch_id").References("family_branches").CascadeOnDelete()
@@ -167,11 +167,11 @@ func createFamiliesTables(ctx context.Context) error {
 
 		table.Unique("branch_id", "family_membership_id")
 		table.Index("family_id", "family_membership_id")
-	}); err != nil {
-		return err
-	}
+	})
+}
 
-	if err := schema.Create(ctx, "family_membership_category_assignments", func(table *schema.Blueprint) {
+func createFamilyMembershipCategoryAssignmentsTable(ctx context.Context) error {
+	return schema.Create(ctx, "family_membership_category_assignments", func(table *schema.Blueprint) {
 		table.ID()
 		table.ForeignID("family_membership_id").References("family_members").CascadeOnDelete()
 		table.ForeignID("family_category_id").References("family_categories").RestrictOnDelete()
@@ -186,11 +186,11 @@ func createFamiliesTables(ctx context.Context) error {
 		table.Unique("family_membership_id", "effective_from").Name("membership_category_effective_unique")
 		table.Index("family_membership_id", "effective_from", "effective_until").Name("membership_category_period_index")
 		table.Index("family_category_id", "effective_from")
-	}); err != nil {
-		return err
-	}
+	})
+}
 
-	if err := schema.Create(ctx, "family_invitations", func(table *schema.Blueprint) {
+func createFamilyInvitationsTable(ctx context.Context) error {
+	return schema.Create(ctx, "family_invitations", func(table *schema.Blueprint) {
 		table.ID()
 		table.ForeignID("family_id").Constrained().CascadeOnDelete()
 		table.String("email").Nullable()
@@ -207,11 +207,11 @@ func createFamiliesTables(ctx context.Context) error {
 		table.Index("family_id", "email")
 		table.Index("family_id", "whatsapp_phone")
 		table.Index("token")
-	}); err != nil {
-		return err
-	}
+	})
+}
 
-	if err := schema.Create(ctx, "households", func(table *schema.Blueprint) {
+func createHouseholdsTable(ctx context.Context) error {
+	return schema.Create(ctx, "households", func(table *schema.Blueprint) {
 		table.ID()
 		table.ForeignID("family_id").Constrained().CascadeOnDelete()
 		table.String("name")
@@ -222,11 +222,11 @@ func createFamiliesTables(ctx context.Context) error {
 
 		table.Unique("family_id", "name")
 		table.Index("family_id", "archived_at")
-	}); err != nil {
-		return err
-	}
+	})
+}
 
-	if err := schema.Create(ctx, "household_memberships", func(table *schema.Blueprint) {
+func createHouseholdMembershipsTable(ctx context.Context) error {
+	return schema.Create(ctx, "household_memberships", func(table *schema.Blueprint) {
 		table.ID()
 		table.ForeignID("family_id").Constrained().CascadeOnDelete()
 		table.ForeignID("household_id").References("households").CascadeOnDelete()
@@ -235,10 +235,10 @@ func createFamiliesTables(ctx context.Context) error {
 
 		table.Unique("family_id", "family_membership_id")
 		table.Unique("household_id", "family_membership_id")
-	}); err != nil {
-		return err
-	}
+	})
+}
 
+func createFamilyGoalsTable(ctx context.Context) error {
 	return schema.Create(ctx, "family_goals", func(table *schema.Blueprint) {
 		table.ID()
 		table.ForeignID("family_id").Constrained().CascadeOnDelete()

@@ -49,7 +49,7 @@ type Family struct {
 	PaystackSubaccountCode         *string                  `json:"paystack_subaccount_code" db:"paystack_subaccount_code"`
 	PaystackCustomerCode           *string                  `json:"paystack_customer_code" db:"paystack_customer_code"`
 	PaystackSubscriptionCode       *string                  `json:"paystack_subscription_code" db:"paystack_subscription_code"`
-	PaystackSubscriptionEmailToken *string                  `json:"paystack_subscription_email_token" db:"paystack_subscription_email_token"`
+	PaystackSubscriptionEmailToken *string                  `json:"-" db:"paystack_subscription_email_token"`
 	SubscriptionStatus             string                   `json:"subscription_status" db:"subscription_status,default"`
 	CurrentPeriodEnd               *time.Time               `json:"current_period_end" db:"current_period_end"`
 	PlatformPlanID                 *int64                   `json:"platform_plan_id" db:"platform_plan_id"`

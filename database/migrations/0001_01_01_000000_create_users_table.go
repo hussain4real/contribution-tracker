@@ -7,7 +7,7 @@ import (
 )
 
 func createUsersTable(ctx context.Context) error {
-	if err := schema.Create(ctx, "users", func(table *schema.Blueprint) {
+	return schema.Create(ctx, "users", func(table *schema.Blueprint) {
 		table.ID()
 		table.String("name")
 		table.String("email").Unique()
@@ -27,19 +27,19 @@ func createUsersTable(ctx context.Context) error {
 		table.String("paystack_customer_code").Nullable().Index()
 		table.BigInteger("last_seen_changelog_release_id").Unsigned().Nullable().Comment("GitHub release ID from the external GitHub Releases API; intentionally no local foreign key.")
 		table.Timestamps()
-	}); err != nil {
-		return err
-	}
+	})
+}
 
-	if err := schema.Create(ctx, "password_reset_tokens", func(table *schema.Blueprint) {
+func createPasswordResetTokensTable(ctx context.Context) error {
+	return schema.Create(ctx, "password_reset_tokens", func(table *schema.Blueprint) {
 		table.String("email").Primary()
 		table.String("token")
 		table.Timestamp("created_at").Nullable()
-	}); err != nil {
-		return err
-	}
+	})
+}
 
-	if err := schema.Create(ctx, "passkeys", func(table *schema.Blueprint) {
+func createPasskeysTable(ctx context.Context) error {
+	return schema.Create(ctx, "passkeys", func(table *schema.Blueprint) {
 		table.ID()
 		table.ForeignID("user_id").Constrained().CascadeOnDelete()
 		table.String("name")
@@ -49,21 +49,21 @@ func createUsersTable(ctx context.Context) error {
 		table.Timestamps()
 
 		table.Index("user_id")
-	}); err != nil {
-		return err
-	}
+	})
+}
 
-	if err := schema.Create(ctx, "notifications", func(table *schema.Blueprint) {
+func createNotificationsTable(ctx context.Context) error {
+	return schema.Create(ctx, "notifications", func(table *schema.Blueprint) {
 		table.UUID("id").Primary()
 		table.String("type")
 		table.Morphs("notifiable")
 		table.Text("data")
 		table.Timestamp("read_at").Nullable()
 		table.Timestamps()
-	}); err != nil {
-		return err
-	}
+	})
+}
 
+func createPushSubscriptionsTable(ctx context.Context) error {
 	return schema.Create(ctx, "push_subscriptions", func(table *schema.Blueprint) {
 		table.ID()
 		table.Morphs("subscribable")
