@@ -1,0 +1,430 @@
+package feature_test
+
+import (
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+	"uuid"
+
+	"go.laravel.com/db"
+	"go.laravel.com/model"
+
+	"app/audit"
+	"app/enums"
+	"app/models"
+)
+
+func TestContributionsGenerateAndFIFOPaymentReversalAndReceiptPDF(t *testing.T) {
+	client, fakePDF := newClientWithFakePDF(t)
+	plan := createFamilyPlan(t, client)
+	fam := createFamily(t, client, familyOpts{planID: &plan.ID})
+	employed := createCategory(t, client, fam, "Employed", 4000)
+	admin, _ := createUser(t, client, userOpts{name: "Admin", role: enums.RoleAdmin, family: &fam, category: &employed})
+	member, _ := createUser(t, client, userOpts{name: "Chidi", role: enums.RoleMember, family: &fam, category: &employed})
+
+	// Generate contributions for current month via HTTP endpoint.
+	now := time.Now().UTC()
+	client.ActingAs(&admin).
+		From("/f/"+fam.Slug+"/contributions").
+		Post("/f/"+fam.Slug+"/contributions/generate", url.Values{
+			"year":  {strconv.Itoa(now.Year())},
+			"month": {strconv.Itoa(int(now.Month()))},
+		}).
+		AssertRedirectBackWithoutErrors()
+
+	client.AssertDatabaseHas("contributions", db.Values{
+		"family_id":       fam.ID,
+		"user_id":         member.ID,
+		"year":            now.Year(),
+		"month":           int(now.Month()),
+		"expected_amount": 4000,
+	})
+
+	// Also seed an older unpaid contribution so FIFO allocates oldest first.
+	prev := now.AddDate(0, -1, 0)
+	_ = createContribution(t, client, fam, member, prev.Year(), int(prev.Month()), 4000)
+
+	// Step 1: Review a 5,000 payment (should allocate 4,000 to prev month and 1,000 to current month).
+	idemKey := uuid.New().String()
+	paidAt := now.Format("2006-01-02")
+	reviewRes := client.ActingAs(&admin).PostJSON("/f/"+fam.Slug+"/payments/review", map[string]any{
+		"member_id":       member.ID,
+		"amount":          5000,
+		"paid_at":         paidAt,
+		"method":          string(enums.PaymentMethodCash),
+		"idempotency_key": idemKey,
+	})
+	reviewRes.AssertOK()
+	reviewBody := reviewRes.JSON[struct {
+		Token       string `json:"token"`
+		Allocations []struct {
+			Year   int64  `json:"year"`
+			Month  int64  `json:"month"`
+			Period string `json:"period"`
+			Amount int64  `json:"amount"`
+		} `json:"allocations"`
+	}]()
+	if reviewBody.Token == "" {
+		t.Fatal("expected non-empty review token")
+	}
+	if len(reviewBody.Allocations) != 2 {
+		t.Fatalf("expected 2 FIFO allocations, got %d (%+v)", len(reviewBody.Allocations), reviewBody.Allocations)
+	}
+	if reviewBody.Allocations[0].Year != int64(prev.Year()) || reviewBody.Allocations[0].Month != int64(prev.Month()) || reviewBody.Allocations[0].Amount != 4000 {
+		t.Errorf("first FIFO allocation = %+v, want %d-%02d amount 4000", reviewBody.Allocations[0], prev.Year(), int(prev.Month()))
+	}
+	if reviewBody.Allocations[1].Year != int64(now.Year()) || reviewBody.Allocations[1].Month != int64(now.Month()) || reviewBody.Allocations[1].Amount != 1000 {
+		t.Errorf("second FIFO allocation = %+v, want %d-%02d amount 1000", reviewBody.Allocations[1], now.Year(), int(now.Month()))
+	}
+
+	// Step 2: Store the reviewed payment.
+	client.ActingAs(&admin).
+		Post("/f/"+fam.Slug+"/payments", url.Values{
+			"member_id":       {strconv.FormatInt(member.ID, 10)},
+			"amount":          {"5000"},
+			"paid_at":         {paidAt},
+			"method":          {string(enums.PaymentMethodCash)},
+			"idempotency_key": {idemKey},
+			"review_token":    {reviewBody.Token},
+		}).
+		AssertRedirectContains("/f/" + fam.Slug + "/payments?receipt=")
+
+	batch, err := model.Query[models.PaymentBatch]().
+		WhereEq("family_id", fam.ID).
+		WhereEq("idempotency_key", idemKey).
+		First(client.Context())
+	if err != nil {
+		t.Fatalf("payment batch not created: %v", err)
+	}
+	if batch.TotalAmount != 5000 {
+		t.Errorf("batch.TotalAmount = %d, want 5000", batch.TotalAmount)
+	}
+
+	// Step 3: Download Receipt PDF via FakeDriver.
+	pdfRes := client.ActingAs(&admin).Get("/f/" + fam.Slug + "/payment-batches/" + strconv.FormatInt(batch.ID, 10) + "/receipt")
+	pdfRes.AssertOK()
+	if ct := pdfRes.Header.Get("Content-Type"); !strings.Contains(ct, "pdf") {
+		t.Errorf("receipt Content-Type = %q, want pdf", ct)
+	}
+	if len(fakePDF.Requests()) == 0 {
+		t.Errorf("expected FakeDriver to record PDF render request")
+	}
+
+	// Step 4: Reverse the payment batch and verify append-only invariant!
+	client.ActingAs(&admin).
+		From("/f/"+fam.Slug+"/payments").
+		Post("/f/"+fam.Slug+"/payment-batches/"+strconv.FormatInt(batch.ID, 10)+"/reverse", url.Values{
+			"reason": {"Recorded against wrong member account"},
+		}).
+		AssertRedirectBackWithoutErrors()
+
+	// Original batch and payment rows MUST still exist (append-only).
+	client.AssertModelExists(&batch)
+	client.AssertDatabaseCount("payments", 2)
+	client.AssertDatabaseHas("financial_reversals", db.Values{
+		"family_id":       fam.ID,
+		"reversible_type": audit.MorphPaymentBatch,
+		"reversible_id":   batch.ID,
+	})
+}
+
+func TestExpensesBudgetsRequestsAndFundAdjustmentsWithReversal(t *testing.T) {
+	client := newDefaultClient(t)
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{planID: &plan.ID})
+	admin, _ := createUser(t, client, userOpts{name: "Admin", role: enums.RoleAdmin, family: &fam})
+	finSec, _ := createUser(t, client, userOpts{name: "Secretary", role: enums.RoleFinancialSecretary, family: &fam})
+
+	// Create expense category and monthly budget.
+	client.ActingAs(&admin).
+		From("/f/"+fam.Slug+"/expense-budgets").
+		Post("/f/"+fam.Slug+"/expense-categories", url.Values{"name": {"Utilities"}}).
+		AssertRedirectBackWithoutErrors()
+
+	cat, err := model.Query[models.ExpenseCategory]().
+		WhereEq("family_id", fam.ID).
+		WhereEq("name", "Utilities").
+		First(client.Context())
+	if err != nil {
+		t.Fatalf("expense category missing: %v", err)
+	}
+
+	month := time.Now().UTC().Format("2006-01")
+	client.ActingAs(&admin).
+		Post("/f/"+fam.Slug+"/expense-budgets", url.Values{
+			"expense_category_id": {strconv.FormatInt(cat.ID, 10)},
+			"month":               {month},
+			"amount":              {"25000"},
+		}).
+		AssertRedirectContains("/f/" + fam.Slug + "/expense-budgets")
+
+	client.ActingAs(&admin).Get("/f/" + fam.Slug + "/expense-budgets").AssertOK().AssertInertia("Expenses/Budgets")
+
+	// Record an expense and reverse it (append-only).
+	expKey := uuid.New().String()
+	spentAt := time.Now().UTC().Format("2006-01-02")
+	client.ActingAs(&admin).
+		Post("/f/"+fam.Slug+"/expenses", url.Values{
+			"expense_category_id": {strconv.FormatInt(cat.ID, 10)},
+			"amount":              {"3500"},
+			"description":         {"Generator fuel"},
+			"spent_at":            {spentAt},
+			"idempotency_key":     {expKey},
+		}).
+		AssertRedirectContains("/f/" + fam.Slug + "/expenses")
+
+	exp, err := model.Query[models.Expense]().WhereEq("idempotency_key", expKey).First(client.Context())
+	if err != nil {
+		t.Fatalf("expense not found: %v", err)
+	}
+
+	client.ActingAs(&admin).
+		From("/f/"+fam.Slug+"/expenses").
+		Post("/f/"+fam.Slug+"/expenses/"+strconv.FormatInt(exp.ID, 10)+"/reverse", url.Values{
+			"reason": {"Duplicate fuel voucher"},
+		}).
+		AssertRedirectBackWithoutErrors()
+
+	client.AssertModelExists(&exp)
+	client.AssertDatabaseHas("financial_reversals", db.Values{
+		"family_id":       fam.ID,
+		"reversible_type": audit.MorphExpense,
+		"reversible_id":   exp.ID,
+	})
+
+	// Submit an expense request and approve it as another officer.
+	reqKey := uuid.New().String()
+	client.ActingAs(&finSec).
+		From("/f/"+fam.Slug+"/expense-requests").
+		Post("/f/"+fam.Slug+"/expense-requests", url.Values{
+			"expense_category_id": {strconv.FormatInt(cat.ID, 10)},
+			"amount":              {"8000"},
+			"description":         {"Annual hall deposit"},
+			"spent_at":            {spentAt},
+			"idempotency_key":     {reqKey},
+		}).
+		AssertRedirectBackWithoutErrors()
+
+	expReq, err := model.Query[models.ExpenseRequest]().WhereEq("idempotency_key", reqKey).First(client.Context())
+	if err != nil {
+		t.Fatalf("expense request missing: %v", err)
+	}
+	client.ActingAs(&admin).
+		From("/f/"+fam.Slug+"/expense-requests").
+		Post("/f/"+fam.Slug+"/expense-requests/"+strconv.FormatInt(expReq.ID, 10)+"/decision", url.Values{
+			"decision": {"approved"},
+		}).
+		AssertRedirectBackWithoutErrors()
+
+	// Record a fund adjustment and reverse it.
+	adjKey := uuid.New().String()
+	client.ActingAs(&admin).
+		Post("/f/"+fam.Slug+"/fund-adjustments", url.Values{
+			"amount":          {"10000"},
+			"description":     {"Opening balance correction"},
+			"recorded_at":     {spentAt},
+			"idempotency_key": {adjKey},
+		}).
+		AssertRedirectContains("/f/" + fam.Slug + "/fund-adjustments")
+
+	adj, err := model.Query[models.FundAdjustment]().WhereEq("idempotency_key", adjKey).First(client.Context())
+	if err != nil {
+		t.Fatalf("fund adjustment missing: %v", err)
+	}
+
+	client.ActingAs(&admin).
+		From("/f/"+fam.Slug+"/fund-adjustments").
+		Post("/f/"+fam.Slug+"/fund-adjustments/"+strconv.FormatInt(adj.ID, 10)+"/reverse", url.Values{
+			"reason": {"Adjusted twice"},
+		}).
+		AssertRedirectBackWithoutErrors()
+
+	client.AssertModelExists(&adj)
+	client.AssertDatabaseHas("financial_reversals", db.Values{
+		"family_id":       fam.ID,
+		"reversible_type": audit.MorphFundAdjustment,
+		"reversible_id":   adj.ID,
+	})
+}
+
+func TestReconciliationPeriodLockBlocksWrites(t *testing.T) {
+	client := newDefaultClient(t)
+	plan := createFamilyPlan(t, client)
+	fam := createFamily(t, client, familyOpts{planID: &plan.ID})
+	admin, _ := createUser(t, client, userOpts{role: enums.RoleAdmin, family: &fam})
+
+	client.ActingAs(&admin).Get("/f/" + fam.Slug + "/reconciliation").AssertOK().AssertInertia("Reconciliation/Index")
+
+	client.ActingAs(&admin).
+		From("/f/"+fam.Slug+"/reconciliation").
+		Post("/f/"+fam.Slug+"/reconciliation/periods", url.Values{
+			"starts_at": {"2026-01-01"},
+			"ends_at":   {"2026-01-31"},
+		}).
+		AssertRedirectBackWithoutErrors()
+
+	period, err := model.Query[models.ReconciliationPeriod]().WhereEq("family_id", fam.ID).First(client.Context())
+	if err != nil {
+		t.Fatalf("reconciliation period missing: %v", err)
+	}
+
+	client.ActingAs(&admin).
+		From("/f/"+fam.Slug+"/reconciliation").
+		Post("/f/"+fam.Slug+"/reconciliation/periods/"+strconv.FormatInt(period.ID, 10)+"/close", nil).
+		AssertRedirectBackWithoutErrors()
+
+	// Posting a fund adjustment inside the closed period must be rejected.
+	client.ActingAs(&admin).
+		From("/f/"+fam.Slug+"/fund-adjustments").
+		Post("/f/"+fam.Slug+"/fund-adjustments", url.Values{
+			"amount":          {"500"},
+			"description":     {"Backdated adjustment"},
+			"recorded_at":     {"2026-01-15"},
+			"idempotency_key": {uuid.New().String()},
+		}).
+		AssertRedirectBackWithErrors("recorded_at")
+}
+
+func TestReportsMonthlyAnnualAndCSVExport(t *testing.T) {
+	client := newDefaultClient(t)
+	plan := createFamilyPlan(t, client)
+	fam := createFamily(t, client, familyOpts{planID: &plan.ID})
+	admin, _ := createUser(t, client, userOpts{role: enums.RoleAdmin, family: &fam})
+	member, _ := createUser(t, client, userOpts{role: enums.RoleMember, family: &fam})
+	now := time.Now().UTC()
+	createContribution(t, client, fam, member, now.Year(), int(now.Month()), 4000)
+
+	client.ActingAs(&admin).Get("/f/" + fam.Slug + "/reports").AssertOK().AssertInertia("Reports/Index")
+	client.ActingAs(&admin).Get("/f/" + fam.Slug + "/reports/monthly").AssertOK().AssertInertia("Reports/Monthly")
+	client.ActingAs(&admin).Get("/f/" + fam.Slug + "/reports/annual").AssertOK().AssertInertia("Reports/Annual")
+
+	csvRes := client.ActingAs(&admin).Get("/f/" + fam.Slug + "/reports/export?type=contribution_register&format=csv")
+	csvRes.AssertOK()
+	if ct := csvRes.Header.Get("Content-Type"); !strings.Contains(ct, "csv") {
+		t.Errorf("export Content-Type = %q, want csv", ct)
+	}
+	if !strings.Contains(csvRes.Body, "Period") || !strings.Contains(csvRes.Body, "4000") {
+		t.Errorf("unexpected CSV body: %q", csvRes.Body)
+	}
+}
+
+func TestCampaignCreateActivatePayAndWaive(t *testing.T) {
+	client := newDefaultClient(t)
+	plan := createFamilyPlan(t, client)
+	fam := createFamily(t, client, familyOpts{planID: &plan.ID})
+	admin, _ := createUser(t, client, userOpts{role: enums.RoleAdmin, family: &fam})
+	_, memberMembership := createUser(t, client, userOpts{role: enums.RoleMember, family: &fam})
+
+	now := time.Now().UTC()
+	startsOn := now.Format("2006-01-02")
+	dueDate := now.AddDate(0, 1, 0).Format("2006-01-02")
+	idemKey := uuid.New().String()
+
+	client.ActingAs(&admin).
+		Post("/f/"+fam.Slug+"/campaigns", url.Values{
+			"name":                  {"Reunion Fund"},
+			"schedule_type":         {string(enums.CampaignScheduleTypeOneTime)},
+			"assignment_scope":      {string(enums.CampaignAssignmentScopeAllMembers)},
+			"amount_per_obligation": {"10000"},
+			"starts_on":             {startsOn},
+			"due_date":              {dueDate},
+			"idempotency_key":       {idemKey},
+		}).
+		AssertRedirectContains("/f/" + fam.Slug + "/campaigns")
+
+	camp, err := model.Query[models.Campaign]().WhereEq("family_id", fam.ID).WhereEq("name", "Reunion Fund").First(client.Context())
+	if err != nil {
+		t.Fatalf("campaign missing: %v", err)
+	}
+
+	client.ActingAs(&admin).
+		From("/f/"+fam.Slug+"/campaigns/"+strconv.FormatInt(camp.ID, 10)).
+		Post("/f/"+fam.Slug+"/campaigns/"+strconv.FormatInt(camp.ID, 10)+"/activate", nil).
+		AssertRedirectBackWithoutErrors()
+
+	client.Refresh(&camp)
+	if camp.Status != enums.CampaignStatusActive {
+		t.Fatalf("campaign.Status = %q, want active", camp.Status)
+	}
+
+	ob, err := model.Query[models.CampaignObligation]().
+		WhereEq("campaign_id", camp.ID).
+		WhereEq("family_membership_id", memberMembership.ID).
+		First(client.Context())
+	if err != nil {
+		t.Fatalf("campaign obligation missing: %v", err)
+	}
+
+	// Pay 6,000 and waive 4,000.
+	client.ActingAs(&admin).
+		From("/f/"+fam.Slug+"/campaigns/"+strconv.FormatInt(camp.ID, 10)).
+		Post("/f/"+fam.Slug+"/campaigns/obligations/"+strconv.FormatInt(ob.ID, 10)+"/payments", url.Values{
+			"amount":          {"6000"},
+			"paid_at":         {startsOn},
+			"method":          {string(enums.PaymentMethodBankTransfer)},
+			"idempotency_key": {uuid.New().String()},
+		}).
+		AssertRedirectBackWithoutErrors()
+
+	client.ActingAs(&admin).
+		From("/f/"+fam.Slug+"/campaigns/"+strconv.FormatInt(camp.ID, 10)).
+		Post("/f/"+fam.Slug+"/campaigns/obligations/"+strconv.FormatInt(ob.ID, 10)+"/waivers", url.Values{
+			"amount": {"4000"},
+			"reason": {"Approved hardship waiver"},
+		}).
+		AssertRedirectBackWithoutErrors()
+
+	client.AssertDatabaseHas("campaign_payment_allocations", db.Values{
+		"campaign_obligation_id": ob.ID,
+		"amount":                 6000,
+	})
+	client.AssertDatabaseHas("campaign_obligation_waivers", db.Values{
+		"campaign_obligation_id": ob.ID,
+		"amount":                 4000,
+	})
+}
+
+func TestHouseholdsBranchesAndRoles(t *testing.T) {
+	client := newDefaultClient(t)
+	plan := createFamilyPlan(t, client)
+	fam := createFamily(t, client, familyOpts{planID: &plan.ID})
+	admin, _ := createUser(t, client, userOpts{role: enums.RoleAdmin, family: &fam})
+
+	// Households
+	client.ActingAs(&admin).Get("/f/" + fam.Slug + "/households").AssertOK().AssertInertia("Households/Index")
+	client.ActingAs(&admin).
+		From("/f/"+fam.Slug+"/households").
+		Post("/f/"+fam.Slug+"/households", url.Values{"name": {"Lagos Household"}}).
+		AssertRedirectBackWithoutErrors()
+	client.AssertDatabaseHas("households", db.Values{"family_id": fam.ID, "name": "Lagos Household"})
+
+	// Branches
+	client.ActingAs(&admin).Get("/f/" + fam.Slug + "/branches").AssertOK().AssertInertia("Branches/Index")
+	client.ActingAs(&admin).
+		From("/f/"+fam.Slug+"/branches").
+		Post("/f/"+fam.Slug+"/branches/enable", nil).
+		AssertRedirectBackWithoutErrors()
+	client.ActingAs(&admin).
+		From("/f/"+fam.Slug+"/branches").
+		Post("/f/"+fam.Slug+"/branches", url.Values{"name": {"Abuja Chapter"}, "code": {"ABJ"}}).
+		AssertRedirectBackWithoutErrors()
+	client.AssertDatabaseHas("family_branches", db.Values{"family_id": fam.ID, "name": "Abuja Chapter"})
+
+	// Custom Roles
+	client.ActingAs(&admin).Get("/f/" + fam.Slug + "/roles").AssertOK().AssertInertia("Roles/Index")
+	client.ActingAs(&admin).
+		From("/f/"+fam.Slug+"/roles").
+		PostJSON("/f/"+fam.Slug+"/roles", map[string]any{
+			"name":        "Auditor",
+			"permissions": []string{string(enums.FamilyPermissionReportsView), string(enums.FamilyPermissionAuditsView)},
+		}).
+		AssertRedirectBackWithoutErrors()
+	client.AssertDatabaseHas("family_roles", db.Values{"family_id": fam.ID, "name": "Auditor"})
+
+	// Unauthorized member check.
+	member, _ := createUser(t, client, userOpts{role: enums.RoleMember, family: &fam})
+	client.ActingAs(&member).Get("/f/" + fam.Slug + "/roles").AssertStatus(http.StatusForbidden)
+}
