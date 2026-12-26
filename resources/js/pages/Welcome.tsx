@@ -1,140 +1,506 @@
-import { GoArtwork } from '../welcome/artwork';
+import { Head, Link } from '@inertiajs/react';
+import {
+    ArrowRight,
+    Bell,
+    Check,
+    CheckCircle2,
+    FileCheck2,
+    Receipt,
+    Scale,
+    ShieldCheck,
+    Sparkles,
+    Users,
+    Wallet,
+} from 'lucide-react';
+import { AppLogo } from '@/components/AppLogo';
+import { ThemeToggle } from '@/components/ThemeToggle';
+import { Badge, buttonClasses } from '@/components/ui';
+import { useAppProps } from '@/hooks/useAppProps';
+import { routes } from '@/lib/routes';
 
-interface Props {
-    laravelVersion: string;
+interface SubscriptionCardData {
+    id: number;
+    name: string;
+    slug: string;
+    price: number;
+    formatted_price: string;
+    max_members: number | null;
+    monthly_ai_requests: number | null;
+    monthly_whatsapp_messages: number | null;
+    features: string[];
+    is_current: boolean;
+    audience: string;
+    summary: string;
+    is_recommended: boolean;
 }
 
-export default function Welcome({ laravelVersion }: Props) {
+interface WelcomeProps {
+    canRegister?: boolean;
+    pricingPreviewPlans?: SubscriptionCardData[];
+    availableFeatures?: Record<string, string>;
+}
+
+const FEATURES = [
+    {
+        icon: Wallet,
+        title: 'Monthly contributions',
+        description:
+            'Automatically track monthly dues by member category — Employed, Unemployed, Student, or custom tiers — with clear balances and due dates.',
+    },
+    {
+        icon: Receipt,
+        title: 'Payment recording & receipts',
+        description:
+            'Record cash, bank transfer, or Paystack payments in seconds. Every batch generates a transparent receipt and preserves an auditable history.',
+    },
+    {
+        icon: FileCheck2,
+        title: 'Proofs & disputes',
+        description:
+            'Members upload bank transfer receipts for approval, and raise calm, threaded disputes whenever a payment needs review.',
+    },
+    {
+        icon: Scale,
+        title: 'Expenses & reconciliation',
+        description:
+            'Log family disbursements with governance approvals, budgets, and bank statement reconciliation so every naira is accounted for.',
+    },
+    {
+        icon: Bell,
+        title: 'Gentle reminders',
+        description:
+            'Reach members where they are via email, WhatsApp, or browser push notifications — with quiet hours and digest controls.',
+    },
+    {
+        icon: Sparkles,
+        title: 'Reports & AI summaries',
+        description:
+            'Generate monthly and annual financial statements, export CSVs, and ask the AI assistant plain-language questions about your fund.',
+    },
+];
+
+const STEPS = [
+    {
+        number: '01',
+        title: 'Create your family fund',
+        description: 'Set your currency, monthly due day, contribution categories, and optional bank account details.',
+    },
+    {
+        number: '02',
+        title: 'Invite your members',
+        description: 'Send email or WhatsApp invitations with the right role — Admin, Financial Secretary, or Member.',
+    },
+    {
+        number: '03',
+        title: 'Track with calm clarity',
+        description: 'Collect online or manual payments, review expenses, and share live totals everyone can trust.',
+    },
+];
+
+const SAMPLE_ROWS = [
+    { name: 'Adaeze Okafor', tier: 'Employed', amount: '₦10,000', status: 'Paid', variant: 'success' as const },
+    { name: 'Chidi Balogun', tier: 'Employed', amount: '₦10,000', status: 'Paid', variant: 'success' as const },
+    { name: 'Zainab Bello', tier: 'Student', amount: '₦2,500', status: 'Partial', variant: 'warning' as const },
+    { name: 'Emeka Nwosu', tier: 'Employed', amount: '₦10,000', status: 'Due soon', variant: 'info' as const },
+];
+
+export default function Welcome({
+    canRegister = true,
+    pricingPreviewPlans = [],
+    availableFeatures = {},
+}: WelcomeProps) {
+    const { auth, family } = useAppProps();
+    const isAuthenticated = Boolean(auth.user);
+    const dashboardHref = family?.slug ? routes.family.dashboard(family.slug) : routes.legacyDashboard();
+
+    const orderedPlans = [...pricingPreviewPlans].sort((a, b) => a.price - b.price).slice(0, 4);
+
     return (
         <>
-            <div className="flex min-h-screen flex-col items-center bg-[#FDFDFC] p-6 text-[#1b1b18] lg:justify-center lg:p-8 dark:bg-[#0a0a0a]">
-                <div className="flex w-full items-center justify-center opacity-100 transition-opacity duration-750 lg:grow starting:opacity-0">
-                    <main className="group flex w-full max-w-[335px] flex-col-reverse rounded-lg shadow-[0px_1px_2px_rgba(0,0,0,0.04),0px_12px_32px_-12px_rgba(0,0,0,0.1)] lg:max-w-4xl lg:flex-row dark:shadow-none">
-                        <div className="relative z-10 flex-1 rounded-br-lg rounded-bl-lg bg-white p-6 pb-6 text-[13px] leading-[20px] shadow-[inset_0px_0px_0px_1px_rgba(26,26,0,0.16)] lg:rounded-tl-lg lg:rounded-br-none lg:px-20 lg:pt-14 lg:pb-10 dark:bg-[#161615] dark:text-[#EDEDEC] dark:shadow-[inset_0px_0px_0px_1px_#fffaed2d]">
-                            <LaravelWordmark className="mb-6 h-[18px] w-auto text-zinc-900 dark:text-[#EDEDEC]" />
+            <Head title="Calm, transparent family contribution tracking" />
 
-                            <h1 className="mb-1 font-medium">Let&apos;s get started</h1>
-                            <p className="mb-2 text-[#706f6c] dark:text-[#A1A09A]">
-                                With so many options available to you,
-                                <br /> we suggest you start with the following:
-                            </p>
+            <div className="flex min-h-dvh flex-col bg-background text-foreground">
+                <header className="sticky top-0 z-30 border-b border-border/70 bg-background/85 backdrop-blur-md">
+                    <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6 lg:px-8">
+                        <Link href={routes.home()} className="inline-flex items-center">
+                            <AppLogo />
+                        </Link>
 
-                            <ul className="mb-4 flex flex-col lg:mb-6">
-                                <li className="relative flex items-center gap-4 py-2 before:absolute before:top-1/2 before:bottom-0 before:left-[0.4rem] before:border-l before:border-[#e3e3e0] dark:before:border-[#3E3E3A]">
-                                    <TimelineDot />
-                                    <span>
-                                        Read the
-                                        <a
-                                            href="https://laravel.com/go/docs"
-                                            target="_blank"
-                                            rel="noreferrer"
-                                            className="ml-1 inline-flex items-center space-x-1 font-medium text-zinc-900 underline underline-offset-4 hover:text-black dark:text-[#EDEDEC] dark:hover:text-white"
-                                        >
-                                            <span>Documentation</span>
-                                            <ArrowIcon />
-                                        </a>
-                                    </span>
-                                </li>
-                                <li className="relative flex items-center gap-4 py-2 before:absolute before:top-0 before:bottom-1/2 before:left-[0.4rem] before:border-l before:border-[#e3e3e0] dark:before:border-[#3E3E3A]">
-                                    <TimelineDot />
-                                    <span>
-                                        Explore
-                                        <a
-                                            href="https://laravel.com/go"
-                                            target="_blank"
-                                            rel="noreferrer"
-                                            className="ml-1 inline-flex items-center space-x-1 font-medium text-zinc-900 underline underline-offset-4 hover:text-black dark:text-[#EDEDEC] dark:hover:text-white"
-                                        >
-                                            <span>Laravel Go</span>
-                                            <ArrowIcon />
-                                        </a>
-                                    </span>
-                                </li>
-                            </ul>
+                        <nav className="hidden items-center gap-6 text-sm font-medium text-muted-foreground md:flex">
+                            <a href="#features" className="transition-colors hover:text-foreground">
+                                Features
+                            </a>
+                            <a href="#how-it-works" className="transition-colors hover:text-foreground">
+                                How it works
+                            </a>
+                            <Link href={routes.pricing()} className="transition-colors hover:text-foreground">
+                                Pricing
+                            </Link>
+                        </nav>
 
-                            <ul className="flex gap-3 text-sm leading-normal">
-                                <li>
-                                    <a
-                                        href="https://cloud.laravel.com"
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        className="inline-block rounded-sm border border-black bg-[#1b1b18] px-5 py-1.5 text-sm leading-normal text-white hover:border-black hover:bg-black dark:border-[#eeeeec] dark:bg-[#eeeeec] dark:text-[#1C1C1A] dark:hover:border-white dark:hover:bg-white"
+                        <div className="flex items-center gap-2">
+                            <ThemeToggle />
+                            {isAuthenticated ? (
+                                <Link
+                                    href={dashboardHref}
+                                    className={buttonClasses({ variant: 'primary', size: 'sm' })}
+                                >
+                                    <span>Dashboard</span>
+                                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                                </Link>
+                            ) : (
+                                <>
+                                    <Link
+                                        href={routes.login()}
+                                        className={buttonClasses({ variant: 'ghost', size: 'sm' })}
                                     >
-                                        Deploy now
-                                    </a>
-                                </li>
-                            </ul>
+                                        Log in
+                                    </Link>
+                                    {canRegister && (
+                                        <Link
+                                            href={routes.register()}
+                                            className={buttonClasses({ variant: 'primary', size: 'sm' })}
+                                        >
+                                            Get started
+                                        </Link>
+                                    )}
+                                </>
+                            )}
+                        </div>
+                    </div>
+                </header>
 
-                            <p className="mt-6 text-[#706f6c] lg:mt-8 dark:text-[#A1A09A]">
-                                Laravel Go v{laravelVersion}
+                <main className="flex-1">
+                    {/* Hero */}
+                    <section className="relative overflow-hidden border-b border-border/70">
+                        <div
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-96 bg-gradient-to-b from-emerald-50/70 via-transparent to-transparent dark:from-emerald-950/25"
+                        />
+                        <div className="mx-auto grid max-w-6xl items-center gap-12 px-4 py-16 sm:px-6 sm:py-24 lg:grid-cols-12 lg:px-8">
+                            <div className="space-y-6 lg:col-span-6">
+                                <Badge variant="default" icon={<ShieldCheck className="h-3.5 w-3.5" />}>
+                                    Built for families, associations &amp; shared funds
+                                </Badge>
+
+                                <h1 className="font-serif text-4xl leading-[1.08] tracking-tight text-foreground sm:text-5xl lg:text-6xl">
+                                    Family money, tracked with calm clarity.
+                                </h1>
+
+                                <p className="max-w-xl text-base leading-relaxed text-muted-foreground sm:text-lg">
+                                    Replace scattered spreadsheets and group-chat screenshots with one trustworthy
+                                    ledger. Track monthly contributions, verify transfers, log expenses, and keep every
+                                    member aligned.
+                                </p>
+
+                                <div className="flex flex-wrap items-center gap-3 pt-1">
+                                    {isAuthenticated ? (
+                                        <Link
+                                            href={dashboardHref}
+                                            className={buttonClasses({ variant: 'primary', size: 'lg' })}
+                                        >
+                                            <span>Open dashboard</span>
+                                            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                                        </Link>
+                                    ) : (
+                                        <>
+                                            {canRegister && (
+                                                <Link
+                                                    href={routes.register()}
+                                                    className={buttonClasses({ variant: 'primary', size: 'lg' })}
+                                                >
+                                                    <span>Start free 6-month trial</span>
+                                                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                                                </Link>
+                                            )}
+                                            <Link
+                                                href={routes.pricing()}
+                                                className={buttonClasses({ variant: 'outline', size: 'lg' })}
+                                            >
+                                                View pricing
+                                            </Link>
+                                        </>
+                                    )}
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-x-6 gap-y-2 pt-2 text-xs text-muted-foreground">
+                                    <span className="inline-flex items-center gap-1.5">
+                                        <CheckCircle2 className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                                        No card required
+                                    </span>
+                                    <span className="inline-flex items-center gap-1.5">
+                                        <CheckCircle2 className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                                        Full audit trail
+                                    </span>
+                                    <span className="inline-flex items-center gap-1.5">
+                                        <CheckCircle2 className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                                        Role-based access
+                                    </span>
+                                </div>
+                            </div>
+
+                            {/* Calm ledger preview card */}
+                            <div className="lg:col-span-6">
+                                <div className="rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-6">
+                                    <div className="flex items-center justify-between border-b border-border pb-4">
+                                        <div>
+                                            <p className="text-xs font-medium tracking-wider text-muted-foreground uppercase">
+                                                Okafor Family Fund
+                                            </p>
+                                            <p className="mt-1 text-2xl font-semibold tracking-tight text-foreground tabular-money">
+                                                ₦1,485,000
+                                            </p>
+                                        </div>
+                                        <Badge variant="success">92% collected</Badge>
+                                    </div>
+
+                                    <div className="mt-4 grid grid-cols-3 gap-3">
+                                        <div className="rounded-lg bg-muted/60 p-3">
+                                            <p className="text-[11px] font-medium text-muted-foreground">This month</p>
+                                            <p className="mt-1 text-sm font-semibold text-foreground tabular-money">
+                                                ₦142,500
+                                            </p>
+                                        </div>
+                                        <div className="rounded-lg bg-muted/60 p-3">
+                                            <p className="text-[11px] font-medium text-muted-foreground">Expenses</p>
+                                            <p className="mt-1 text-sm font-semibold text-foreground tabular-money">
+                                                ₦38,000
+                                            </p>
+                                        </div>
+                                        <div className="rounded-lg bg-muted/60 p-3">
+                                            <p className="text-[11px] font-medium text-muted-foreground">Members</p>
+                                            <p className="mt-1 text-sm font-semibold text-foreground tabular-money">
+                                                18 active
+                                            </p>
+                                        </div>
+                                    </div>
+
+                                    <div className="mt-4 divide-y divide-border rounded-lg border border-border">
+                                        {SAMPLE_ROWS.map((row) => (
+                                            <div
+                                                key={row.name}
+                                                className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-sm"
+                                            >
+                                                <div className="min-w-0">
+                                                    <p className="truncate font-medium text-foreground">{row.name}</p>
+                                                    <p className="text-xs text-muted-foreground">{row.tier}</p>
+                                                </div>
+                                                <div className="flex items-center gap-3">
+                                                    <span className="font-medium text-foreground tabular-money">
+                                                        {row.amount}
+                                                    </span>
+                                                    <Badge variant={row.variant} className="w-18 justify-center">
+                                                        {row.status}
+                                                    </Badge>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+
+                                    <div className="mt-4 flex items-center justify-between text-xs text-muted-foreground">
+                                        <span className="inline-flex items-center gap-1.5">
+                                            <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                                            Shared live ledger · Illustrative preview
+                                        </span>
+                                        <span className="font-medium text-primary">2FA &amp; Passkey ready</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    {/* Features */}
+                    <section id="features" className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-24 lg:px-8">
+                        <div className="max-w-2xl space-y-3">
+                            <p className="text-xs font-semibold tracking-widest text-primary uppercase">Capabilities</p>
+                            <h2 className="font-serif text-3xl tracking-tight text-foreground sm:text-4xl">
+                                Everything a family treasurer needs, without the noise.
+                            </h2>
+                            <p className="text-sm leading-relaxed text-muted-foreground sm:text-base">
+                                Thoughtfully designed for extended families, community unions, and alumni groups who
+                                value accuracy, accountability, and peace of mind.
                             </p>
                         </div>
 
-                        <div className="relative -mb-px aspect-[335/364] w-full shrink-0 overflow-hidden rounded-t-lg lg:mb-0 lg:-ml-px lg:aspect-auto lg:w-[438px] lg:rounded-t-none lg:rounded-r-lg">
-                            <GoArtwork />
-                            <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-14 bg-gradient-to-t from-[#2a2e16]/35 via-[#2a2e16]/10 to-transparent lg:inset-x-auto lg:inset-y-0 lg:left-0 lg:h-auto lg:w-16 lg:bg-gradient-to-r" />
-                            <div className="pointer-events-none absolute inset-0 z-20 rounded-t-lg shadow-[inset_0px_0px_0px_1px_rgba(26,26,0,0.16),inset_0px_0px_28px_rgba(32,36,16,0.22)] lg:rounded-t-none lg:rounded-r-lg dark:shadow-[inset_0px_0px_0px_1px_#fffaed2d,inset_0px_0px_28px_rgba(0,0,0,0.28)]" />
+                        <div className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                            {FEATURES.map(({ icon: Icon, title, description }) => (
+                                <div
+                                    key={title}
+                                    className="rounded-xl border border-border bg-card p-6 transition-colors hover:border-primary/30"
+                                >
+                                    <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-lg bg-accent text-accent-foreground">
+                                        <Icon className="h-5 w-5" aria-hidden="true" />
+                                    </div>
+                                    <h3 className="text-base font-semibold text-foreground">{title}</h3>
+                                    <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{description}</p>
+                                </div>
+                            ))}
                         </div>
-                    </main>
-                </div>
+                    </section>
+
+                    {/* How it works */}
+                    <section id="how-it-works" className="border-y border-border/70 bg-muted/40">
+                        <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-20 lg:px-8">
+                            <div className="max-w-2xl space-y-2">
+                                <p className="text-xs font-semibold tracking-widest text-primary uppercase">
+                                    How it works
+                                </p>
+                                <h2 className="font-serif text-3xl tracking-tight text-foreground sm:text-4xl">
+                                    Up and running in minutes.
+                                </h2>
+                            </div>
+
+                            <div className="mt-10 grid gap-8 md:grid-cols-3">
+                                {STEPS.map((step) => (
+                                    <div key={step.number} className="space-y-3">
+                                        <span className="text-xs font-semibold tracking-widest text-primary tabular-money">
+                                            STEP {step.number}
+                                        </span>
+                                        <h3 className="text-lg font-semibold text-foreground">{step.title}</h3>
+                                        <p className="text-sm leading-relaxed text-muted-foreground">
+                                            {step.description}
+                                        </p>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    </section>
+
+                    {/* Pricing preview */}
+                    {orderedPlans.length > 0 && (
+                        <section className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-24 lg:px-8">
+                            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+                                <div className="max-w-2xl space-y-2">
+                                    <p className="text-xs font-semibold tracking-widest text-primary uppercase">
+                                        Simple pricing
+                                    </p>
+                                    <h2 className="font-serif text-3xl tracking-tight text-foreground sm:text-4xl">
+                                        Grow at your family’s pace.
+                                    </h2>
+                                    <p className="text-sm text-muted-foreground">
+                                        Every new family starts with a 6-month free trial of the Family plan.
+                                    </p>
+                                </div>
+                                <Link
+                                    href={routes.pricing()}
+                                    className={buttonClasses({ variant: 'outline', size: 'sm' })}
+                                >
+                                    <span>Compare all plans</span>
+                                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                                </Link>
+                            </div>
+
+                            <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+                                {orderedPlans.map((plan) => (
+                                    <div
+                                        key={plan.id}
+                                        className={`flex flex-col rounded-xl border bg-card p-5 ${
+                                            plan.is_recommended
+                                                ? 'border-primary shadow-sm ring-1 ring-primary/20'
+                                                : 'border-border'
+                                        }`}
+                                    >
+                                        <div className="flex items-center justify-between gap-2">
+                                            <h3 className="text-base font-semibold text-foreground">{plan.name}</h3>
+                                            {plan.is_recommended && <Badge variant="default">Popular</Badge>}
+                                        </div>
+
+                                        <p className="mt-3 text-2xl font-semibold tracking-tight text-foreground tabular-money">
+                                            {plan.formatted_price}
+                                            {plan.price > 0 && (
+                                                <span className="text-xs font-normal text-muted-foreground"> / mo</span>
+                                            )}
+                                        </p>
+
+                                        <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+                                            {plan.audience}
+                                        </p>
+
+                                        <ul className="mt-4 flex-1 space-y-2 border-t border-border pt-4 text-xs text-muted-foreground">
+                                            <li className="flex items-start gap-2">
+                                                <Check
+                                                    className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary"
+                                                    aria-hidden="true"
+                                                />
+                                                <span>
+                                                    {plan.max_members
+                                                        ? `Up to ${plan.max_members} members`
+                                                        : 'Unlimited members'}
+                                                </span>
+                                            </li>
+                                            {plan.features.slice(0, 4).map((featureKey) => (
+                                                <li key={featureKey} className="flex items-start gap-2">
+                                                    <Check
+                                                        className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary"
+                                                        aria-hidden="true"
+                                                    />
+                                                    <span>{availableFeatures[featureKey] ?? featureKey}</span>
+                                                </li>
+                                            ))}
+                                        </ul>
+
+                                        <Link
+                                            href={isAuthenticated ? dashboardHref : routes.register()}
+                                            className={buttonClasses({
+                                                variant: plan.is_recommended ? 'primary' : 'outline',
+                                                size: 'sm',
+                                                className: 'mt-5 w-full',
+                                            })}
+                                        >
+                                            {plan.price === 0 ? 'Start free' : 'Get started'}
+                                        </Link>
+                                    </div>
+                                ))}
+                            </div>
+                        </section>
+                    )}
+
+                    {/* Closing CTA */}
+                    <section className="border-t border-border/70 bg-muted/40">
+                        <div className="mx-auto flex max-w-4xl flex-col items-center px-4 py-16 text-center sm:px-6">
+                            <h2 className="font-serif text-3xl tracking-tight text-foreground sm:text-4xl">
+                                Bring calm clarity to your next family meeting.
+                            </h2>
+                            <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted-foreground sm:text-base">
+                                Set up your ledger in minutes, invite your members, and always know where your family
+                                fund stands.
+                            </p>
+                            <div className="mt-6 flex flex-wrap justify-center gap-3">
+                                <Link
+                                    href={isAuthenticated ? dashboardHref : routes.register()}
+                                    className={buttonClasses({ variant: 'primary', size: 'lg' })}
+                                >
+                                    <span>{isAuthenticated ? 'Go to dashboard' : 'Create your family fund'}</span>
+                                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                                </Link>
+                            </div>
+                        </div>
+                    </section>
+                </main>
+
+                <footer className="border-t border-border bg-card">
+                    <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 py-8 text-xs text-muted-foreground sm:flex-row sm:px-6 lg:px-8">
+                        <div className="flex items-center gap-3">
+                            <AppLogo compact />
+                            <span>© {new Date().getFullYear()} FamilyFund</span>
+                        </div>
+                        <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
+                            <Link href={routes.pricing()} className="hover:text-foreground">
+                                Pricing
+                            </Link>
+                            <Link href={routes.privacy()} className="hover:text-foreground">
+                                Privacy Policy
+                            </Link>
+                            <Link href={routes.terms()} className="hover:text-foreground">
+                                Terms of Service
+                            </Link>
+                            <Link href={routes.dataDeletion()} className="hover:text-foreground">
+                                Data Deletion
+                            </Link>
+                        </div>
+                    </div>
+                </footer>
             </div>
         </>
-    );
-}
-
-function TimelineDot() {
-    return (
-        <span className="relative bg-white py-1 dark:bg-[#161615]">
-            <span className="flex h-3.5 w-3.5 items-center justify-center rounded-full border border-[#e3e3e0] bg-[#FDFDFC] shadow-[0px_0px_1px_0px_rgba(0,0,0,0.03),0px_1px_2px_0px_rgba(0,0,0,0.06)] dark:border-[#3E3E3A] dark:bg-[#161615]">
-                <span className="h-1.5 w-1.5 rounded-full bg-[#dbdbd7] dark:bg-[#3E3E3A]" />
-            </span>
-        </span>
-    );
-}
-
-function ArrowIcon() {
-    return (
-        <svg
-            width="10"
-            height="11"
-            viewBox="0 0 10 11"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-            className="h-2.5 w-2.5"
-        >
-            <path d="M7.70833 6.95834V2.79167H3.54167M2.5 8L7.5 3.00001" stroke="currentColor" strokeLinecap="square" />
-        </svg>
-    );
-}
-
-function LaravelWordmark({ className }: { className?: string }) {
-    return (
-        <svg
-            viewBox="0 0 438 104"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-            aria-label="Laravel"
-            className={className}
-        >
-            <path d="M17.2036 -3H0V102.197H49.5189V86.7187H17.2036V-3Z" fill="currentColor" />
-            <path
-                d="M110.256 41.6337C108.061 38.1275 104.945 35.3731 100.905 33.3681C96.8667 31.3647 92.8016 30.3618 88.7131 30.3618C83.4247 30.3618 78.5885 31.3389 74.201 33.2923C69.8111 35.2456 66.0474 37.928 62.9059 41.3333C59.7643 44.7401 57.3198 48.6726 55.5754 53.1293C53.8287 57.589 52.9572 62.274 52.9572 67.1813C52.9572 72.1925 53.8287 76.8995 55.5754 81.3069C57.3191 85.7173 59.7636 89.6241 62.9059 93.0293C66.0474 96.4361 69.8119 99.1155 74.201 101.069C78.5885 103.022 83.4247 103.999 88.7131 103.999C92.8016 103.999 96.8667 102.997 100.905 100.994C104.945 98.9911 108.061 96.2359 110.256 92.7282V102.195H126.563V32.1642H110.256V41.6337ZM108.76 75.7472C107.762 78.4531 106.366 80.8078 104.572 82.8112C102.776 84.8161 100.606 86.4183 98.0637 87.6206C95.5202 88.823 92.7004 89.4238 89.6103 89.4238C86.5178 89.4238 83.7252 88.823 81.2324 87.6206C78.7388 86.4183 76.5949 84.8161 74.7998 82.8112C73.004 80.8078 71.6319 78.4531 70.6856 75.7472C69.7356 73.0421 69.2644 70.1868 69.2644 67.1821C69.2644 64.1758 69.7356 61.3205 70.6856 58.6154C71.6319 55.9102 73.004 53.5571 74.7998 51.5522C76.5949 49.5495 78.738 47.9451 81.2324 46.7427C83.7252 45.5404 86.5178 44.9396 89.6103 44.9396C92.7012 44.9396 95.5202 45.5404 98.0637 46.7427C100.606 47.9451 102.776 49.5487 104.572 51.5522C106.367 53.5571 107.762 55.9102 108.76 58.6154C109.756 61.3205 110.256 64.1758 110.256 67.1821C110.256 70.1868 109.756 73.0421 108.76 75.7472Z"
-                fill="currentColor"
-            />
-            <path
-                d="M242.805 41.6337C240.611 38.1275 237.494 35.3731 233.455 33.3681C229.416 31.3647 225.351 30.3618 221.262 30.3618C215.974 30.3618 211.138 31.3389 206.75 33.2923C202.36 35.2456 198.597 37.928 195.455 41.3333C192.314 44.7401 189.869 48.6726 188.125 53.1293C186.378 57.589 185.507 62.274 185.507 67.1813C185.507 72.1925 186.378 76.8995 188.125 81.3069C189.868 85.7173 192.313 89.6241 195.455 93.0293C198.597 96.4361 202.361 99.1155 206.75 101.069C211.138 103.022 215.974 103.999 221.262 103.999C225.351 103.999 229.416 102.997 233.455 100.994C237.494 98.9911 240.611 96.2359 242.805 92.7282V102.195H259.112V32.1642H242.805V41.6337ZM241.31 75.7472C240.312 78.4531 238.916 80.8078 237.122 82.8112C235.326 84.8161 233.156 86.4183 230.614 87.6206C228.07 88.823 225.251 89.4238 222.16 89.4238C219.068 89.4238 216.275 88.823 213.782 87.6206C211.289 86.4183 209.145 84.8161 207.35 82.8112C205.554 80.8078 204.182 78.4531 203.236 75.7472C202.286 73.0421 201.814 70.1868 201.814 67.1821C201.814 64.1758 202.286 61.3205 203.236 58.6154C204.182 55.9102 205.554 53.5571 207.35 51.5522C209.145 49.5495 211.288 47.9451 213.782 46.7427C216.275 45.5404 219.068 44.9396 222.16 44.9396C225.251 44.9396 228.07 45.5404 230.614 46.7427C233.156 47.9451 235.326 49.5487 237.122 51.5522C238.917 53.5571 240.312 55.9102 241.31 58.6154C242.306 61.3205 242.806 64.1758 242.806 67.1821C242.805 70.1868 242.305 73.0421 241.31 75.7472Z"
-                fill="currentColor"
-            />
-            <path d="M438 -3H421.694V102.197H438V-3Z" fill="currentColor" />
-            <path d="M139.43 102.197H155.735V48.2834H183.712V32.1665H139.43V102.197Z" fill="currentColor" />
-            <path
-                d="M324.49 32.1665L303.995 85.794L283.498 32.1665H266.983L293.748 102.197H314.242L341.006 32.1665H324.49Z"
-                fill="currentColor"
-            />
-            <path
-                d="M376.571 30.3656C356.603 30.3656 340.797 46.8497 340.797 67.1828C340.797 89.6597 356.094 104 378.661 104C391.29 104 399.354 99.1488 409.206 88.5848L398.189 80.0226C398.183 80.031 389.874 90.9895 377.468 90.9895C363.048 90.9895 356.977 79.3111 356.977 73.269H411.075C413.917 50.1328 398.775 30.3656 376.571 30.3656ZM357.02 61.0967C357.145 59.7487 359.023 43.3761 376.442 43.3761C393.861 43.3761 395.978 59.7464 396.099 61.0967H357.02Z"
-                fill="currentColor"
-            />
-        </svg>
     );
 }
