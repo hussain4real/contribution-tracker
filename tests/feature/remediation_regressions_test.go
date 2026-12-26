@@ -1,0 +1,580 @@
+package feature_test
+
+import (
+	"encoding/json/v2"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	backup "github.com/spatie/laravel-backup-go"
+	"go.laravel.com/crypt"
+	"go.laravel.com/db"
+	"go.laravel.com/feature"
+	"go.laravel.com/laraveltest"
+	"go.laravel.com/mail"
+	"go.laravel.com/mailtest"
+	"go.laravel.com/model"
+	"go.laravel.com/webtest"
+
+	"app/authflow"
+	"app/bootstrap"
+	"app/commands"
+	"app/enums"
+	"app/expenses"
+	"app/features"
+	"app/handlers/settings"
+	"app/mails"
+	"app/models"
+	"app/paystack"
+	"app/services"
+	"app/whatsapp"
+)
+
+func TestSensitiveModelSecretsAreOmittedFromJSON(t *testing.T) {
+	emailToken := "sub_secret_email_token"
+	fam := models.Family{
+		ID:                             1,
+		Name:                           "Secret Test Family",
+		Slug:                           "secret-test",
+		PaystackSubscriptionEmailToken: &emailToken,
+	}
+	famJSON, err := json.Marshal(fam)
+	if err != nil {
+		t.Fatalf("marshal family: %v", err)
+	}
+	if strings.Contains(string(famJSON), emailToken) || strings.Contains(string(famJSON), "paystack_subscription_email_token") {
+		t.Errorf("Family JSON leaked PaystackSubscriptionEmailToken: %s", famJSON)
+	}
+
+	authTok := "push_auth_secret_token"
+	sub := models.PushSubscription{
+		ID:        1,
+		Endpoint:  "https://push.example.test/sub",
+		AuthToken: &authTok,
+	}
+	subJSON, err := json.Marshal(sub)
+	if err != nil {
+		t.Fatalf("marshal push subscription: %v", err)
+	}
+	if strings.Contains(string(subJSON), authTok) || strings.Contains(string(subJSON), "auth_token") {
+		t.Errorf("PushSubscription JSON leaked AuthToken: %s", subJSON)
+	}
+
+	inv := models.FamilyInvitation{
+		ID:    1,
+		Token: "invite_secret_raw_token",
+	}
+	invJSON, err := json.Marshal(inv)
+	if err != nil {
+		t.Fatalf("marshal family invitation: %v", err)
+	}
+	if strings.Contains(string(invJSON), inv.Token) || strings.Contains(string(invJSON), `"token"`) {
+		t.Errorf("FamilyInvitation JSON leaked Token: %s", invJSON)
+	}
+
+	psAuth := models.PaystackAuthorization{
+		ID:                         1,
+		AuthorizationCodeEncrypted: crypt.NewEncrypted("AUTH_secret_code"),
+	}
+	psJSON, err := json.Marshal(psAuth)
+	if err != nil {
+		t.Fatalf("marshal paystack authorization: %v", err)
+	}
+	if strings.Contains(string(psJSON), "AUTH_secret_code") || strings.Contains(string(psJSON), "authorization_code_encrypted") {
+		t.Errorf("PaystackAuthorization JSON leaked AuthorizationCodeEncrypted: %s", psJSON)
+	}
+}
+
+func TestMyStatementStrictlyFiltersByAuthenticatedUser(t *testing.T) {
+	client := newDefaultClient(t)
+	plan := createFamilyPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "Statement Family", planID: &plan.ID})
+	memberA, _ := createUser(t, client, userOpts{name: "Alice Statement", role: enums.RoleMember, family: &fam})
+	memberB, _ := createUser(t, client, userOpts{name: "Bob Secret", role: enums.RoleMember, family: &fam})
+
+	now := time.Now().UTC()
+	createContribution(t, client, fam, memberA, now.Year(), int(now.Month()), 12345)
+	createContribution(t, client, fam, memberB, now.Year(), int(now.Month()), 67890)
+
+	// Member A tries to read Member B's statement by passing ?member_id=<memberB.ID>.
+	res := client.ActingAs(&memberA).
+		Get("/f/" + fam.Slug + "/contributions/my/statement?format=csv&member_id=" + int64ToStr(memberB.ID))
+	res.AssertOK()
+	if !strings.Contains(res.Body, "Alice Statement") || !strings.Contains(res.Body, "12345") {
+		t.Errorf("expected own contribution in statement CSV, got: %q", res.Body)
+	}
+	if strings.Contains(res.Body, "Bob Secret") || strings.Contains(res.Body, "67890") {
+		t.Errorf("my-statement leaked another member's contribution: %q", res.Body)
+	}
+}
+
+func TestPlatformExportsRequireSuperAdmin(t *testing.T) {
+	client := newDefaultClient(t)
+	plan := createFamilyPlan(t, client)
+	fam := createFamily(t, client, familyOpts{planID: &plan.ID})
+	superAdmin, _ := createUser(t, client, userOpts{superAdmin: true})
+	member, _ := createUser(t, client, userOpts{role: enums.RoleAdmin, family: &fam})
+
+	for _, tc := range []struct {
+		path     string
+		redirect string
+	}{
+		{"/platform/users/export", "/platform/users"},
+		{"/platform/families/export", "/platform/families"},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			client.NewBrowser().WithoutRedirects().Get(tc.path).AssertRedirect("/login")
+			client.NewBrowser().ActingAs(&member).WithoutRedirects().Get(tc.path).AssertForbidden()
+			client.NewBrowser().ActingAs(&superAdmin).WithoutRedirects().Get(tc.path).
+				AssertStatus(http.StatusFound).
+				AssertRedirect(tc.redirect)
+		})
+	}
+}
+
+func TestPlatformFeatureFlagsGlobalAndPerUserDatabaseEndToEnd(t *testing.T) {
+	client := testsNewWithEnv(t, map[string]string{
+		"FEATURE_STORE": "database",
+	})
+	ctx := client.Context()
+
+	plan := createFamilyPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "Flag Family", planID: &plan.ID})
+	superAdmin, _ := createUser(t, client, userOpts{name: "Flag Admin", superAdmin: true})
+	targetUser, _ := createUser(t, client, userOpts{name: "Beta Target", role: enums.RoleAdmin, family: &fam})
+	otherUser, _ := createUser(t, client, userOpts{name: "Regular User", role: enums.RoleAdmin, family: &fam})
+
+	// Activate globally and deactivate globally.
+	client.ActingAs(&superAdmin).
+		From("/platform/feature-flags").
+		Post("/platform/feature-flags/ai-assistant/activate", nil).
+		AssertRedirectBack()
+	if active, err := features.IsGloballyActive(ctx, features.AiAssistant); err != nil || !active {
+		t.Fatalf("expected global ai-assistant active, got active=%v err=%v", active, err)
+	}
+	client.ActingAs(&superAdmin).
+		From("/platform/feature-flags").
+		Post("/platform/feature-flags/ai-assistant/deactivate", nil).
+		AssertRedirectBack()
+	if active, err := features.IsGloballyActive(ctx, features.AiAssistant); err != nil || active {
+		t.Fatalf("expected global ai-assistant inactive, got active=%v err=%v", active, err)
+	}
+
+	// Activate per-user override for targetUser only (global remains OFF).
+	client.ActingAs(&superAdmin).
+		From("/platform/feature-flags").
+		PostJSON("/platform/feature-flags/ai-assistant/users", map[string]any{
+			"user_id": targetUser.ID,
+		}).
+		AssertRedirectBack()
+
+	// Fresh HTTP requests observe the per-user override immediately.
+	client.ActingAs(&targetUser).Get("/f/" + fam.Slug + "/ai").AssertOK().AssertInertia("Ai/Chat")
+	client.ActingAs(&otherUser).Get("/f/" + fam.Slug + "/ai").AssertNotFound()
+
+	// Also verify /platform/feature-flags Inertia props reflect activated_count and activated_users.
+	client.ActingAs(&superAdmin).
+		Get("/platform/feature-flags").
+		AssertOK().
+		AssertInertia("Platform/FeatureFlags").
+		AssertInertiaMatches(func(props *webtest.JSON) {
+			props.Equals("scopeMode", "global_and_user").
+				First("flags", func(flag *webtest.JSON) {
+					flag.Equals("key", "ai-assistant").
+						Equals("active", false).
+						Equals("activated_count", 1).
+						Count("activated_users", 1).
+						First("activated_users", func(u *webtest.JSON) {
+							u.Equals("id", int(targetUser.ID)).Etc()
+						}).
+						Etc()
+				}).
+				Etc()
+		})
+
+	client.AssertDatabaseHas("features", db.Values{
+		"name":  "ai-assistant",
+		"scope": feature.KeyOf("User", targetUser.ID),
+		"value": "true",
+	})
+
+	// Deactivate per-user override and confirm DB, UI props, and fresh HTTP requests all reflect false.
+	client.ActingAs(&superAdmin).
+		From("/platform/feature-flags").
+		Delete("/platform/feature-flags/ai-assistant/users/" + int64ToStr(targetUser.ID)).
+		AssertRedirectBack()
+
+	client.AssertDatabaseHas("features", db.Values{
+		"name":  "ai-assistant",
+		"scope": feature.KeyOf("User", targetUser.ID),
+		"value": "false",
+	})
+	client.ActingAs(&targetUser).Get("/f/" + fam.Slug + "/ai").AssertNotFound()
+	client.ActingAs(&superAdmin).
+		Get("/platform/feature-flags").
+		AssertOK().
+		AssertInertia("Platform/FeatureFlags").
+		AssertInertiaMatches(func(props *webtest.JSON) {
+			props.Equals("scopeMode", "global_and_user").
+				First("flags", func(flag *webtest.JSON) {
+					flag.Equals("key", "ai-assistant").
+						Equals("activated_count", 0).
+						Count("activated_users", 0).
+						Etc()
+				}).
+				Etc()
+		})
+}
+
+func TestInvitationTwoFactorAndWhatsAppOTPDeliveries(t *testing.T) {
+	t.Run("invitation creation sends FamilyInvitationMail", func(t *testing.T) {
+		client := newDefaultClient(t)
+		emails := mailtest.New(client)
+		plan := createFamilyPlan(t, client)
+		fam := createFamily(t, client, familyOpts{name: "Invite Family", planID: &plan.ID})
+		admin, _ := createUser(t, client, userOpts{role: enums.RoleAdmin, family: &fam})
+
+		client.ActingAs(&admin).
+			From("/f/"+fam.Slug+"/family/invitations").
+			Post("/f/"+fam.Slug+"/family/invitations", url.Values{
+				"email":           {"newmember@familyfund.test"},
+				"delivery_method": {"email"},
+				"role":            {string(enums.RoleMember)},
+			}).
+			AssertRedirectBackWithoutErrors()
+
+		emails.AssertSent(func(m mails.FamilyInvitationMail, e *mail.Email) bool {
+			return m.FamilyName == fam.Name &&
+				strings.Contains(m.AcceptURL, "/invitations/") &&
+				strings.Contains(e.Subject, fam.Name)
+		})
+	})
+
+	t.Run("2FA confirm and recovery regeneration send TwoFactorRecoveryCodesMail", func(t *testing.T) {
+		client := newDefaultClient(t)
+		ctx := client.Context()
+		emails := mailtest.New(client)
+		user, _ := createUser(t, client, userOpts{name: "2FA User"})
+
+		client.ActingAs(&user).
+			PostJSON("/settings/two-factor", map[string]any{}).
+			AssertOK()
+
+		reloaded, err := model.Find[models.User](ctx, user.ID)
+		if err != nil || reloaded.TwoFactorSecret == nil {
+			t.Fatalf("expected two_factor_secret set, err=%v", err)
+		}
+		secret, err := authflow.DecryptSecret(ctx, *reloaded.TwoFactorSecret)
+		if err != nil {
+			t.Fatalf("decrypt secret: %v", err)
+		}
+		code, err := authflow.GenerateTOTPCode(secret, time.Now().UTC())
+		if err != nil {
+			t.Fatalf("generate TOTP: %v", err)
+		}
+
+		client.ActingAs(&reloaded).
+			PostJSON("/settings/two-factor/confirm", map[string]any{"code": code}).
+			AssertOK()
+		emails.AssertSentTimes[mails.TwoFactorRecoveryCodesMail](1)
+
+		client.ActingAs(&reloaded).
+			PostJSON("/settings/two-factor/recovery-codes", map[string]any{}).
+			AssertOK()
+		emails.AssertSentTimes[mails.TwoFactorRecoveryCodesMail](2)
+	})
+
+	t.Run("WhatsApp OTP calls services.From(ctx).WhatsApp", func(t *testing.T) {
+		client := newDefaultClient(t)
+		ctx := client.Context()
+		plan := createFamilyPlan(t, client)
+		fam := createFamily(t, client, familyOpts{planID: &plan.ID})
+		user, _ := createUser(t, client, userOpts{role: enums.RoleMember, family: &fam})
+
+		origSender := settings.WhatsAppCodeSender
+		settings.WhatsAppCodeSender = nil
+		t.Cleanup(func() { settings.WhatsAppCodeSender = origSender })
+
+		var hits atomic.Int32
+		var capturedBody string
+		waServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			hits.Add(1)
+			raw, _ := io.ReadAll(r.Body)
+			capturedBody = string(raw)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"messages":[{"id":"wamid.otp.123"}]}`))
+		}))
+		defer waServer.Close()
+
+		services.From(ctx).WhatsApp = whatsapp.NewClient(whatsapp.Config{
+			BaseURL:       waServer.URL,
+			APIVersion:    "v25.0",
+			PhoneNumberID: "998877",
+			AccessToken:   "wa-otp-token",
+		})
+
+		client.ActingAs(&user).
+			From("/settings/profile").
+			Post("/settings/whatsapp/send-code", url.Values{
+				"whatsapp_phone": {"+2348099998888"},
+			}).
+			AssertRedirectBackWithoutErrors()
+
+		if hits.Load() != 1 {
+			t.Fatalf("expected 1 WhatsApp OTP request, got %d", hits.Load())
+		}
+		if !regexp.MustCompile(`verification code is \d{6}`).MatchString(capturedBody) {
+			t.Errorf("expected WhatsApp payload to contain 6-digit OTP, got: %s", capturedBody)
+		}
+		client.AssertDatabaseHas("whatsapp_messages", db.Values{
+			"direction": string(models.WhatsAppDirectionOutbound),
+			"to":        "2348099998888",
+			"status":    "sent",
+		})
+	})
+}
+
+func TestProductionBackupsFailWithoutArchivePassword(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "backup-test.sqlite")
+	if err := os.WriteFile(dbPath, nil, 0o600); err != nil {
+		t.Fatalf("create temp sqlite file: %v", err)
+	}
+	client := laraveltest.New(t, bootstrap.Options(), laraveltest.Env(map[string]string{
+		"APP_ENV":                 "production",
+		"APP_DEBUG":               "true",
+		"BACKUP_ARCHIVE_PASSWORD": "",
+		"BCRYPT_ROUNDS":           "4",
+		"BROADCAST_CONNECTION":    "discard",
+		"CACHE_STORE":             "memory",
+		"DATABASE_URL":            "sqlite://" + dbPath,
+		"DB_CONNECTION":           "",
+		"FEATURE_STORE":           "memory",
+		"INERTIA_SSR":             "false",
+		"LARAVEL_PDF_DRIVER":      "chrome",
+		"MAIL_MAILER":             "log",
+		"OTEL_SDK_DISABLED":       "true",
+		"QUEUE_CONNECTION":        "sync",
+		"SEARCH_ENGINE":           "database",
+		"SESSION_DRIVER":          "memory",
+		"SMS_SENDER":              "log",
+		"WORKFLOW_STORE":          "memory",
+	}))
+	ctx := client.Context()
+
+	// Direct ResolveDisk call fails in production without BACKUP_ARCHIVE_PASSWORD.
+	if _, err := backup.From(ctx).Disk(ctx, "", "local"); err == nil || !errors.Is(err, commands.ErrUnencryptedProductionBackups) {
+		t.Fatalf("backup.Disk in production without password: got %v, want %v", err, commands.ErrUnencryptedProductionBackups)
+	}
+
+	// Direct backup:run via backup.From(ctx).Run(...) fails through ResolveDisk.
+	_, err := backup.From(ctx).Run(ctx, backup.RunOptions{
+		OnlyDB:               true,
+		OnlyToDisk:           "local",
+		DisableNotifications: true,
+	})
+	if err == nil || !errors.Is(err, commands.ErrUnencryptedProductionBackups) {
+		t.Fatalf("backup.Run in production without password: got %v, want %v", err, commands.ErrUnencryptedProductionBackups)
+	}
+
+	// backups:sync-google-drive fails in production without BACKUP_ARCHIVE_PASSWORD.
+	res := client.Command("backups:sync-google-drive").AssertFailed()
+	if !strings.Contains(res.Stdout+res.Stderr, commands.ErrUnencryptedProductionBackups.Error()) {
+		t.Errorf("expected error output to mention unencrypted production backups, got stdout=%q stderr=%q", res.Stdout, res.Stderr)
+	}
+}
+
+func TestPaystackSettlementEncryptsAuthUpdateAndSetsFeeIdempotencyKey(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+
+	plan := createFamilyPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "Settle Family", planID: &plan.ID})
+	member, membership := createUser(t, client, userOpts{name: "Settle Member", role: enums.RoleMember, family: &fam})
+
+	now := time.Now().UTC()
+	createContribution(t, client, fam, member, now.Year(), int(now.Month()), 10000)
+
+	// Pre-seed an existing authorization with the same signature so Settle takes the UPDATE branch.
+	sig := "SIG_existing_card_123"
+	existingAuth := models.PaystackAuthorization{
+		FamilyID:                   fam.ID,
+		FamilyMembershipID:         membership.ID,
+		UserID:                     member.ID,
+		AuthorizationCodeEncrypted: crypt.NewEncrypted("AUTH_old_code"),
+		AuthorizationEmail:         member.Email,
+		Signature:                  &sig,
+		Channel:                    "card",
+		Reusable:                   true,
+	}
+	if err := model.Create(ctx, &existingAuth); err != nil {
+		t.Fatalf("create existing auth: %v", err)
+	}
+
+	grossKobo := int64(1_000_000)
+	txModel := models.PaystackTransaction{
+		Reference:       "REF-SETTLE-TEST-1",
+		UserID:          member.ID,
+		FamilyID:        fam.ID,
+		Type:            enums.TransactionTypeContribution,
+		Amount:          10000,
+		Status:          enums.TransactionStatusInitiated,
+		GrossAmountKobo: &grossKobo,
+		Metadata:        &db.JSON[map[string]any]{V: map[string]any{"save_authorization": true}},
+	}
+	if err := model.Create(ctx, &txModel); err != nil {
+		t.Fatalf("create paystack tx: %v", err)
+	}
+
+	svc := paystack.NewContributionSettlementService(nil)
+	const rotatedCode = "AUTH_rotated_secret_999"
+	settled, err := svc.Settle(ctx, txModel.Reference, map[string]any{
+		"status":  "success",
+		"amount":  grossKobo,
+		"fees":    int64(15_000), // 150 NGN fee shortfall
+		"paid_at": now.Format(time.RFC3339),
+		"customer": map[string]any{
+			"email": member.Email,
+		},
+		"authorization": map[string]any{
+			"reusable":           true,
+			"authorization_code": rotatedCode,
+			"signature":          sig,
+			"channel":            "card",
+			"card_type":          "visa",
+			"last4":              "4081",
+		},
+	})
+	if err != nil {
+		t.Fatalf("Settle failed: %v", err)
+	}
+
+	// Verify raw DB column is encrypted (not plaintext) and decrypts to rotatedCode.
+	rawAuthCode, err := db.Table("paystack_authorizations").
+		WhereEq("id", existingAuth.ID).
+		Value[string](ctx, "authorization_code_encrypted")
+	if err != nil {
+		t.Fatalf("query raw auth code: %v", err)
+	}
+	if rawAuthCode == "" || strings.Contains(rawAuthCode, rotatedCode) {
+		t.Fatalf("expected encrypted authorization_code_encrypted in DB, got: %q", rawAuthCode)
+	}
+	reloadedAuth, err := model.Find[models.PaystackAuthorization](ctx, existingAuth.ID)
+	if err != nil {
+		t.Fatalf("reload auth: %v", err)
+	}
+	if reloadedAuth.AuthorizationCodeEncrypted.Value != rotatedCode {
+		t.Errorf("decrypted auth code = %q, want %q", reloadedAuth.AuthorizationCodeEncrypted.Value, rotatedCode)
+	}
+
+	// Verify fee shortfall expense has IdempotencyKey matching expenses.PaystackFeeIdempotencyKey(txModel.ID).
+	if settled.FeeExpenseID == nil {
+		t.Fatal("expected settled transaction to record a fee_expense_id")
+	}
+	wantKey := expenses.PaystackFeeIdempotencyKey(txModel.ID).String()
+	rawKey, err := db.Table("expenses").
+		WhereEq("id", *settled.FeeExpenseID).
+		Value[string](ctx, "idempotency_key")
+	if err != nil {
+		t.Fatalf("query expense idempotency_key: %v", err)
+	}
+	if rawKey != wantKey {
+		t.Errorf("expense idempotency_key = %q, want %q", rawKey, wantKey)
+	}
+}
+
+func TestManifestWebmanifestExistsAndIsServed(t *testing.T) {
+	manifestPath := filepath.Join("..", "..", "public", "manifest.webmanifest")
+	diskBytes, err := os.ReadFile(manifestPath)
+	if err != nil {
+		t.Fatalf("read public/manifest.webmanifest: %v", err)
+	}
+	var parsed map[string]any
+	if err := json.Unmarshal(diskBytes, &parsed); err != nil {
+		t.Fatalf("manifest.webmanifest is not valid JSON: %v", err)
+	}
+	if parsed["name"] == "" || parsed["start_url"] == "" {
+		t.Errorf("manifest missing required fields: %v", parsed)
+	}
+
+	client := newDefaultClient(t)
+	res := client.Get("/manifest.webmanifest")
+	res.AssertOK()
+	if !strings.Contains(res.Body, "FamilyFunds") {
+		t.Errorf("expected served /manifest.webmanifest to contain FamilyFunds, got: %q", res.Body)
+	}
+}
+
+func TestAdminPermissionsPreservedAcrossSessionAndActingAs(t *testing.T) {
+	client := newDefaultClient(t)
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "Perms Family", planID: &plan.ID})
+	admin, _ := createUser(t, client, userOpts{
+		name:     "Admin Perms",
+		email:    "admin-perms@familyfund.test",
+		password: "Password123!@#",
+		role:     enums.RoleAdmin,
+		family:   &fam,
+	})
+	member, _ := createUser(t, client, userOpts{
+		name:   "Member Perms",
+		email:  "member-perms@familyfund.test",
+		role:   enums.RoleMember,
+		family: &fam,
+	})
+	now := time.Now().UTC()
+	contrib := createContribution(t, client, fam, member, now.Year(), int(now.Month()), 10000)
+
+	checkRoutes := func(t *testing.T, label string, c *laraveltest.Client) {
+		t.Helper()
+		t.Run(label, func(t *testing.T) {
+			c.Get("/f/" + fam.Slug + "/members").
+				AssertOK().
+				AssertInertia("Members/Index").
+				AssertInertiaMatches(func(props *webtest.JSON) {
+					props.Equals("canAddMembers", true).
+						Equals("canManageMembers", true).
+						Etc()
+				})
+
+			c.Get("/f/" + fam.Slug + "/members/create").
+				AssertOK().
+				AssertInertia("Members/Create")
+
+			c.Get("/f/" + fam.Slug + "/members/" + int64ToStr(member.ID) + "/edit").
+				AssertOK().
+				AssertInertia("Members/Edit")
+
+			c.Get("/f/" + fam.Slug + "/contributions/" + int64ToStr(contrib.ID)).
+				AssertOK().
+				AssertInertia("Contributions/Show").
+				AssertInertiaMatches(func(props *webtest.JSON) {
+					props.Equals("can_record_payment", true).
+						Equals("can_send_email_reminder", true).
+						Equals("can_send_whatsapp_reminder", true).
+						Equals("can_send_web_push_reminder", true).
+						Etc()
+				})
+		})
+	}
+
+	// 1. ActingAs with a bare user (no preloaded family_memberships).
+	checkRoutes(t, "acting_as", client.ActingAs(&admin))
+
+	// 2. Real session-authenticated browser flow (loads user via authflow.Users.Find).
+	browser := client.NewBrowser()
+	browser.Post("/login", url.Values{
+		"email":    {admin.Email},
+		"password": {"Password123!@#"},
+	}).AssertRedirect("/f/" + fam.Slug + "/dashboard").
+		AssertAuthenticatedAs(&admin)
+	checkRoutes(t, "session", browser)
+}

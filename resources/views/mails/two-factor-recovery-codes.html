@@ -1,0 +1,22 @@
+{{template "mail::layout" .}}
+
+{{define "content"}}
+<h1>Two-Factor Recovery Codes</h1>
+<p>Hello {{.User.Name}},</p>
+<p>Your two-factor authentication has been set up. Store these recovery codes in a secure location. Each code can only be used once.</p>
+
+{{template "mail::table" (render "codes" .)}}
+
+{{template "mail::panel" (render "warning" .)}}
+
+<p>Thanks,<br>{{config.App.Name}}</p>
+{{end}}
+
+{{define "codes"}}
+<table>
+<tr><th>#</th><th>Recovery Code</th></tr>
+{{range $i, $code := .RecoveryCodes}}<tr><td>{{$i}}</td><td><code>{{$code}}</code></td></tr>{{end}}
+</table>
+{{end}}
+
+{{define "warning"}}<strong>Important:</strong> If you lose access to your authenticator app, you can use one of these codes to sign in. Keep them safe!{{end}}
