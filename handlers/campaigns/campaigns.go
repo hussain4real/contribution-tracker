@@ -660,9 +660,11 @@ func StorePayment(r *web.Request) *web.Response {
 
 	var idemKey *uuid.UUID
 	if form.IdempotencyKey != nil && strings.TrimSpace(*form.IdempotencyKey) != "" {
-		if parsed, err := uuid.Parse(strings.TrimSpace(*form.IdempotencyKey)); err == nil {
-			idemKey = &parsed
+		parsed, err := uuid.Parse(strings.TrimSpace(*form.IdempotencyKey))
+		if err != nil {
+			return web.Invalid("idempotency_key", "Enter a valid idempotency key.")
 		}
+		idemKey = &parsed
 	}
 
 	if _, err := campaigns.RecordPayment(r, campaigns.RecordPaymentInput{

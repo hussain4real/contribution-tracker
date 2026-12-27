@@ -156,6 +156,16 @@ function campStatusVariant(status: string): BadgeVariant {
     }
 }
 
+function generateIdempotencyKey(): string {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+        return crypto.randomUUID();
+    }
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+        const r = (Math.random() * 16) | 0;
+        return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+    });
+}
+
 export default function CampaignsShow({
     campaign,
     obligations,
@@ -171,6 +181,7 @@ export default function CampaignsShow({
 
     const [activeTab, setActiveTab] = useState<'obligations' | 'payments' | 'households'>('obligations');
     const [payingOb, setPayingOb] = useState<ObligationItem | null>(null);
+    const [pendingPayKeys, setPendingPayKeys] = useState<Record<number, string>>({});
     const [waivingOb, setWaivingOb] = useState<ObligationItem | null>(null);
     const [showEdit, setShowEdit] = useState(false);
     const [showCancel, setShowCancel] = useState(false);
@@ -183,6 +194,7 @@ export default function CampaignsShow({
         method: payment_methods[0]?.value ?? 'bank_transfer',
         reference: '',
         notes: '',
+        idempotency_key: '',
     });
 
     const waiverForm = useForm({ amount: '', reason: '' });
@@ -197,19 +209,53 @@ export default function CampaignsShow({
 
     const cancelForm = useForm({ reason: '' });
 
+    const openPayDialog = (ob: ObligationItem) => {
+        const key = pendingPayKeys[ob.id] ?? generateIdempotencyKey();
+        if (!pendingPayKeys[ob.id]) {
+            setPendingPayKeys((prev) => ({ ...prev, [ob.id]: key }));
+        }
+        payForm.clearErrors();
+        payForm.setData({
+            amount: String(ob.remaining_amount),
+            paid_at: today,
+            method: payment_methods[0]?.value ?? 'bank_transfer',
+            reference: '',
+            notes: '',
+            idempotency_key: key,
+        });
+        setPayingOb(ob);
+    };
+
     const submitPay = (e: FormEvent) => {
         e.preventDefault();
         if (!payingOb) return;
+        const paidObId = payingOb.id;
         payForm.transform((data) => ({
             amount: Number.parseInt(data.amount, 10) || 0,
             paid_at: data.paid_at,
             method: data.method,
             reference: data.reference || null,
             notes: data.notes || null,
+            idempotency_key: data.idempotency_key,
         }));
-        payForm.post(routes.family.campaigns.obligationPaymentStore(slug, payingOb.id), {
+        payForm.post(routes.family.campaigns.obligationPaymentStore(slug, paidObId), {
             preserveScroll: true,
-            onSuccess: () => setPayingOb(null),
+            onSuccess: () => {
+                setPendingPayKeys((prev) => {
+                    const next = { ...prev };
+                    delete next[paidObId];
+                    return next;
+                });
+                payForm.setData({
+                    amount: '',
+                    paid_at: today,
+                    method: payment_methods[0]?.value ?? 'bank_transfer',
+                    reference: '',
+                    notes: '',
+                    idempotency_key: generateIdempotencyKey(),
+                });
+                setPayingOb(null);
+            },
         });
     };
 
@@ -439,19 +485,7 @@ export default function CampaignsShow({
                                                                 <Button
                                                                     variant="outline"
                                                                     size="sm"
-                                                                    onClick={() => {
-                                                                        payForm.clearErrors();
-                                                                        payForm.setData({
-                                                                            amount: String(ob.remaining_amount),
-                                                                            paid_at: today,
-                                                                            method:
-                                                                                payment_methods[0]?.value ??
-                                                                                'bank_transfer',
-                                                                            reference: '',
-                                                                            notes: '',
-                                                                        });
-                                                                        setPayingOb(ob);
-                                                                    }}
+                                                                    onClick={() => openPayDialog(ob)}
                                                                     leftIcon={
                                                                         <HandCoins
                                                                             className="h-3.5 w-3.5"
@@ -660,6 +694,7 @@ export default function CampaignsShow({
                             value={payForm.data.notes}
                             onChange={(e) => payForm.setData('notes', e.target.value)}
                         />
+                        <InputError message={payForm.errors.idempotency_key} />
                     </div>
                     <DialogFooter>
                         <Button variant="outline" onClick={() => setPayingOb(null)}>

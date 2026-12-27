@@ -4770,3 +4770,123 @@ func TestMonthlyAndAnnualReportsExposeSelectedBranchIDForExports(t *testing.T) {
 		t.Fatalf("expected branch-scoped CSV to include only Beta Branch Member, got:\n%s", exportRes.Body)
 	}
 }
+
+func TestCampaignStorePaymentRespectsIdempotencyKeyAndRejectsMalformedKey(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+	_ = queuetest.New(client)
+
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "Campaign Idem Family", planID: &plan.ID})
+	admin, _ := createUser(t, client, userOpts{name: "Camp Admin", role: enums.RoleAdmin, family: &fam})
+	member, mem := createUser(t, client, userOpts{name: "Camp Member", role: enums.RoleMember, family: &fam})
+
+	startsOn, _ := date.Parse("2026-03-01")
+	dueDate, _ := date.Parse("2026-03-31")
+	target := int64(10000)
+	camp := models.Campaign{
+		FamilyID:            fam.ID,
+		Name:                "Idempotent Campaign",
+		Status:              enums.CampaignStatusActive,
+		ScheduleType:        enums.CampaignScheduleTypeOneTime,
+		AssignmentScope:     enums.CampaignAssignmentScopeAllMembers,
+		TargetAmount:        &target,
+		AmountPerObligation: 10000,
+		StartsOn:            startsOn,
+		DueDate:             dueDate,
+		CreatedBy:           &admin.ID,
+		IdempotencyKey:      uuid.New().String(),
+	}
+	if err := model.Create(ctx, &camp); err != nil {
+		t.Fatalf("create campaign: %v", err)
+	}
+	ob := models.CampaignObligation{
+		FamilyID:           fam.ID,
+		CampaignID:         camp.ID,
+		FamilyMembershipID: &mem.ID,
+		SubjectType:        "family_membership",
+		SubjectName:        member.Name,
+		ExpectedAmount:     10000,
+		DueDate:            dueDate,
+		InstallmentNumber:  1,
+	}
+	if err := model.Create(ctx, &ob); err != nil {
+		t.Fatalf("create obligation: %v", err)
+	}
+
+	payURL := "/f/" + fam.Slug + "/campaigns/obligations/" + strconv.FormatInt(ob.ID, 10) + "/payments"
+	fromURL := "/f/" + fam.Slug + "/campaigns/" + strconv.FormatInt(camp.ID, 10)
+
+	// Malformed idempotency key is rejected.
+	client.ActingAs(&admin).
+		From(fromURL).
+		Post(payURL, url.Values{
+			"amount":          {"4000"},
+			"paid_at":         {"2026-03-10"},
+			"method":          {string(enums.PaymentMethodBankTransfer)},
+			"idempotency_key": {"not-a-uuid"},
+		}).
+		AssertRedirectBackWithErrors("idempotency_key")
+
+	batchCount, err := model.Query[models.PaymentBatch]().WhereEq("family_id", fam.ID).Count(ctx)
+	if err != nil || batchCount != 0 {
+		t.Fatalf("expected 0 batches after malformed idempotency key, got %d (err=%v)", batchCount, err)
+	}
+
+	// First partial payment with key1 creates 1 batch and 1 allocation.
+	key1 := uuid.New().String()
+	client.ActingAs(&admin).
+		From(fromURL).
+		Post(payURL, url.Values{
+			"amount":          {"4000"},
+			"paid_at":         {"2026-03-10"},
+			"method":          {string(enums.PaymentMethodBankTransfer)},
+			"idempotency_key": {key1},
+		}).
+		AssertRedirectBackWithoutErrors()
+
+	// Retrying with key1 is a no-op (does not double-record).
+	client.ActingAs(&admin).
+		From(fromURL).
+		Post(payURL, url.Values{
+			"amount":          {"4000"},
+			"paid_at":         {"2026-03-10"},
+			"method":          {string(enums.PaymentMethodBankTransfer)},
+			"idempotency_key": {key1},
+		}).
+		AssertRedirectBackWithoutErrors()
+
+	batchCount, err = model.Query[models.PaymentBatch]().WhereEq("family_id", fam.ID).Count(ctx)
+	if err != nil || batchCount != 1 {
+		t.Fatalf("expected 1 batch after retrying key1, got %d (err=%v)", batchCount, err)
+	}
+	allocSum, err := db.Table("campaign_payment_allocations").
+		WhereEq("campaign_obligation_id", ob.ID).
+		Sum[int64](ctx, "amount")
+	if err != nil || allocSum != 4000 {
+		t.Fatalf("expected allocation sum 4000 after retrying key1, got %d (err=%v)", allocSum, err)
+	}
+
+	// Second partial payment with rotated key2 creates a second batch and allocation.
+	key2 := uuid.New().String()
+	client.ActingAs(&admin).
+		From(fromURL).
+		Post(payURL, url.Values{
+			"amount":          {"3000"},
+			"paid_at":         {"2026-03-12"},
+			"method":          {string(enums.PaymentMethodBankTransfer)},
+			"idempotency_key": {key2},
+		}).
+		AssertRedirectBackWithoutErrors()
+
+	batchCount, err = model.Query[models.PaymentBatch]().WhereEq("family_id", fam.ID).Count(ctx)
+	if err != nil || batchCount != 2 {
+		t.Fatalf("expected 2 batches after key2 payment, got %d (err=%v)", batchCount, err)
+	}
+	allocSum, err = db.Table("campaign_payment_allocations").
+		WhereEq("campaign_obligation_id", ob.ID).
+		Sum[int64](ctx, "amount")
+	if err != nil || allocSum != 7000 {
+		t.Fatalf("expected allocation sum 7000 after key2 payment, got %d (err=%v)", allocSum, err)
+	}
+}
