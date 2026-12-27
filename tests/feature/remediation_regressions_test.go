@@ -4525,3 +4525,101 @@ func TestRoleAssignmentPreservesOwnerInvariant(t *testing.T) {
 		t.Fatalf("expected sole active owner to remain Owner/Admin, got role=%s family_role_id=%v (err=%v)", reloadedSoleMem.Role, reloadedSoleMem.FamilyRoleID, err)
 	}
 }
+
+func TestGenerateScheduledReportIsolatesPerRecipientFailuresAndAdvancesSchedule(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+	emails := mailtest.New(client)
+
+	waServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		if strings.Contains(string(body), "2348011111111") {
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(`{"error":{"message":"permanent recipient failure"}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"messages":[{"id":"wamid.report.ok"}]}`))
+	}))
+	defer waServer.Close()
+	services.From(ctx).WhatsApp = whatsapp.NewClient(whatsapp.Config{
+		BaseURL:       waServer.URL,
+		APIVersion:    "v25.0",
+		PhoneNumberID: "123456",
+		AccessToken:   "wa-test-token",
+	})
+
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "Isolated Report Family", planID: &plan.ID})
+	admin, _ := createUser(t, client, userOpts{name: "Report Admin", role: enums.RoleAdmin, family: &fam})
+
+	initialNextRun := time.Date(2026, 3, 1, 8, 0, 0, 0, time.UTC)
+	sched := models.ReportSchedule{
+		FamilyID:   fam.ID,
+		CreatedBy:  &admin.ID,
+		Name:       "Monthly Multi-Recipient Report",
+		ReportType: enums.ReportTypeContributionRegister,
+		Format:     enums.ReportFormatCsv,
+		Filters:    db.JSON[map[string]any]{V: map[string]any{}},
+		Channels:   db.JSON[[]string]{V: []string{"whatsapp", "email"}},
+		Recipients: db.JSON[[]string]{V: []string{"+2348011111111", "+2348022222222", "treasurer@familyfund.test"}},
+		Frequency:  enums.ReportScheduleFrequencyMonthly,
+		Timezone:   "UTC",
+		NextRunAt:  initialNextRun,
+		IsActive:   true,
+	}
+	if err := model.Create(ctx, &sched); err != nil {
+		t.Fatalf("create schedule: %v", err)
+	}
+
+	client.Attempt(jobs.GenerateScheduledReport{
+		ScheduleID:  sched.ID,
+		PeriodStart: "2026-02-01",
+		PeriodEnd:   "2026-02-28",
+	}).AssertSucceeded()
+
+	failedDel, err := model.Query[models.ReportDelivery]().
+		WhereEq("report_schedule_id", sched.ID).
+		WhereEq("recipient", "+2348011111111").
+		First(ctx)
+	if err != nil {
+		t.Fatalf("find failed delivery: %v", err)
+	}
+	if failedDel.Status != enums.ReportDeliveryStatusFailed || failedDel.FailedAt == nil || failedDel.Error == nil || *failedDel.Error == "" {
+		t.Fatalf("expected failed delivery with error and failed_at, got status=%s failed_at=%v err=%v", failedDel.Status, failedDel.FailedAt, failedDel.Error)
+	}
+
+	sentWA, err := model.Query[models.ReportDelivery]().
+		WhereEq("report_schedule_id", sched.ID).
+		WhereEq("recipient", "+2348022222222").
+		First(ctx)
+	if err != nil {
+		t.Fatalf("find second whatsapp delivery: %v", err)
+	}
+	if sentWA.Status != enums.ReportDeliveryStatusSent || sentWA.SentAt == nil {
+		t.Fatalf("expected second whatsapp delivery sent, got status=%s sent_at=%v", sentWA.Status, sentWA.SentAt)
+	}
+
+	sentEmail, err := model.Query[models.ReportDelivery]().
+		WhereEq("report_schedule_id", sched.ID).
+		WhereEq("recipient", "treasurer@familyfund.test").
+		First(ctx)
+	if err != nil {
+		t.Fatalf("find email delivery: %v", err)
+	}
+	if sentEmail.Status != enums.ReportDeliveryStatusSent || sentEmail.SentAt == nil {
+		t.Fatalf("expected email delivery sent, got status=%s sent_at=%v", sentEmail.Status, sentEmail.SentAt)
+	}
+
+	emails.AssertSent(func(m mails.ScheduledReportMail, e *mail.Email) bool {
+		return m.FamilyName == fam.Name
+	})
+
+	reloadedSched, err := model.Find[models.ReportSchedule](ctx, sched.ID)
+	if err != nil {
+		t.Fatalf("reload schedule: %v", err)
+	}
+	if reloadedSched.LastRunAt == nil || !reloadedSched.NextRunAt.After(initialNextRun) {
+		t.Fatalf("expected schedule to advance past %s, got last_run_at=%v next_run_at=%s", initialNextRun, reloadedSched.LastRunAt, reloadedSched.NextRunAt)
+	}
+}

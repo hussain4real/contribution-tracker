@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 	"uuid"
@@ -138,7 +139,13 @@ func (j GenerateScheduledReport) Handle(ctx context.Context) error {
 			continue
 		}
 		if err := deliverScheduledReport(ctx, &family, &delivery, &artifact, pair[0], pair[1], wa); err != nil {
-			return err
+			slog.WarnContext(ctx, "Scheduled report delivery failed",
+				"schedule_id", schedule.ID,
+				"delivery_id", delivery.ID,
+				"channel", pair[0],
+				"recipient", pair[1],
+				"error", err,
+			)
 		}
 	}
 
@@ -207,7 +214,9 @@ func findOrCreateReportDelivery(ctx context.Context, schedule *models.ReportSche
 func deliverScheduledReport(ctx context.Context, family *models.Family, delivery *models.ReportDelivery, artifact *models.ReportArtifact, channel, recipient string, wa *whatsapp.Client) error {
 	now := date.Now(ctx).UTC()
 	_, _ = db.Table("report_deliveries").WhereEq("id", delivery.ID).Update(ctx, db.Values{
+		"status":       enums.ReportDeliveryStatusProcessing,
 		"attempted_at": now,
+		"error":        nil,
 		"updated_at":   now,
 	})
 
