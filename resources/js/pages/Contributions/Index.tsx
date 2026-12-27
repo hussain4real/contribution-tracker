@@ -191,6 +191,8 @@ export default function ContributionsIndex({
         member_id: filters.member_id ?? undefined,
         category: filters.category ?? undefined,
         status: filters.status ?? undefined,
+        min_outstanding: filters.min_outstanding ?? undefined,
+        search: filters.search ?? undefined,
         branch_id: filters.branch_id ?? undefined,
     });
 

@@ -109,6 +109,7 @@ export default function ReportsIndex({
         next_run_at: `${current_year}-${String(current_month).padStart(2, '0')}-01T09:00`,
         channels: ['email'] as string[],
         recipients_text: '',
+        member_id: '',
         branch_id: selected_branch_id ? String(selected_branch_id) : '',
     });
 
@@ -126,18 +127,24 @@ export default function ReportsIndex({
             .map((s) => s.trim())
             .filter(Boolean);
 
-        scheduleForm.transform((data) => ({
-            name: data.name,
-            report_type: data.report_type,
-            format: data.format,
-            frequency: data.frequency,
-            timezone: data.timezone,
-            next_run_at: data.next_run_at,
-            channels: data.channels,
-            recipients,
-            filters: {},
-            branch_id: data.branch_id ? Number(data.branch_id) : null,
-        }));
+        scheduleForm.transform((data) => {
+            const filters: Record<string, unknown> = {};
+            if (data.report_type === 'member_statement' && data.member_id) {
+                filters.member_id = Number(data.member_id);
+            }
+            return {
+                name: data.name,
+                report_type: data.report_type,
+                format: data.format,
+                frequency: data.frequency,
+                timezone: data.timezone,
+                next_run_at: data.next_run_at,
+                channels: data.channels,
+                recipients,
+                filters,
+                branch_id: data.branch_id ? Number(data.branch_id) : null,
+            };
+        });
         scheduleForm.post(routes.family.reports.scheduleStore(slug), {
             preserveScroll: true,
             onSuccess: () => {
@@ -476,6 +483,28 @@ export default function ReportsIndex({
                             </Select>
                         </div>
                     </div>
+
+                    {scheduleForm.data.report_type === 'member_statement' && (
+                        <div className="space-y-1.5">
+                            <Label htmlFor="sched-member" required>
+                                Member
+                            </Label>
+                            <Select
+                                id="sched-member"
+                                value={scheduleForm.data.member_id}
+                                onChange={(e) => scheduleForm.setData('member_id', e.target.value)}
+                                required
+                            >
+                                <option value="">Select member...</option>
+                                {members.map((m) => (
+                                    <option key={m.id} value={String(m.id)}>
+                                        {m.name}
+                                    </option>
+                                ))}
+                            </Select>
+                            <InputError message={scheduleForm.errors.member_id} />
+                        </div>
+                    )}
 
                     <div className="grid gap-4 sm:grid-cols-2">
                         <div className="space-y-1.5">

@@ -5219,3 +5219,99 @@ func TestScheduleStoreRejectsEmptyAuthorizedBranchScope(t *testing.T) {
 		t.Fatalf("expected admin family-wide schedule branch_id=nil, got %v", *adminSched.BranchID)
 	}
 }
+
+func TestScheduleStoreRequiresOwnedMemberForMemberStatement(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "Member Stmt Sched A", planID: &plan.ID})
+	otherFam := createFamily(t, client, familyOpts{name: "Member Stmt Sched B", planID: &plan.ID})
+	admin, _ := createUser(t, client, userOpts{name: "Sched Admin", role: enums.RoleAdmin, family: &fam})
+	member, _ := createUser(t, client, userOpts{name: "Owned Member", role: enums.RoleMember, family: &fam})
+	otherMember, _ := createUser(t, client, userOpts{name: "Foreign Member", role: enums.RoleMember, family: &otherFam})
+
+	schedURL := "/f/" + fam.Slug + "/reports/schedules"
+	fromURL := "/f/" + fam.Slug + "/reports"
+	payload := func(name string, filters map[string]any) map[string]any {
+		return map[string]any{
+			"name":        name,
+			"report_type": "member_statement",
+			"format":      "csv",
+			"frequency":   "monthly",
+			"timezone":    "UTC",
+			"next_run_at": "2026-04-01T08:00",
+			"channels":    []string{"email"},
+			"recipients":  []string{"member@familyfund.test"},
+			"filters":     filters,
+		}
+	}
+
+	// Missing member_id is rejected.
+	missingRes := client.ActingAs(&admin).
+		From(fromURL).
+		PostJSON(schedURL, payload("Missing Member", map[string]any{})).
+		AssertStatus(http.StatusUnprocessableEntity)
+	if !strings.Contains(missingRes.Body, `"member_id"`) {
+		t.Fatalf("expected member_id validation error, got: %s", missingRes.Body)
+	}
+
+	// Member belonging to another family is rejected.
+	foreignRes := client.ActingAs(&admin).
+		From(fromURL).
+		PostJSON(schedURL, payload("Foreign Member Stmt", map[string]any{"member_id": otherMember.ID})).
+		AssertStatus(http.StatusUnprocessableEntity)
+	if !strings.Contains(foreignRes.Body, `"member_id"`) {
+		t.Fatalf("expected member_id validation error for foreign member, got: %s", foreignRes.Body)
+	}
+
+	cnt, err := model.Query[models.ReportSchedule]().WhereEq("family_id", fam.ID).Count(ctx)
+	if err != nil || cnt != 0 {
+		t.Fatalf("expected 0 schedules after invalid member_id, got %d (err=%v)", cnt, err)
+	}
+
+	// Active member belonging to the same family succeeds and persists member_id in filters.
+	client.ActingAs(&admin).
+		From(fromURL).
+		PostJSON(schedURL, payload("Valid Member Stmt", map[string]any{"member_id": member.ID})).
+		AssertRedirectBackWithoutErrors()
+
+	saved, err := model.Query[models.ReportSchedule]().
+		WhereEq("family_id", fam.ID).
+		WhereEq("name", "Valid Member Stmt").
+		First(ctx)
+	if err != nil {
+		t.Fatalf("find saved member statement schedule: %v", err)
+	}
+	gotMemberID := saved.Filters.V["member_id"]
+	if gotMemberID != float64(member.ID) && gotMemberID != int64(member.ID) {
+		t.Fatalf("expected filters.member_id=%d, got %#v", member.ID, gotMemberID)
+	}
+}
+
+func TestContributionRegisterCSVExportRespectsSearchAndMinOutstandingFilters(t *testing.T) {
+	client := newDefaultClient(t)
+
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "Filtered CSV Family", planID: &plan.ID})
+	admin, _ := createUser(t, client, userOpts{name: "Export Admin", role: enums.RoleAdmin, family: &fam})
+	high, _ := createUser(t, client, userOpts{name: "Adaeze High", role: enums.RoleMember, family: &fam})
+	low, _ := createUser(t, client, userOpts{name: "Bola Low", role: enums.RoleMember, family: &fam})
+
+	createContribution(t, client, fam, high, 2026, 3, 10000)
+	createContribution(t, client, fam, low, 2026, 3, 2000)
+
+	searchRes := client.ActingAs(&admin).
+		Get("/f/" + fam.Slug + "/reports/export?type=contribution_register&format=csv&year=2026&month=3&search=Adaeze").
+		AssertOK()
+	if !strings.Contains(searchRes.Body, "Adaeze High") || strings.Contains(searchRes.Body, "Bola Low") {
+		t.Fatalf("expected search CSV to include only Adaeze High, got:\n%s", searchRes.Body)
+	}
+
+	minRes := client.ActingAs(&admin).
+		Get("/f/" + fam.Slug + "/reports/export?type=contribution_register&format=csv&year=2026&month=3&min_outstanding=5000").
+		AssertOK()
+	if !strings.Contains(minRes.Body, "Adaeze High") || strings.Contains(minRes.Body, "Bola Low") {
+		t.Fatalf("expected min_outstanding CSV to include only Adaeze High, got:\n%s", minRes.Body)
+	}
+}

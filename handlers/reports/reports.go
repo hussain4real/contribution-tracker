@@ -40,16 +40,18 @@ type PeriodQuery struct {
 }
 
 type ExportQuery struct {
-	Type     string `json:"type"`
-	Format   string `json:"format"`
-	Year     *int   `json:"year"`
-	Month    *int   `json:"month"`
-	DateFrom string `json:"date_from"`
-	DateTo   string `json:"date_to"`
-	MemberID *int64 `json:"member_id"`
-	BranchID *int64 `json:"branch_id"`
-	Category string `json:"category"`
-	Status   string `json:"status"`
+	Type           string `json:"type"`
+	Format         string `json:"format"`
+	Year           *int   `json:"year"`
+	Month          *int   `json:"month"`
+	DateFrom       string `json:"date_from"`
+	DateTo         string `json:"date_to"`
+	MemberID       *int64 `json:"member_id"`
+	BranchID       *int64 `json:"branch_id"`
+	Category       string `json:"category"`
+	Status         string `json:"status"`
+	MinOutstanding *int64 `json:"min_outstanding"`
+	Search         string `json:"search"`
 }
 
 type StoreScheduleForm struct {
@@ -62,6 +64,7 @@ type StoreScheduleForm struct {
 	Filters    map[string]any `json:"filters"`
 	Channels   []string       `json:"channels"`
 	Recipients []string       `json:"recipients"`
+	MemberID   *int64         `json:"member_id"`
 	BranchID   *int64         `json:"branch_id"`
 }
 
@@ -460,6 +463,12 @@ func Export(r *web.Request) *web.Response {
 	if query.Status != "" {
 		filters["status"] = query.Status
 	}
+	if search := strings.TrimSpace(query.Search); search != "" {
+		filters["search"] = search
+	}
+	if query.MinOutstanding != nil && *query.MinOutstanding >= 0 {
+		filters["min_outstanding"] = *query.MinOutstanding
+	}
 
 	if !isSelfStatement {
 		branchIDs, err := finance.ResolveReadBranchIDs(r, user, family, query.BranchID, true)
@@ -640,6 +649,33 @@ func ScheduleStore(r *web.Request) *web.Response {
 		}
 	} else {
 		delete(filters, "branch_id")
+	}
+
+	if reportType == enums.ReportTypeMemberStatement {
+		memberID := form.MemberID
+		if memberID == nil {
+			memberID = extractInt64Filter(filters, "member_id")
+		}
+		if memberID == nil || *memberID <= 0 {
+			return web.Invalid("member_id", "Select a member for a member statement schedule.")
+		}
+		targetMem, err := model.Query[models.FamilyMembership]().
+			WhereEq("family_id", family.ID).
+			WhereEq("user_id", *memberID).
+			WhereNull("archived_at").
+			First(r)
+		if err != nil {
+			return web.Invalid("member_id", "Select an active member belonging to this family.")
+		}
+		if family.BranchesEnabled {
+			if err := finance.EnsureBranchAccessible(r, user, family, targetMem.PrimaryBranchID, true); err != nil {
+				if errors.Is(err, finance.ErrBranchForbidden) {
+					return web.Abort(http.StatusForbidden)
+				}
+				return web.Fail(err)
+			}
+		}
+		filters["member_id"] = *memberID
 	}
 
 	uid := user.ID
