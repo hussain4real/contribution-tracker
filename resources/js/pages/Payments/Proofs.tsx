@@ -68,6 +68,16 @@ const PROOF_VARIANT: Record<ProofStatus, 'warning' | 'success' | 'destructive'> 
     rejected: 'destructive',
 };
 
+function generateIdempotencyKey(): string {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+        return crypto.randomUUID();
+    }
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+        const r = (Math.random() * 16) | 0;
+        return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+    });
+}
+
 export default function PaymentsProofs({
     proofs,
     can_review,
@@ -106,14 +116,28 @@ export default function PaymentsProofs({
     const [rejectingProof, setRejectingProof] = useState<ProofRow | null>(null);
     const [rejectReason, setRejectReason] = useState('');
     const [actionLoading, setActionLoading] = useState(false);
+    const [fileInputKey, setFileInputKey] = useState(0);
 
     const handleSubmit = (event: FormEvent) => {
         event.preventDefault();
         form.post(routes.family.proofs.store(slug), {
             forceFormData: true,
             preserveScroll: true,
-            onSuccess: () => {
-                form.reset('amount', 'reference', 'notes', 'document');
+            onSuccess: (page) => {
+                const serverKey = (page.props as { idempotencyKey?: unknown }).idempotencyKey;
+                const nextKey =
+                    typeof serverKey === 'string' && serverKey.length > 0 && serverKey !== form.data.idempotency_key
+                        ? serverKey
+                        : generateIdempotencyKey();
+                form.setData((prev) => ({
+                    ...prev,
+                    amount: '',
+                    reference: '',
+                    notes: '',
+                    document: null,
+                    idempotency_key: nextKey,
+                }));
+                setFileInputKey((k) => k + 1);
             },
         });
     };
@@ -277,6 +301,7 @@ export default function PaymentsProofs({
                                     Receipt or screenshot (PDF, JPG, PNG)
                                 </Label>
                                 <Input
+                                    key={fileInputKey}
                                     id="proof-file"
                                     type="file"
                                     accept=".pdf,.jpg,.jpeg,.png"
@@ -284,7 +309,7 @@ export default function PaymentsProofs({
                                     onChange={(e) => form.setData('document', e.target.files?.[0] ?? null)}
                                     invalid={Boolean(form.errors.document)}
                                 />
-                                <InputError message={form.errors.document} />
+                                <InputError message={form.errors.document || form.errors.idempotency_key} />
                             </div>
 
                             <div className="space-y-1.5 sm:col-span-2">

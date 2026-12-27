@@ -1,6 +1,7 @@
 package roles
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -21,6 +22,13 @@ import (
 	"app/familymw"
 	"app/finance"
 	"app/models"
+)
+
+var (
+	errRoleNotFound          = errors.New("role not found")
+	errMembershipNotFound    = errors.New("membership not found")
+	errOwnerCreatorProtected = errors.New("family owner cannot be demoted")
+	errLastOwnerProtected    = errors.New("last active owner cannot be demoted")
 )
 
 type RoleForm struct {
@@ -361,43 +369,132 @@ func AssignMember(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	role, err := model.Query[models.FamilyRole]().
-		WhereEq("family_id", family.ID).
-		WhereEq("id", form.FamilyRoleID).
-		First(r)
-	if errors.Is(err, sql.ErrNoRows) {
+	var assignedRoleName string
+	err = db.Transaction(r, func(ctx context.Context) error {
+		lockedFamily, err := model.Query[models.Family]().
+			WhereEq("id", family.ID).
+			LockForUpdate().
+			First(ctx)
+		if err != nil {
+			return err
+		}
+
+		builtIn, err := finance.EnsureBuiltInRoles(ctx, &lockedFamily)
+		if err != nil {
+			return err
+		}
+		if err := migrateLegacyRoles(ctx, &lockedFamily, builtIn); err != nil {
+			return err
+		}
+
+		lockedMembership, err := model.Query[models.FamilyMembership]().
+			WhereEq("family_id", family.ID).
+			WhereEq("id", membership.ID).
+			LockForUpdate().
+			First(ctx)
+		if errors.Is(err, sql.ErrNoRows) {
+			return errMembershipNotFound
+		}
+		if err != nil {
+			return err
+		}
+
+		role, err := model.Query[models.FamilyRole]().
+			WhereEq("family_id", family.ID).
+			WhereEq("id", form.FamilyRoleID).
+			First(ctx)
+		if errors.Is(err, sql.ErrNoRows) {
+			return errRoleNotFound
+		}
+		if err != nil {
+			return err
+		}
+
+		ownerRole := builtIn[models.FamilyRoleSystemOwner]
+		if ownerRole != nil && role.ID != ownerRole.ID {
+			if lockedFamily.CreatedBy != nil && *lockedFamily.CreatedBy == lockedMembership.UserID {
+				return errOwnerCreatorProtected
+			}
+			if lockedMembership.FamilyRoleID != nil && *lockedMembership.FamilyRoleID == ownerRole.ID {
+				otherOwnerExists, err := model.Query[models.FamilyMembership]().
+					WhereEq("family_id", family.ID).
+					WhereNull("archived_at").
+					Where("id", "!=", lockedMembership.ID).
+					WhereEq("family_role_id", ownerRole.ID).
+					Exists(ctx)
+				if err != nil {
+					return err
+				}
+				if !otherOwnerExists {
+					return errLastOwnerProtected
+				}
+			}
+		}
+
+		legacyRole := legacyRoleFor(role)
+		if err := model.Update(ctx, &lockedMembership, db.Values{
+			"family_role_id": role.ID,
+			"role":           legacyRole,
+			"updated_at":     date.Now(ctx),
+		}); err != nil {
+			return err
+		}
+
+		memberUser, err := model.Query[models.User]().WhereEq("id", lockedMembership.UserID).First(ctx)
+		if err == nil {
+			if curFamID, ok := memberUser.CurrentFamilyIDOrDefault(); ok && curFamID == family.ID {
+				if err := model.Update(ctx, &memberUser, db.Values{
+					"role":       legacyRole,
+					"updated_at": date.Now(ctx),
+				}); err != nil {
+					return err
+				}
+			}
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+
+		assignedRoleName = role.Name
+		return nil
+	})
+	if errors.Is(err, errMembershipNotFound) {
+		return web.Abort(http.StatusNotFound)
+	}
+	if errors.Is(err, errRoleNotFound) {
 		return web.Invalid("family_role_id", "The selected role does not belong to this family.")
+	}
+	if errors.Is(err, errOwnerCreatorProtected) {
+		return web.Invalid("family_role_id", "The family owner cannot be removed from the Owner role.")
+	}
+	if errors.Is(err, errLastOwnerProtected) {
+		return web.Invalid("family_role_id", "At least one active member must retain the Owner role.")
 	}
 	if err != nil {
 		return web.Fail(err)
 	}
 
-	legacyRole := legacyRoleFor(role)
-	if err := model.Update(r, &membership, db.Values{
-		"family_role_id": role.ID,
-		"role":           legacyRole,
-		"updated_at":     date.Now(r),
-	}); err != nil {
-		return web.Fail(err)
-	}
-
-	return web.Back().With("success", fmt.Sprintf("Assigned %s to %s.", role.Name, membership.DisplayName()))
+	return web.Back().With("success", fmt.Sprintf("Assigned %s to %s.", assignedRoleName, membership.DisplayName()))
 }
 
-func migrateLegacyRoles(r *web.Request, family *models.Family, builtIn map[string]*models.FamilyRole) error {
+func migrateLegacyRoles(ctx context.Context, family *models.Family, builtIn map[string]*models.FamilyRole) error {
 	unassigned, err := model.Query[models.FamilyMembership]().
 		WhereEq("family_id", family.ID).
 		WhereNull("family_role_id").
-		Get(r)
+		OrderBy("id").
+		Get(ctx)
 	if err != nil {
 		return err
 	}
-	now := date.Now(r)
+	now := date.Now(ctx)
 	for _, m := range unassigned {
 		var key string
 		switch m.Role {
 		case enums.RoleAdmin:
-			key = models.FamilyRoleSystemAdmin
+			if family.CreatedBy != nil && *family.CreatedBy == m.UserID {
+				key = models.FamilyRoleSystemOwner
+			} else {
+				key = models.FamilyRoleSystemAdmin
+			}
 		case enums.RoleFinancialSecretary:
 			key = models.FamilyRoleSystemFinancialSecretary
 		default:
@@ -407,11 +504,40 @@ func migrateLegacyRoles(r *web.Request, family *models.Family, builtIn map[strin
 		if target == nil {
 			continue
 		}
-		if err := model.Update(r, &m, db.Values{
+		if err := model.Update(ctx, &m, db.Values{
 			"family_role_id": target.ID,
 			"updated_at":     now,
 		}); err != nil {
 			return err
+		}
+	}
+
+	if ownerRole := builtIn[models.FamilyRoleSystemOwner]; ownerRole != nil {
+		hasOwner, err := model.Query[models.FamilyMembership]().
+			WhereEq("family_id", family.ID).
+			WhereNull("archived_at").
+			WhereEq("family_role_id", ownerRole.ID).
+			Exists(ctx)
+		if err != nil {
+			return err
+		}
+		if !hasOwner {
+			fallbackAdmin, err := model.Query[models.FamilyMembership]().
+				WhereEq("family_id", family.ID).
+				WhereNull("archived_at").
+				WhereEq("role", enums.RoleAdmin).
+				OrderBy("id").
+				First(ctx)
+			if err == nil {
+				if err := model.Update(ctx, &fallbackAdmin, db.Values{
+					"family_role_id": ownerRole.ID,
+					"updated_at":     now,
+				}); err != nil {
+					return err
+				}
+			} else if !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
 		}
 	}
 	return nil
@@ -428,7 +554,9 @@ func legacyRoleFor(role models.FamilyRole) enums.Role {
 			return enums.RoleMember
 		}
 	}
-	if role.HasPermission(enums.FamilyPermissionRolesManage) || role.HasPermission(enums.FamilyPermissionBranchesManage) {
+	if role.HasPermission(enums.FamilyPermissionRolesManage) ||
+		role.HasPermission(enums.FamilyPermissionBranchesManage) ||
+		role.HasPermission(enums.FamilyPermissionMembersManage) {
 		return enums.RoleAdmin
 	}
 	if role.HasPermission(enums.FamilyPermissionPaymentsRecord) || role.HasPermission(enums.FamilyPermissionReportsView) {

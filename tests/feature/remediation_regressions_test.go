@@ -4409,3 +4409,119 @@ func TestForeignFamilyCategoryRejectedInExpensesAndInvitations(t *testing.T) {
 		return m.FamilyName == famA.Name && strings.Contains(e.Subject, famA.Name)
 	})
 }
+
+func TestRoleAssignmentPreservesOwnerInvariant(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "Owner Guard Family", planID: &plan.ID})
+	creator, creatorMem := createUser(t, client, userOpts{name: "Creator Admin", role: enums.RoleAdmin, family: &fam})
+	if err := model.Update(ctx, &fam, db.Values{"created_by": creator.ID}); err != nil {
+		t.Fatalf("set created_by: %v", err)
+	}
+	coOwner, coOwnerMem := createUser(t, client, userOpts{name: "Co Owner", role: enums.RoleAdmin, family: &fam})
+	_, _ = createUser(t, client, userOpts{name: "Regular Member", role: enums.RoleMember, family: &fam})
+
+	client.ActingAs(&creator).
+		Get("/f/" + fam.Slug + "/roles").
+		AssertOK()
+
+	ownerRole, err := model.Query[models.FamilyRole]().
+		WhereEq("family_id", fam.ID).
+		WhereEq("system_key", models.FamilyRoleSystemOwner).
+		First(ctx)
+	if err != nil {
+		t.Fatalf("find owner role: %v", err)
+	}
+	adminRole, err := model.Query[models.FamilyRole]().
+		WhereEq("family_id", fam.ID).
+		WhereEq("system_key", models.FamilyRoleSystemAdmin).
+		First(ctx)
+	if err != nil {
+		t.Fatalf("find admin role: %v", err)
+	}
+	memberRole, err := model.Query[models.FamilyRole]().
+		WhereEq("family_id", fam.ID).
+		WhereEq("system_key", models.FamilyRoleSystemMember).
+		First(ctx)
+	if err != nil {
+		t.Fatalf("find member role: %v", err)
+	}
+
+	reloadedCreatorMem, err := model.Find[models.FamilyMembership](ctx, creatorMem.ID)
+	if err != nil || reloadedCreatorMem.FamilyRoleID == nil || *reloadedCreatorMem.FamilyRoleID != ownerRole.ID {
+		t.Fatalf("expected creator to have Owner role, got %+v (err=%v)", reloadedCreatorMem.FamilyRoleID, err)
+	}
+	reloadedCoOwnerMem, err := model.Find[models.FamilyMembership](ctx, coOwnerMem.ID)
+	if err != nil || reloadedCoOwnerMem.FamilyRoleID == nil || *reloadedCoOwnerMem.FamilyRoleID != adminRole.ID {
+		t.Fatalf("expected coOwner to have Admin role, got %+v (err=%v)", reloadedCoOwnerMem.FamilyRoleID, err)
+	}
+
+	// Promote coOwner to Owner.
+	client.ActingAs(&creator).
+		From("/f/"+fam.Slug+"/roles").
+		Put("/f/"+fam.Slug+"/roles/members/"+strconv.FormatInt(coOwnerMem.ID, 10)+"/role", url.Values{
+			"family_role_id": {strconv.FormatInt(ownerRole.ID, 10)},
+		}).
+		AssertRedirectBackWithoutErrors()
+
+	// Creator cannot be demoted even when another active Owner exists.
+	client.ActingAs(&creator).
+		From("/f/"+fam.Slug+"/roles").
+		Put("/f/"+fam.Slug+"/roles/members/"+strconv.FormatInt(creatorMem.ID, 10)+"/role", url.Values{
+			"family_role_id": {strconv.FormatInt(memberRole.ID, 10)},
+		}).
+		AssertRedirectBackWithErrors("family_role_id")
+
+	reloadedCreatorMem, err = model.Find[models.FamilyMembership](ctx, creatorMem.ID)
+	if err != nil || reloadedCreatorMem.FamilyRoleID == nil || *reloadedCreatorMem.FamilyRoleID != ownerRole.ID || reloadedCreatorMem.Role != enums.RoleAdmin {
+		t.Fatalf("expected creator to remain Owner/Admin, got role=%s family_role_id=%v (err=%v)", reloadedCreatorMem.Role, reloadedCreatorMem.FamilyRoleID, err)
+	}
+
+	// Non-creator Owner CAN be demoted while creator remains an active Owner.
+	client.ActingAs(&creator).
+		From("/f/"+fam.Slug+"/roles").
+		Put("/f/"+fam.Slug+"/roles/members/"+strconv.FormatInt(coOwnerMem.ID, 10)+"/role", url.Values{
+			"family_role_id": {strconv.FormatInt(memberRole.ID, 10)},
+		}).
+		AssertRedirectBackWithoutErrors()
+
+	reloadedCoOwnerMem, err = model.Find[models.FamilyMembership](ctx, coOwnerMem.ID)
+	if err != nil || reloadedCoOwnerMem.Role != enums.RoleMember {
+		t.Fatalf("expected coOwner membership to become member, got %s (err=%v)", reloadedCoOwnerMem.Role, err)
+	}
+	reloadedCoOwnerUser, err := model.Find[models.User](ctx, coOwner.ID)
+	if err != nil || reloadedCoOwnerUser.Role != enums.RoleMember {
+		t.Fatalf("expected coOwner user role to sync to member, got %s (err=%v)", reloadedCoOwnerUser.Role, err)
+	}
+
+	// Sole active Owner cannot be demoted even when CreatedBy is nil and an archived Owner exists.
+	fam2 := createFamily(t, client, familyOpts{name: "Sole Owner Family", planID: &plan.ID})
+	soleOwner, soleMem := createUser(t, client, userOpts{name: "Sole Owner", role: enums.RoleAdmin, family: &fam2})
+	_, archivedOwnerMem := createUser(t, client, userOpts{name: "Archived Owner", role: enums.RoleAdmin, family: &fam2})
+	fam2BuiltIn, err := finance.EnsureBuiltInRoles(ctx, &fam2)
+	if err != nil {
+		t.Fatalf("ensure built-in roles on fam2: %v", err)
+	}
+	fam2OwnerRole := fam2BuiltIn[models.FamilyRoleSystemOwner]
+	fam2MemberRole := fam2BuiltIn[models.FamilyRoleSystemMember]
+	if err := model.Update(ctx, archivedOwnerMem, db.Values{
+		"family_role_id": fam2OwnerRole.ID,
+		"archived_at":    time.Now().UTC(),
+	}); err != nil {
+		t.Fatalf("archive second owner: %v", err)
+	}
+
+	client.ActingAs(&soleOwner).
+		From("/f/"+fam2.Slug+"/roles").
+		Put("/f/"+fam2.Slug+"/roles/members/"+strconv.FormatInt(soleMem.ID, 10)+"/role", url.Values{
+			"family_role_id": {strconv.FormatInt(fam2MemberRole.ID, 10)},
+		}).
+		AssertRedirectBackWithErrors("family_role_id")
+
+	reloadedSoleMem, err := model.Find[models.FamilyMembership](ctx, soleMem.ID)
+	if err != nil || reloadedSoleMem.FamilyRoleID == nil || *reloadedSoleMem.FamilyRoleID != fam2OwnerRole.ID || reloadedSoleMem.Role != enums.RoleAdmin {
+		t.Fatalf("expected sole active owner to remain Owner/Admin, got role=%s family_role_id=%v (err=%v)", reloadedSoleMem.Role, reloadedSoleMem.FamilyRoleID, err)
+	}
+}
