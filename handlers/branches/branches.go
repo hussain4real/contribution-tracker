@@ -473,6 +473,31 @@ func enableFamilyBranches(ctx context.Context, family *models.Family) (models.Fa
 			}
 		}
 
+		branchTables := []string{
+			"contributions",
+			"payment_batches",
+			"expenses",
+			"fund_adjustments",
+			"campaigns",
+			"reconciliation_periods",
+			"report_schedules",
+			"report_artifacts",
+		}
+		for _, table := range branchTables {
+			if _, err := db.Table(table).
+				WhereEq("family_id", locked.ID).
+				WhereNull("branch_id").
+				Update(ctx, db.Values{"branch_id": existing.ID}); err != nil {
+				return err
+			}
+		}
+		if _, err := db.Table("report_deliveries").
+			WhereNull("branch_id").
+			WhereRaw("report_schedule_id IN (SELECT id FROM report_schedules WHERE family_id = ?)", locked.ID).
+			Update(ctx, db.Values{"branch_id": existing.ID}); err != nil {
+			return err
+		}
+
 		headOffice = existing
 		return nil
 	})

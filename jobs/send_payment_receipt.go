@@ -46,17 +46,44 @@ func (j SendPaymentReceipt) JobOptions() queue.Options {
 }
 
 func (j SendPaymentReceipt) Handle(ctx context.Context) error {
+	markUnavailable := func() error {
+		now := date.Now(ctx).UTC()
+		_, err := db.Table("payment_receipt_deliveries").
+			WhereEq("payment_batch_id", j.PaymentBatchID).
+			WhereEq("channel", j.Channel).
+			WhereIn("status", []string{"queued", "pending"}).
+			Update(ctx, db.Values{
+				"status":     "unavailable",
+				"updated_at": now,
+			})
+		return err
+	}
+
 	batch, err := model.Find[models.PaymentBatch](ctx, j.PaymentBatchID)
 	if err != nil {
-		return nil
+		return markUnavailable()
 	}
 	if err := model.Load(ctx, &batch, "family", "membership"); err != nil || batch.Family == nil || batch.Membership == nil {
-		return nil
+		return markUnavailable()
+	}
+	if batch.Family.IsArchived() || batch.Membership.IsArchived() {
+		return markUnavailable()
+	}
+	reversed, err := model.Query[models.FinancialReversal]().
+		WhereEq("family_id", batch.FamilyID).
+		WhereEq("reversible_type", models.PaymentBatchMorphType).
+		WhereEq("reversible_id", batch.ID).
+		Exists(ctx)
+	if err != nil {
+		return err
+	}
+	if reversed {
+		return markUnavailable()
 	}
 
 	member, err := model.Find[models.User](ctx, batch.Membership.UserID)
 	if err != nil {
-		return nil
+		return markUnavailable()
 	}
 
 	delivery, _, err := model.FirstOrCreate[models.PaymentReceiptDelivery](ctx,

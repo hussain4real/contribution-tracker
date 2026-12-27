@@ -3967,3 +3967,303 @@ func TestHouseholdCampaignPaymentPrefersActivePrimaryPayerAndSkipsArchived(t *te
 		t.Fatalf("batch2 membership = %v, want active fallback %d", batch2.FamilyMembershipID, secondActiveMem.ID)
 	}
 }
+
+func TestEnableFamilyBranchesBackfillsHistoricalRecordsToHeadOffice(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "Branch Backfill Family", planID: &plan.ID})
+	admin, mem := createUser(t, client, userOpts{role: enums.RoleAdmin, family: &fam})
+
+	otherFam := createFamily(t, client, familyOpts{name: "Other Branch Family", planID: &plan.ID})
+	otherAdmin, _ := createUser(t, client, userOpts{role: enums.RoleAdmin, family: &otherFam})
+
+	now := time.Now().UTC()
+	today := date.Of(now)
+	contrib := createContribution(t, client, fam, admin, now.Year(), int(now.Month()), 5000)
+	batch := models.PaymentBatch{
+		FamilyID:           fam.ID,
+		FamilyMembershipID: &mem.ID,
+		MemberName:         admin.Name,
+		TotalAmount:        5000,
+		PaidAt:             today,
+		Method:             enums.PaymentMethodCash,
+		Source:             enums.PaymentSourceManual,
+		RecordedBy:         &admin.ID,
+		ReceiptNumber:      1,
+		IdempotencyKey:     "bf-batch-1",
+	}
+	if err := model.Create(ctx, &batch); err != nil {
+		t.Fatalf("create batch: %v", err)
+	}
+	fid := fam.ID
+	exp := models.Expense{
+		FamilyID:    &fid,
+		Amount:      1200,
+		Description: "Historical expense",
+		SpentAt:     today,
+		RecordedBy:  &admin.ID,
+	}
+	if err := model.Create(ctx, &exp); err != nil {
+		t.Fatalf("create expense: %v", err)
+	}
+	otherFID := otherFam.ID
+	otherExp := models.Expense{
+		FamilyID:    &otherFID,
+		Amount:      900,
+		Description: "Other family expense",
+		SpentAt:     today,
+		RecordedBy:  &otherAdmin.ID,
+	}
+	if err := model.Create(ctx, &otherExp); err != nil {
+		t.Fatalf("create other expense: %v", err)
+	}
+	adj := models.FundAdjustment{
+		FamilyID:    &fid,
+		Amount:      400,
+		Description: "Historical adjustment",
+		RecordedAt:  today,
+		RecordedBy:  &admin.ID,
+	}
+	if err := model.Create(ctx, &adj); err != nil {
+		t.Fatalf("create adjustment: %v", err)
+	}
+	camp := models.Campaign{
+		FamilyID:       fam.ID,
+		Name:           "Historical Campaign",
+		Status:         enums.CampaignStatusDraft,
+		StartsOn:       today,
+		DueDate:        today,
+		IdempotencyKey: uuid.New().String(),
+		CreatedBy:      &admin.ID,
+	}
+	if err := model.Create(ctx, &camp); err != nil {
+		t.Fatalf("create campaign: %v", err)
+	}
+	period := models.ReconciliationPeriod{
+		FamilyID: fam.ID,
+		StartsAt: today,
+		EndsAt:   today,
+		Status:   enums.ReconciliationPeriodStatusOpen,
+	}
+	if err := model.Create(ctx, &period); err != nil {
+		t.Fatalf("create period: %v", err)
+	}
+	if err := db.Table("report_schedules").Insert(ctx, db.Values{
+		"family_id":   fam.ID,
+		"created_by":  admin.ID,
+		"name":        "Monthly",
+		"report_type": "contribution_register",
+		"format":      "pdf",
+		"filters":     `{}`,
+		"channels":    `["mail"]`,
+		"recipients":  `["admin@test.com"]`,
+		"frequency":   "monthly",
+		"timezone":    "UTC",
+		"next_run_at": now,
+		"is_active":   true,
+		"created_at":  now,
+		"updated_at":  now,
+	}); err != nil {
+		t.Fatalf("insert report_schedule: %v", err)
+	}
+	sched, err := model.Query[models.ReportSchedule]().WhereEq("family_id", fam.ID).First(ctx)
+	if err != nil {
+		t.Fatalf("load report_schedule: %v", err)
+	}
+	if err := db.Table("report_artifacts").Insert(ctx, db.Values{
+		"uuid":         uuid.New().String(),
+		"family_id":    fam.ID,
+		"requested_by": admin.ID,
+		"type":         "contribution_register",
+		"format":       "pdf",
+		"filters":      `{}`,
+		"filter_hash":  "hash-bf-1",
+		"disk":         "local",
+		"path":         "reports/bf.pdf",
+		"filename":     "bf.pdf",
+		"mime_type":    "application/pdf",
+		"size":         128,
+		"created_at":   now,
+		"updated_at":   now,
+	}); err != nil {
+		t.Fatalf("insert report_artifact: %v", err)
+	}
+	if err := db.Table("report_deliveries").Insert(ctx, db.Values{
+		"uuid":               uuid.New().String(),
+		"report_schedule_id": sched.ID,
+		"period_start":       today.String(),
+		"period_end":         today.String(),
+		"channel":            "mail",
+		"recipient":          "admin@test.com",
+		"status":             "queued",
+		"idempotency_key":    "bf-del-1",
+		"created_at":         now,
+		"updated_at":         now,
+	}); err != nil {
+		t.Fatalf("insert report_delivery: %v", err)
+	}
+
+	client.ActingAs(&admin).
+		From("/f/"+fam.Slug+"/branches").
+		Post("/f/"+fam.Slug+"/branches/enable", nil).
+		AssertRedirectBackWithoutErrors()
+
+	hq, err := model.Query[models.FamilyBranch]().
+		WhereEq("family_id", fam.ID).
+		WhereEq("is_head_office", true).
+		First(ctx)
+	if err != nil {
+		t.Fatalf("find head office branch: %v", err)
+	}
+
+	for _, tc := range []struct {
+		table string
+		vals  db.Values
+	}{
+		{"contributions", db.Values{"id": contrib.ID, "branch_id": hq.ID}},
+		{"payment_batches", db.Values{"id": batch.ID, "branch_id": hq.ID}},
+		{"expenses", db.Values{"id": exp.ID, "branch_id": hq.ID}},
+		{"fund_adjustments", db.Values{"id": adj.ID, "branch_id": hq.ID}},
+		{"campaigns", db.Values{"id": camp.ID, "branch_id": hq.ID}},
+		{"reconciliation_periods", db.Values{"id": period.ID, "branch_id": hq.ID}},
+		{"report_schedules", db.Values{"id": sched.ID, "branch_id": hq.ID}},
+		{"report_artifacts", db.Values{"family_id": fam.ID, "branch_id": hq.ID}},
+		{"report_deliveries", db.Values{"report_schedule_id": sched.ID, "branch_id": hq.ID}},
+	} {
+		client.AssertDatabaseHas(tc.table, tc.vals)
+	}
+
+	// Other family's historical expense must remain untouched (branch_id NULL).
+	otherReload, err := model.Find[models.Expense](ctx, otherExp.ID)
+	if err != nil {
+		t.Fatalf("reload other expense: %v", err)
+	}
+	if otherReload.BranchID != nil {
+		t.Fatalf("other family expense branch_id = %v, want nil", otherReload.BranchID)
+	}
+}
+
+func TestSendPaymentReceiptSkipsAndMarksUnavailableWhenReversedOrArchived(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+	emails := mailtest.New(client)
+
+	var waHits atomic.Int32
+	waServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		waHits.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"messages":[{"id":"wamid.should.not.send"}]}`))
+	}))
+	defer waServer.Close()
+	services.From(ctx).WhatsApp = whatsapp.NewClient(whatsapp.Config{
+		BaseURL:       waServer.URL,
+		APIVersion:    "v25.0",
+		PhoneNumberID: "123456",
+		AccessToken:   "wa-test-token",
+		PaymentReceipt: whatsapp.TemplateConfig{
+			Name:     "payment_receipt",
+			Language: "en",
+		},
+	})
+
+	plan := createOrganizationPlan(t, client)
+	now := time.Now().UTC()
+	today := date.Of(now)
+	phone := "+2348055556666"
+
+	makeBatch := func(fam models.Family, mem models.FamilyMembership, user models.User, key string, channels ...string) models.PaymentBatch {
+		b := models.PaymentBatch{
+			FamilyID:           fam.ID,
+			FamilyMembershipID: &mem.ID,
+			MemberName:         user.Name,
+			TotalAmount:        2500,
+			PaidAt:             today,
+			Method:             enums.PaymentMethodCash,
+			Source:             enums.PaymentSourceManual,
+			RecordedBy:         &user.ID,
+			ReceiptNumber:      1,
+			IdempotencyKey:     key,
+		}
+		if err := model.Create(ctx, &b); err != nil {
+			t.Fatalf("create batch %s: %v", key, err)
+		}
+		for _, ch := range channels {
+			d := models.PaymentReceiptDelivery{
+				PaymentBatchID: b.ID,
+				Channel:        ch,
+				Status:         "queued",
+			}
+			if err := model.Create(ctx, &d); err != nil {
+				t.Fatalf("create delivery %s/%s: %v", key, ch, err)
+			}
+		}
+		return b
+	}
+
+	// 1. Reversed batch: neither mail nor WhatsApp is sent; both become unavailable.
+	revFam := createFamily(t, client, familyOpts{name: "Reversed Receipt Fam", planID: &plan.ID})
+	revUser, revMem := createUser(t, client, userOpts{role: enums.RoleMember, family: &revFam})
+	if err := model.Update(ctx, &revUser, db.Values{"whatsapp_phone": phone, "whatsapp_verified_at": now}); err != nil {
+		t.Fatalf("set whatsapp: %v", err)
+	}
+	revBatch := makeBatch(revFam, *revMem, revUser, "rcpt-rev-1", "mail", "whatsapp")
+	rev := models.FinancialReversal{
+		FamilyID:       revFam.ID,
+		ReversibleType: models.PaymentBatchMorphType,
+		ReversibleID:   revBatch.ID,
+		Reason:         "Duplicate entry",
+		ReversedBy:     &revUser.ID,
+	}
+	if err := model.Create(ctx, &rev); err != nil {
+		t.Fatalf("create reversal: %v", err)
+	}
+	for _, ch := range []string{"mail", "whatsapp"} {
+		if err := (jobs.SendPaymentReceipt{PaymentBatchID: revBatch.ID, Channel: ch}).Handle(ctx); err != nil {
+			t.Fatalf("Handle reversed %s: %v", ch, err)
+		}
+		client.AssertDatabaseHas("payment_receipt_deliveries", db.Values{
+			"payment_batch_id": revBatch.ID,
+			"channel":          ch,
+			"status":           "unavailable",
+		})
+	}
+
+	// 2. Archived membership: mail is skipped and marked unavailable.
+	archMemFam := createFamily(t, client, familyOpts{name: "Arch Mem Receipt Fam", planID: &plan.ID})
+	archMemUser, archMem := createUser(t, client, userOpts{role: enums.RoleMember, family: &archMemFam})
+	archMemBatch := makeBatch(archMemFam, *archMem, archMemUser, "rcpt-archmem-1", "mail")
+	if err := model.Update(ctx, archMem, db.Values{"archived_at": now}); err != nil {
+		t.Fatalf("archive membership: %v", err)
+	}
+	if err := (jobs.SendPaymentReceipt{PaymentBatchID: archMemBatch.ID, Channel: "mail"}).Handle(ctx); err != nil {
+		t.Fatalf("Handle archived membership: %v", err)
+	}
+	client.AssertDatabaseHas("payment_receipt_deliveries", db.Values{
+		"payment_batch_id": archMemBatch.ID,
+		"channel":          "mail",
+		"status":           "unavailable",
+	})
+
+	// 3. Archived family: mail is skipped and marked unavailable.
+	archFam := createFamily(t, client, familyOpts{name: "Arch Fam Receipt", planID: &plan.ID})
+	archFamUser, archFamMem := createUser(t, client, userOpts{role: enums.RoleMember, family: &archFam})
+	archFamBatch := makeBatch(archFam, *archFamMem, archFamUser, "rcpt-archfam-1", "mail")
+	if err := model.Update(ctx, &archFam, db.Values{"archived_at": now}); err != nil {
+		t.Fatalf("archive family: %v", err)
+	}
+	if err := (jobs.SendPaymentReceipt{PaymentBatchID: archFamBatch.ID, Channel: "mail"}).Handle(ctx); err != nil {
+		t.Fatalf("Handle archived family: %v", err)
+	}
+	client.AssertDatabaseHas("payment_receipt_deliveries", db.Values{
+		"payment_batch_id": archFamBatch.ID,
+		"channel":          "mail",
+		"status":           "unavailable",
+	})
+
+	emails.AssertNothingSent()
+	if waHits.Load() != 0 {
+		t.Fatalf("expected 0 WhatsApp calls for ineligible receipts, got %d", waHits.Load())
+	}
+}
