@@ -3530,3 +3530,116 @@ func TestArchivedFamilyPagePreservesSharedFamilySlug(t *testing.T) {
 				Etc()
 		})
 }
+
+func TestCommittedSpendDetailsMatchBudgetSummaryApprovalEligibility(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "Committed Budget Family", planID: &plan.ID})
+	settings := db.JSON[map[string]any]{V: map[string]any{
+		"enabled":   true,
+		"threshold": 1000,
+		"approvers": 1,
+	}}
+	if err := model.Update(ctx, &fam, db.Values{"expense_approval_settings": settings}); err != nil {
+		t.Fatalf("update approval settings: %v", err)
+	}
+	fam.ExpenseApprovalSettings = &settings
+
+	requester, _ := createUser(t, client, userOpts{name: "Requester", role: enums.RoleAdmin, family: &fam})
+	approver, _ := createUser(t, client, userOpts{name: "Approver", role: enums.RoleFinancialSecretary, family: &fam})
+
+	cat := models.ExpenseCategory{FamilyID: fam.ID, Name: "Utilities"}
+	if err := model.Create(ctx, &cat); err != nil {
+		t.Fatalf("create category: %v", err)
+	}
+
+	spentAt, _ := date.Parse("2026-03-10")
+	// 1. Fully approved request (1/1 independent approval).
+	approvedReq := models.ExpenseRequest{
+		FamilyID:          fam.ID,
+		RequestedBy:       &requester.ID,
+		ExpenseCategoryID: &cat.ID,
+		Amount:            3000,
+		Description:       "Approved generator fuel",
+		SpentAt:           spentAt,
+		Status:            "approved",
+		RequiredApprovals: 1,
+		IdempotencyKey:    uuid.New(),
+	}
+	// 2. Pending request awaiting approval (0/1).
+	pendingReq := models.ExpenseRequest{
+		FamilyID:          fam.ID,
+		RequestedBy:       &requester.ID,
+		ExpenseCategoryID: &cat.ID,
+		Amount:            4000,
+		Description:       "Pending repair quote",
+		SpentAt:           spentAt,
+		Status:            "submitted",
+		RequiredApprovals: 1,
+		IdempotencyKey:    uuid.New(),
+	}
+	// 3. Under-approved request (1/2 snapshotted approvals).
+	underApprovedReq := models.ExpenseRequest{
+		FamilyID:          fam.ID,
+		RequestedBy:       &requester.ID,
+		ExpenseCategoryID: &cat.ID,
+		Amount:            5000,
+		Description:       "Under-approved roofing quote",
+		SpentAt:           spentAt,
+		Status:            "submitted",
+		RequiredApprovals: 2,
+		IdempotencyKey:    uuid.New(),
+	}
+	for _, r := range []*models.ExpenseRequest{&approvedReq, &pendingReq, &underApprovedReq} {
+		if err := model.Create(ctx, r); err != nil {
+			t.Fatalf("create request %q: %v", r.Description, err)
+		}
+	}
+
+	for _, reqID := range []int64{approvedReq.ID, underApprovedReq.ID} {
+		app := models.ExpenseApproval{
+			FamilyID:         fam.ID,
+			ExpenseRequestID: reqID,
+			UserID:           approver.ID,
+			Decision:         "approved",
+		}
+		if err := model.Create(ctx, &app); err != nil {
+			t.Fatalf("create approval for req %d: %v", reqID, err)
+		}
+	}
+
+	rows, err := expenses.BudgetSummary(ctx, &fam, "2026-03")
+	if err != nil {
+		t.Fatalf("BudgetSummary: %v", err)
+	}
+	var summaryCommitted int64
+	for _, row := range rows {
+		if row.CategoryID != nil && *row.CategoryID == cat.ID {
+			summaryCommitted = row.Committed
+		}
+	}
+	if summaryCommitted != 3000 {
+		t.Fatalf("BudgetSummary committed = %d, want 3000", summaryCommitted)
+	}
+
+	client.ActingAs(&requester).
+		Get("/f/" + fam.Slug + "/expense-budgets/details?month=2026-03&category=" + int64ToStr(cat.ID) + "&kind=committed").
+		AssertOK().
+		AssertInertia("Expenses/BudgetDetails").
+		AssertInertiaMatches(func(j *webtest.JSON) {
+			j.Equals("total", 3000).
+				Scope("entries", func(e *webtest.JSON) {
+					e.Equals("total", 1).
+						Count("data", 1).
+						First("data", func(item *webtest.JSON) {
+							item.Equals("id", approvedReq.ID).
+								Equals("amount", 3000).
+								Etc()
+						}).
+						Etc()
+				}).
+				Etc()
+		})
+}

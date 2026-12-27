@@ -349,33 +349,20 @@ func BudgetDetails(r *web.Request) *web.Response {
 			}
 		})
 	} else {
+		committedIDs, committedTotal, err := expenses.CommittedRequestIDs(r, family, from, to, query.Category)
+		if err != nil {
+			return web.Fail(err)
+		}
+		total = committedTotal
 		q := model.Query[models.ExpenseRequest]().
 			WhereEq("family_id", family.ID).
-			WhereIn("status", []string{"submitted", "approved"}).
-			Where("spent_at", ">=", from).
-			Where("spent_at", "<", to).
-			WhereRaw("NOT EXISTS (SELECT 1 FROM expenses WHERE expense_request_id = expense_requests.id)").
-			WhereRaw("NOT EXISTS (SELECT 1 FROM expense_approvals WHERE expense_request_id = expense_requests.id AND decision = 'rejected')").
 			OrderByDesc("spent_at").
 			OrderByDesc("id")
-		if query.Category == nil {
-			q = q.WhereNull("expense_category_id")
+		if len(committedIDs) == 0 {
+			q = q.WhereRaw("1 = 0")
 		} else {
-			q = q.WhereEq("expense_category_id", *query.Category)
+			q = q.WhereIn("id", committedIDs)
 		}
-		sumQ := db.Table("expense_requests").
-			WhereEq("family_id", family.ID).
-			WhereIn("status", []string{"submitted", "approved"}).
-			Where("spent_at", ">=", from).
-			Where("spent_at", "<", to).
-			WhereRaw("NOT EXISTS (SELECT 1 FROM expenses WHERE expense_request_id = expense_requests.id)").
-			WhereRaw("NOT EXISTS (SELECT 1 FROM expense_approvals WHERE expense_request_id = expense_requests.id AND decision = 'rejected')")
-		if query.Category == nil {
-			sumQ = sumQ.WhereNull("expense_category_id")
-		} else {
-			sumQ = sumQ.WhereEq("expense_category_id", *query.Category)
-		}
-		total, _ = sumQ.Sum[int64](r, "amount")
 		page, err := q.Paginate(r, r.Page(20))
 		if err != nil {
 			return web.Fail(err)

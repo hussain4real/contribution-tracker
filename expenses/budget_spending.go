@@ -73,15 +73,11 @@ func BudgetSummary(ctx context.Context, family *models.Family, month string) ([]
 	var committedUncat int64
 	for i := range reqRows {
 		req := &reqRows[i]
-		cnt, err := ApprovedCount(ctx, req)
+		ok, err := isCommittedRequest(ctx, family, req)
 		if err != nil {
 			return nil, err
 		}
-		needed, err := RequiredForRequest(family, req)
-		if err != nil {
-			return nil, err
-		}
-		if cnt < needed {
+		if !ok {
 			continue
 		}
 		if req.ExpenseCategoryID == nil {
@@ -142,4 +138,55 @@ func BudgetSummary(ctx context.Context, family *models.Family, month string) ([]
 	})
 
 	return rows, nil
+}
+
+// CommittedRequestIDs returns the IDs and summed amount of approved, unpaid, unrejected
+// expense requests in [from, to) for categoryID (nil = uncategorized) that meet both their
+// snapshotted approval requirement and the family's current approval policy.
+func CommittedRequestIDs(ctx context.Context, family *models.Family, from, to string, categoryID *int64) ([]int64, int64, error) {
+	q := model.Query[models.ExpenseRequest]().
+		WhereEq("family_id", family.ID).
+		WhereIn("status", []string{"submitted", "approved"}).
+		Where("spent_at", ">=", from).
+		Where("spent_at", "<", to).
+		WhereRaw("NOT EXISTS (SELECT 1 FROM expenses WHERE expense_request_id = expense_requests.id)").
+		WhereRaw("NOT EXISTS (SELECT 1 FROM expense_approvals WHERE expense_request_id = expense_requests.id AND decision = 'rejected')")
+	if categoryID == nil {
+		q = q.WhereNull("expense_category_id")
+	} else {
+		q = q.WhereEq("expense_category_id", *categoryID)
+	}
+
+	reqRows, err := q.Get(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	ids := make([]int64, 0, len(reqRows))
+	var total int64
+	for i := range reqRows {
+		req := &reqRows[i]
+		ok, err := isCommittedRequest(ctx, family, req)
+		if err != nil {
+			return nil, 0, err
+		}
+		if !ok {
+			continue
+		}
+		ids = append(ids, req.ID)
+		total += req.Amount
+	}
+	return ids, total, nil
+}
+
+func isCommittedRequest(ctx context.Context, family *models.Family, req *models.ExpenseRequest) (bool, error) {
+	cnt, err := ApprovedCount(ctx, req)
+	if err != nil {
+		return false, err
+	}
+	needed, err := RequiredForRequest(family, req)
+	if err != nil {
+		return false, err
+	}
+	return cnt >= needed, nil
 }
