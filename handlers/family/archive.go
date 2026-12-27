@@ -117,24 +117,40 @@ func ArchiveExport(r *web.Request) *web.Response {
 	adjustments, _ := model.Query[models.FundAdjustment]().WhereEq("family_id", family.ID).Get(r)
 	schedules, _ := model.Query[models.ReportSchedule]().WhereEq("family_id", family.ID).With("deliveries").Get(r)
 	periods, _ := model.Query[models.ReconciliationPeriod]().WhereEq("family_id", family.ID).Get(r)
+	reconciliationImports, err := model.Query[models.ReconciliationImport]().
+		WhereEq("family_id", family.ID).
+		With("transactions.links").
+		Get(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	settlementGroups, err := model.Query[models.ProviderSettlementGroup]().
+		WhereEq("family_id", family.ID).
+		With("items").
+		Get(r)
+	if err != nil {
+		return web.Fail(err)
+	}
 
 	payload := map[string]any{
 		"exported_at": date.Now(r).UTC().Format("2006-01-02T15:04:05Z07:00"),
 		"family": map[string]any{
-			"meta":                   family,
-			"categories":             categories,
-			"memberships":            memberships,
-			"contributions":          contributions,
-			"payment_batches":        batches,
-			"expenses":               expenses,
-			"expense_categories":     expenseCats,
-			"expense_budgets":        expenseBudgets,
-			"expense_templates":      expenseTemplates,
-			"expense_requests":       expenseRequests,
-			"goals":                  goals,
-			"fund_adjustments":       adjustments,
-			"report_schedules":       schedules,
-			"reconciliation_periods": periods,
+			"meta":                       family,
+			"categories":                 categories,
+			"memberships":                memberships,
+			"contributions":              contributions,
+			"payment_batches":            batches,
+			"expenses":                   expenses,
+			"expense_categories":         expenseCats,
+			"expense_budgets":            expenseBudgets,
+			"expense_templates":          expenseTemplates,
+			"expense_requests":           expenseRequests,
+			"goals":                      goals,
+			"fund_adjustments":           adjustments,
+			"report_schedules":           schedules,
+			"reconciliation_imports":     reconciliationImports,
+			"reconciliation_periods":     periods,
+			"provider_settlement_groups": settlementGroups,
 		},
 	}
 

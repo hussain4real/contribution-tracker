@@ -2666,3 +2666,306 @@ func TestQueueContributionReminderCreatesDatabaseNotification(t *testing.T) {
 				Etc()
 		})
 }
+
+func TestPaystackOnlineSettlementQueuesReceiptsAndSkipsReplays(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+	queued := queuetest.New(client)
+
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "Paystack Receipt Family", planID: &plan.ID})
+	waMember, _ := createUser(t, client, userOpts{name: "WA Online Member", role: enums.RoleMember, family: &fam})
+	now := time.Now().UTC()
+	phone := "+2348011112222"
+	if err := model.Update(ctx, &waMember, db.Values{
+		"whatsapp_phone":       phone,
+		"whatsapp_verified_at": now,
+	}); err != nil {
+		t.Fatalf("update waMember: %v", err)
+	}
+	createContribution(t, client, fam, waMember, now.Year(), int(now.Month()), 5000)
+
+	gross := int64(500000)
+	txModel := models.PaystackTransaction{
+		Reference:       "ps_receipt_online_1",
+		UserID:          waMember.ID,
+		FamilyID:        fam.ID,
+		Type:            enums.TransactionTypeContribution,
+		Amount:          5000,
+		Status:          enums.TransactionStatusInitiated,
+		GrossAmountKobo: &gross,
+	}
+	if err := model.Create(ctx, &txModel); err != nil {
+		t.Fatalf("create txModel: %v", err)
+	}
+
+	svc := paystack.NewContributionSettlementService(nil)
+	providerData := map[string]any{
+		"status":  "success",
+		"amount":  float64(gross),
+		"fees":    float64(0),
+		"paid_at": now.Format(time.RFC3339),
+	}
+	settled, err := svc.Settle(ctx, txModel.Reference, providerData)
+	if err != nil {
+		t.Fatalf("Settle online contribution: %v", err)
+	}
+	if settled.PaymentBatchID == nil {
+		t.Fatal("expected PaymentBatchID on settled transaction")
+	}
+
+	client.AssertDatabaseHas("payment_receipt_deliveries", db.Values{
+		"payment_batch_id": *settled.PaymentBatchID,
+		"channel":          "mail",
+		"status":           "queued",
+	})
+	client.AssertDatabaseHas("payment_receipt_deliveries", db.Values{
+		"payment_batch_id": *settled.PaymentBatchID,
+		"channel":          "whatsapp",
+		"status":           "queued",
+	})
+	queued.AssertPushed(func(j queuetest.Job[jobs.SendPaymentReceipt]) bool {
+		return j.Job.PaymentBatchID == *settled.PaymentBatchID && j.Job.Channel == "mail"
+	})
+	queued.AssertPushed(func(j queuetest.Job[jobs.SendPaymentReceipt]) bool {
+		return j.Job.PaymentBatchID == *settled.PaymentBatchID && j.Job.Channel == "whatsapp"
+	})
+	queued.AssertPushedTimes[jobs.SendPaymentReceipt](2)
+
+	// Replaying settlement must NOT push duplicate receipt jobs.
+	if _, err := svc.Settle(ctx, txModel.Reference, providerData); err != nil {
+		t.Fatalf("Settle replay: %v", err)
+	}
+	queued.AssertPushedTimes[jobs.SendPaymentReceipt](2)
+
+	// Autopay for member without verified WhatsApp queues mail only and marks whatsapp unavailable.
+	mailOnlyMember, _ := createUser(t, client, userOpts{name: "Autopay Mail Only", role: enums.RoleMember, family: &fam})
+	createContribution(t, client, fam, mailOnlyMember, now.Year(), int(now.Month()), 3000)
+	autoGross := int64(300000)
+	autoTx := models.PaystackTransaction{
+		Reference:       "ps_receipt_autopay_1",
+		UserID:          mailOnlyMember.ID,
+		FamilyID:        fam.ID,
+		Type:            enums.TransactionTypeAutopay,
+		Amount:          3000,
+		Status:          enums.TransactionStatusInitiated,
+		GrossAmountKobo: &autoGross,
+	}
+	if err := model.Create(ctx, &autoTx); err != nil {
+		t.Fatalf("create autoTx: %v", err)
+	}
+	autoSettled, err := svc.Settle(ctx, autoTx.Reference, map[string]any{
+		"status":  "success",
+		"amount":  float64(autoGross),
+		"fees":    float64(0),
+		"paid_at": now.Format(time.RFC3339),
+	})
+	if err != nil {
+		t.Fatalf("Settle autopay: %v", err)
+	}
+	client.AssertDatabaseHas("payment_receipt_deliveries", db.Values{
+		"payment_batch_id": *autoSettled.PaymentBatchID,
+		"channel":          "mail",
+		"status":           "queued",
+	})
+	client.AssertDatabaseHas("payment_receipt_deliveries", db.Values{
+		"payment_batch_id": *autoSettled.PaymentBatchID,
+		"channel":          "whatsapp",
+		"status":           "unavailable",
+	})
+	queued.AssertPushedTimes[jobs.SendPaymentReceipt](3)
+}
+
+func TestArchiveExportIncludesBankReconciliationAndSettlementData(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "Archive Export Family", planID: &plan.ID})
+	admin, mem := createUser(t, client, userOpts{role: enums.RoleAdmin, family: &fam})
+
+	otherFam := createFamily(t, client, familyOpts{name: "Other Archive Family", planID: &plan.ID})
+	otherAdmin, _ := createUser(t, client, userOpts{role: enums.RoleAdmin, family: &otherFam})
+
+	today := date.Of(time.Now().UTC())
+	desc := "ARCHIVE-BANK-LINE"
+	ref := "ARCHIVE-REF-1"
+	imp := models.ReconciliationImport{
+		FamilyID:        fam.ID,
+		UploadedBy:      &admin.ID,
+		Disk:            "local",
+		Path:            "statements/archive.csv",
+		OriginalName:    "archive.csv",
+		MimeType:        "text/csv",
+		Size:            64,
+		FileFingerprint: "fp-archive-1",
+		Delimiter:       ",",
+		Headers:         db.JSON[[]string]{V: []string{"date", "amount"}},
+		PreviewRows:     db.JSON[[]map[string]*string]{V: []map[string]*string{}},
+		Status:          enums.ReconciliationImportStatusImported,
+		RowCount:        1,
+		ImportedCount:   1,
+	}
+	if err := model.Create(ctx, &imp); err != nil {
+		t.Fatalf("create imp: %v", err)
+	}
+	bt := models.BankTransaction{
+		FamilyID:               fam.ID,
+		ReconciliationImportID: imp.ID,
+		RowNumber:              1,
+		Direction:              enums.BankTransactionDirectionCredit,
+		TransactedAt:           today,
+		Amount:                 9500,
+		Reference:              &ref,
+		Description:            &desc,
+		RawData:                db.JSON[map[string]*string]{V: map[string]*string{"description": &desc}},
+		RowFingerprint:         "fp-archive-bt-1",
+		Status:                 enums.ReconciliationStatusMatched,
+	}
+	if err := model.Create(ctx, &bt); err != nil {
+		t.Fatalf("create bt: %v", err)
+	}
+	batch := models.PaymentBatch{
+		FamilyID:           fam.ID,
+		FamilyMembershipID: &mem.ID,
+		MemberName:         admin.Name,
+		TotalAmount:        9500,
+		PaidAt:             today,
+		Method:             enums.PaymentMethodPaystack,
+		Source:             enums.PaymentSourcePaystack,
+		RecordedBy:         &admin.ID,
+		ReceiptNumber:      1,
+		IdempotencyKey:     "archive-batch-1",
+	}
+	if err := model.Create(ctx, &batch); err != nil {
+		t.Fatalf("create batch: %v", err)
+	}
+	link := models.ReconciliationLink{
+		FamilyID:          fam.ID,
+		BankTransactionID: bt.ID,
+		ReconcilableType:  models.PaymentBatchMorphType,
+		ReconcilableID:    batch.ID,
+		Amount:            9500,
+		CreatedBy:         &admin.ID,
+	}
+	if err := model.Create(ctx, &link); err != nil {
+		t.Fatalf("create link: %v", err)
+	}
+
+	psTx := models.PaystackTransaction{
+		Reference:      "ps_archive_1",
+		UserID:         admin.ID,
+		FamilyID:       fam.ID,
+		Type:           enums.TransactionTypeContribution,
+		Amount:         9500,
+		Status:         enums.TransactionStatusAllocated,
+		PaymentBatchID: &batch.ID,
+	}
+	if err := model.Create(ctx, &psTx); err != nil {
+		t.Fatalf("create psTx: %v", err)
+	}
+	group := models.ProviderSettlementGroup{
+		FamilyID:          fam.ID,
+		BankTransactionID: &bt.ID,
+		Provider:          "paystack",
+		Reference:         "SET-ARCHIVE-1",
+		SettledAt:         today,
+		GrossAmount:       10000,
+		FeeAmount:         500,
+		NetAmount:         9500,
+		CreatedBy:         &admin.ID,
+	}
+	if err := model.Create(ctx, &group); err != nil {
+		t.Fatalf("create group: %v", err)
+	}
+	item := models.ProviderSettlementItem{
+		ProviderSettlementGroupID: group.ID,
+		PaystackTransactionID:     psTx.ID,
+		PaymentBatchID:            batch.ID,
+		GrossAmount:               10000,
+		FeeAmount:                 500,
+		NetAmount:                 9500,
+	}
+	if err := model.Create(ctx, &item); err != nil {
+		t.Fatalf("create item: %v", err)
+	}
+
+	// Other family records must NOT leak into fam's archive export.
+	otherImp := models.ReconciliationImport{
+		FamilyID:        otherFam.ID,
+		UploadedBy:      &otherAdmin.ID,
+		Disk:            "local",
+		Path:            "statements/other.csv",
+		OriginalName:    "other.csv",
+		MimeType:        "text/csv",
+		Size:            32,
+		FileFingerprint: "fp-archive-other",
+		Delimiter:       ",",
+		Headers:         db.JSON[[]string]{V: []string{"date"}},
+		PreviewRows:     db.JSON[[]map[string]*string]{V: []map[string]*string{}},
+		Status:          enums.ReconciliationImportStatusImported,
+	}
+	if err := model.Create(ctx, &otherImp); err != nil {
+		t.Fatalf("create otherImp: %v", err)
+	}
+	otherGroup := models.ProviderSettlementGroup{
+		FamilyID:    otherFam.ID,
+		Provider:    "paystack",
+		Reference:   "SET-OTHER-1",
+		SettledAt:   today,
+		GrossAmount: 1000,
+		FeeAmount:   0,
+		NetAmount:   1000,
+		CreatedBy:   &otherAdmin.ID,
+	}
+	if err := model.Create(ctx, &otherGroup); err != nil {
+		t.Fatalf("create otherGroup: %v", err)
+	}
+
+	res := client.ActingAs(&admin).
+		Get("/f/" + fam.Slug + "/family/archive/export").
+		AssertOK()
+
+	var exported struct {
+		Family struct {
+			ReconciliationImports []struct {
+				ID           int64 `json:"id"`
+				Transactions []struct {
+					ID    int64 `json:"id"`
+					Links []struct {
+						ID     int64 `json:"id"`
+						Amount int64 `json:"amount"`
+					} `json:"links"`
+				} `json:"transactions"`
+			} `json:"reconciliation_imports"`
+			ProviderSettlementGroups []struct {
+				ID    int64 `json:"id"`
+				Items []struct {
+					ID        int64 `json:"id"`
+					NetAmount int64 `json:"net_amount"`
+				} `json:"items"`
+			} `json:"provider_settlement_groups"`
+		} `json:"family"`
+	}
+	if err := json.Unmarshal([]byte(res.Body), &exported); err != nil {
+		t.Fatalf("unmarshal archive export: %v", err)
+	}
+
+	if len(exported.Family.ReconciliationImports) != 1 || exported.Family.ReconciliationImports[0].ID != imp.ID {
+		t.Fatalf("reconciliation_imports = %+v, want single import id=%d", exported.Family.ReconciliationImports, imp.ID)
+	}
+	txs := exported.Family.ReconciliationImports[0].Transactions
+	if len(txs) != 1 || txs[0].ID != bt.ID {
+		t.Fatalf("transactions = %+v, want single bt id=%d", txs, bt.ID)
+	}
+	if len(txs[0].Links) != 1 || txs[0].Links[0].ID != link.ID || txs[0].Links[0].Amount != 9500 {
+		t.Fatalf("links = %+v, want single link id=%d amount=9500", txs[0].Links, link.ID)
+	}
+	groups := exported.Family.ProviderSettlementGroups
+	if len(groups) != 1 || groups[0].ID != group.ID {
+		t.Fatalf("provider_settlement_groups = %+v, want single group id=%d", groups, group.ID)
+	}
+	if len(groups[0].Items) != 1 || groups[0].Items[0].ID != item.ID || groups[0].Items[0].NetAmount != 9500 {
+		t.Fatalf("settlement items = %+v, want single item id=%d net=9500", groups[0].Items, item.ID)
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sort"
 	"strconv"
 	"time"
@@ -20,6 +21,16 @@ import (
 	"app/models"
 	"app/reconciliation"
 )
+
+// PaymentReceiptDispatcher queues a payment receipt delivery job after settlement commits.
+type PaymentReceiptDispatcher func(ctx context.Context, paymentBatchID int64, channel string) error
+
+var paymentReceiptDispatcher PaymentReceiptDispatcher
+
+// RegisterPaymentReceiptDispatcher registers the queue dispatcher used after online contribution settlement.
+func RegisterPaymentReceiptDispatcher(fn PaymentReceiptDispatcher) {
+	paymentReceiptDispatcher = fn
+}
 
 type ContributionSettlementService struct {
 	autopayCalc *AutopayChargeCalculator
@@ -103,6 +114,8 @@ func (s *ContributionSettlementService) RecordProviderFailure(ctx context.Contex
 
 func (s *ContributionSettlementService) Settle(ctx context.Context, reference string, providerData map[string]any) (models.PaystackTransaction, error) {
 	var result models.PaystackTransaction
+	var receiptBatchID int64
+	var receiptChannels []string
 
 	err := db.Transaction(ctx, func(ctx context.Context) error {
 		txModel, err := model.Query[models.PaystackTransaction]().
@@ -192,9 +205,17 @@ func (s *ContributionSettlementService) Settle(ctx context.Context, reference st
 				return err
 			}
 		} else {
-			batchID, err = recordContributionBatch(ctx, &family, &member, &txModel, paidDate, optionalInt64(metadata["target_year"]), optionalInt64(metadata["target_month"]))
+			var created bool
+			batchID, created, err = recordContributionBatch(ctx, &family, &member, &txModel, paidDate, optionalInt64(metadata["target_year"]), optionalInt64(metadata["target_month"]))
 			if err != nil {
 				return err
+			}
+			if created {
+				receiptBatchID = batchID
+				receiptChannels = []string{"mail"}
+				if member.HasVerifiedWhatsApp() {
+					receiptChannels = append(receiptChannels, "whatsapp")
+				}
 			}
 		}
 
@@ -254,18 +275,36 @@ func (s *ContributionSettlementService) Settle(ctx context.Context, reference st
 		return models.PaystackTransaction{}, err
 	}
 
+	if receiptBatchID > 0 && paymentReceiptDispatcher != nil {
+		for _, ch := range receiptChannels {
+			if dispatchErr := paymentReceiptDispatcher(ctx, receiptBatchID, ch); dispatchErr != nil {
+				slog.WarnContext(ctx, "failed to dispatch online payment receipt job", "payment_batch_id", receiptBatchID, "channel", ch, "error", dispatchErr)
+				now := date.Now(ctx).UTC()
+				_, _ = db.Table("payment_receipt_deliveries").
+					WhereEq("payment_batch_id", receiptBatchID).
+					WhereEq("channel", ch).
+					WhereEq("status", "queued").
+					Update(ctx, db.Values{
+						"status":     "failed",
+						"failed_at":  now,
+						"updated_at": now,
+					})
+			}
+		}
+	}
+
 	return result, nil
 }
 
-func recordContributionBatch(ctx context.Context, family *models.Family, member *models.User, txModel *models.PaystackTransaction, paidDate date.Date, targetYear, targetMonth *int64) (int64, error) {
+func recordContributionBatch(ctx context.Context, family *models.Family, member *models.User, txModel *models.PaystackTransaction, paidDate date.Date, targetYear, targetMonth *int64) (int64, bool, error) {
 	idempotencyKey := "paystack:" + txModel.Reference
 	existing, err := model.Query[models.PaymentBatch]().WhereEq("idempotency_key", idempotencyKey).First(ctx)
 	if err == nil && existing.ID != 0 {
-		return existing.ID, nil
+		return existing.ID, false, nil
 	}
 
 	if err := reconciliation.EnsureDateIsWritable(ctx, family.ID, paidDate); err != nil {
-		return 0, err
+		return 0, false, err
 	}
 
 	now := date.Now(ctx).UTC()
@@ -273,13 +312,13 @@ func recordContributionBatch(ctx context.Context, family *models.Family, member 
 	maxPeriod := int64(maxDate.Year()*100) + int64(maxDate.Month())
 	if targetYear != nil && targetMonth != nil {
 		if (*targetYear)*100+*targetMonth > maxPeriod {
-			return 0, errors.New("the payment exceeds the six-month advance-payment limit")
+			return 0, false, errors.New("the payment exceeds the six-month advance-payment limit")
 		}
 	}
 
 	receiptNum, err := nextReceiptNumber(ctx, family.ID)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	membership, _ := findMembership(ctx, family.ID, member.ID)
 	var membershipID, branchID *int64
@@ -315,10 +354,10 @@ func recordContributionBatch(ctx context.Context, family *models.Family, member 
 		IdempotencyKey:     idempotencyKey,
 	}
 	if err := model.Create(ctx, &batch); err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	if _, err := audit.RecordPaymentBatchPosted(ctx, &batch); err != nil {
-		return 0, err
+		return 0, false, err
 	}
 
 	allContribs, err := model.Query[models.Contribution]().
@@ -331,7 +370,7 @@ func recordContributionBatch(ctx context.Context, family *models.Family, member 
 		LockForUpdate().
 		Get(ctx)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 
 	byPeriod := make(map[int64]*models.Contribution, len(allContribs))
@@ -399,7 +438,7 @@ func recordContributionBatch(ctx context.Context, family *models.Family, member 
 		if err != nil {
 			// Only fail if no existing unpaid balance can absorb the target period.
 			if len(pending) == 0 {
-				return 0, err
+				return 0, false, err
 			}
 		} else if target.RemainingAmount() > 0 && !hasContrib(target.ID) {
 			pending = append(pending, target)
@@ -413,7 +452,7 @@ func recordContributionBatch(ctx context.Context, family *models.Family, member 
 		}
 		c, err := resolveOrCreate(y, m)
 		if err != nil {
-			return 0, err
+			return 0, false, err
 		}
 		pending = append(pending, c)
 	}
@@ -456,7 +495,7 @@ func recordContributionBatch(ctx context.Context, family *models.Family, member 
 
 	for _, c := range pending {
 		if err := allocate(c); err != nil {
-			return 0, err
+			return 0, false, err
 		}
 		if remaining <= 0 {
 			break
@@ -472,17 +511,38 @@ func recordContributionBatch(ctx context.Context, family *models.Family, member 
 				break
 			}
 			if err := allocate(c); err != nil {
-				return 0, err
+				return 0, false, err
 			}
 			cursor = cursor.AddDate(0, 1, 0)
 		}
 	}
 
 	if remaining > 0 {
-		return 0, errors.New("unable to allocate the full Paystack payment amount across eligible contribution periods")
+		return 0, false, errors.New("unable to allocate the full Paystack payment amount across eligible contribution periods")
 	}
 
-	return batch.ID, nil
+	waStatus := "unavailable"
+	if member.HasVerifiedWhatsApp() {
+		waStatus = "queued"
+	}
+	for _, ch := range []struct {
+		channel string
+		status  string
+	}{
+		{"mail", "queued"},
+		{"whatsapp", waStatus},
+	} {
+		del := models.PaymentReceiptDelivery{
+			PaymentBatchID: batch.ID,
+			Channel:        ch.channel,
+			Status:         ch.status,
+		}
+		if err := model.Create(ctx, &del); err != nil {
+			return 0, false, err
+		}
+	}
+
+	return batch.ID, true, nil
 }
 
 func recordCampaignBatch(ctx context.Context, family *models.Family, member *models.User, obligationID int64, txModel *models.PaystackTransaction, paidDate date.Date) (int64, error) {

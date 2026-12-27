@@ -14,10 +14,21 @@ import (
 
 	"app/mails"
 	"app/models"
+	"app/paystack"
 	"app/reports"
 	"app/services"
 	"app/whatsapp"
 )
+
+func init() {
+	paystack.RegisterPaymentReceiptDispatcher(func(ctx context.Context, paymentBatchID int64, channel string) error {
+		_, err := queue.Dispatch(ctx, SendPaymentReceipt{
+			PaymentBatchID: paymentBatchID,
+			Channel:        channel,
+		})
+		return err
+	})
+}
 
 type SendPaymentReceipt struct {
 	PaymentBatchID int64
