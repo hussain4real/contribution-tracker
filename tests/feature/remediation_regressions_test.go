@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"uuid"
 
 	backup "github.com/spatie/laravel-backup-go"
 	"go.laravel.com/crypt"
@@ -1617,4 +1618,80 @@ func TestPaystackContributionSettlementRecordsAuditEvents(t *testing.T) {
 		"auditable_type": "expense",
 		"auditable_id":   *settled.FeeExpenseID,
 	})
+}
+
+func TestGenerateExpenseDraftsChecksEligibilityAndPreservesDayOfMonth(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+
+	freePlan := createFreePlan(t, client)
+	orgPlan := createOrganizationPlan(t, client)
+
+	freeFam := createFamily(t, client, familyOpts{name: "Free Draft Family", planID: &freePlan.ID})
+	suspendedFam := createFamily(t, client, familyOpts{name: "Suspended Draft Family", planID: &orgPlan.ID, suspended: true})
+	eligibleFam := createFamily(t, client, familyOpts{name: "Eligible Draft Family", planID: &orgPlan.ID})
+
+	feb15 := date.Date{Year: 2026, Month: time.February, Day: 15}
+	feb28 := date.Date{Year: 2026, Month: time.February, Day: 28}
+
+	freeTpl := models.ExpenseTemplate{
+		FamilyID:       freeFam.ID,
+		Amount:         1500,
+		Description:    "Free plan recurring",
+		DayOfMonth:     15,
+		NextRunOn:      &feb15,
+		IdempotencyKey: uuid.New(),
+	}
+	if err := model.Create(ctx, &freeTpl); err != nil {
+		t.Fatalf("create freeTpl: %v", err)
+	}
+	suspTpl := models.ExpenseTemplate{
+		FamilyID:       suspendedFam.ID,
+		Amount:         2000,
+		Description:    "Suspended recurring",
+		DayOfMonth:     15,
+		NextRunOn:      &feb15,
+		IdempotencyKey: uuid.New(),
+	}
+	if err := model.Create(ctx, &suspTpl); err != nil {
+		t.Fatalf("create suspTpl: %v", err)
+	}
+	eligibleTpl := models.ExpenseTemplate{
+		FamilyID:       eligibleFam.ID,
+		Amount:         3500,
+		Description:    "Month-end recurring",
+		DayOfMonth:     31,
+		NextRunOn:      &feb28,
+		IdempotencyKey: uuid.New(),
+	}
+	if err := model.Create(ctx, &eligibleTpl); err != nil {
+		t.Fatalf("create eligibleTpl: %v", err)
+	}
+
+	client.CommandArgs([]string{"expenses:generate-drafts", "--date=2026-02-28"}).AssertSuccessful()
+
+	// Only eligibleFam gets a draft.
+	client.AssertDatabaseCount("expense_requests", 1)
+	client.AssertDatabaseHas("expense_requests", db.Values{
+		"family_id":           eligibleFam.ID,
+		"expense_template_id": eligibleTpl.ID,
+		"status":              "draft",
+		"spent_at":            "2026-02-28",
+	})
+
+	// Ineligible templates must NOT advance.
+	freeReload, _ := model.Find[models.ExpenseTemplate](ctx, freeTpl.ID)
+	suspReload, _ := model.Find[models.ExpenseTemplate](ctx, suspTpl.ID)
+	if freeReload.NextRunOn == nil || freeReload.NextRunOn.String() != "2026-02-15" {
+		t.Fatalf("free template advanced unexpectedly: %v", freeReload.NextRunOn)
+	}
+	if suspReload.NextRunOn == nil || suspReload.NextRunOn.String() != "2026-02-15" {
+		t.Fatalf("suspended template advanced unexpectedly: %v", suspReload.NextRunOn)
+	}
+
+	// Eligible template configured for day 31 advances from clamped Feb 28 to Mar 31 (NOT Mar 28).
+	eligReload, _ := model.Find[models.ExpenseTemplate](ctx, eligibleTpl.ID)
+	if eligReload.NextRunOn == nil || eligReload.NextRunOn.String() != "2026-03-31" {
+		t.Fatalf("eligible template next_run_on = %v, want 2026-03-31", eligReload.NextRunOn)
+	}
 }

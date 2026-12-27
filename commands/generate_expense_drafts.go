@@ -3,13 +3,13 @@ package commands
 import (
 	"context"
 	"flag"
-	"uuid"
+	"time"
 
 	"go.laravel.com/console"
 	"go.laravel.com/date"
-	"go.laravel.com/db"
 	"go.laravel.com/model"
 
+	"app/expenses"
 	"app/models"
 )
 
@@ -44,6 +44,7 @@ func (cmd *GenerateExpenseDrafts) Run(ctx context.Context, c *console.Console) e
 	}
 
 	q := model.Query[models.ExpenseTemplate]().
+		WhereNotNull("next_run_on").
 		Where("next_run_on", "<=", targetDateStr).
 		OrderBy("id")
 	if cmd.familyID > 0 {
@@ -54,37 +55,17 @@ func (cmd *GenerateExpenseDrafts) Run(ctx context.Context, c *console.Console) e
 		return err
 	}
 
+	targetTime := time.Date(targetDate.Year, targetDate.Month, targetDate.Day, 0, 0, 0, 0, time.UTC)
 	generated := 0
 	for _, tpl := range templates {
 		if tpl.NextRunOn == nil || tpl.NextRunOn.After(targetDate) {
 			continue
 		}
-		runOn := *tpl.NextRunOn
-		err := db.Transaction(ctx, func(ctx context.Context) error {
-			templateID := tpl.ID
-			monthStart := date.Date{Year: runOn.Year, Month: runOn.Month, Day: 1}
-			req := models.ExpenseRequest{
-				FamilyID:          tpl.FamilyID,
-				ExpenseCategoryID: tpl.ExpenseCategoryID,
-				ExpenseTemplateID: &templateID,
-				TemplateMonth:     &monthStart,
-				Amount:            tpl.Amount,
-				Description:       tpl.Description,
-				SpentAt:           runOn,
-				Status:            "draft",
-				IdempotencyKey:    uuid.NewV7(),
-			}
-			if err := model.Create(ctx, &req); err != nil {
-				return err
-			}
-			nextRun := runOn.AddMonths(1)
-			_, err := db.Table("expense_templates").WhereEq("id", tpl.ID).Update(ctx, db.Values{
-				"next_run_on": nextRun.String(),
-				"updated_at":  date.Now(ctx).UTC(),
-			})
+		created, err := expenses.GenerateRecurringDraft(ctx, &tpl, targetTime)
+		if err != nil {
 			return err
-		})
-		if err == nil {
+		}
+		if created {
 			generated++
 		}
 	}
