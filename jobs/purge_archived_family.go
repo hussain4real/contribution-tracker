@@ -39,7 +39,7 @@ func (j PurgeArchivedFamily) Handle(ctx context.Context) error {
 	}
 
 	return db.Transaction(ctx, func(ctx context.Context) error {
-		locked, err := model.Find[models.Family](ctx, j.FamilyID)
+		locked, err := model.Query[models.Family]().WhereEq("id", j.FamilyID).LockForUpdate().First(ctx)
 		if err != nil || !locked.IsArchived() || locked.IsOnLegalHold() {
 			return nil
 		}
@@ -67,6 +67,29 @@ func (j PurgeArchivedFamily) Handle(ctx context.Context) error {
 			"expense_categories",
 		} {
 			_, _ = db.Table(table).WhereEq("family_id", locked.ID).Delete(ctx)
+		}
+
+		membershipIDs, err := db.Table("family_members").WhereEq("family_id", locked.ID).Pluck[int64](ctx, "id")
+		if err != nil {
+			return err
+		}
+		if len(membershipIDs) > 0 {
+			owners := make([]any, 0, len(membershipIDs))
+			for _, mid := range membershipIDs {
+				owners = append(owners, "family_membership:"+itoa(mid))
+			}
+			convIDs, err := db.Table("agent_conversations").WhereIn("user_id", owners).Pluck[any](ctx, "id")
+			if err != nil {
+				return err
+			}
+			if len(convIDs) > 0 {
+				if _, err := db.Table("agent_conversation_messages").WhereIn("conversation_id", convIDs).Delete(ctx); err != nil {
+					return err
+				}
+				if _, err := db.Table("agent_conversations").WhereIn("id", convIDs).Delete(ctx); err != nil {
+					return err
+				}
+			}
 		}
 
 		_, _ = db.Table("users").WhereEq("family_id", locked.ID).Update(ctx, db.Values{"family_id": nil})

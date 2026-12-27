@@ -1853,3 +1853,68 @@ func TestContributionReminderTracksDeliveryOutcomesAndRetries(t *testing.T) {
 		return j.Job.DeliveryID == waFailDel.ID
 	})
 }
+
+func TestPurgeArchivedFamilyDeletesMembershipAIConversations(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+
+	plan := createOrganizationPlan(t, client)
+	archivedFam := createFamily(t, client, familyOpts{name: "Purge AI Family", planID: &plan.ID, archived: true})
+	past := time.Now().UTC().Add(-24 * time.Hour)
+	if err := model.Update(ctx, &archivedFam, db.Values{"purge_after": past}); err != nil {
+		t.Fatalf("set purge_after: %v", err)
+	}
+	_, archivedMem := createUser(t, client, userOpts{role: enums.RoleAdmin, family: &archivedFam})
+
+	otherFam := createFamily(t, client, familyOpts{name: "Keep AI Family", planID: &plan.ID})
+	_, otherMem := createUser(t, client, userOpts{role: enums.RoleAdmin, family: &otherFam})
+
+	now := time.Now().UTC()
+	archivedOwner := "family_membership:" + int64ToStr(archivedMem.ID)
+	otherOwner := "family_membership:" + int64ToStr(otherMem.ID)
+
+	for _, tc := range []struct {
+		id    string
+		owner string
+	}{
+		{"conv-purge-1", archivedOwner},
+		{"conv-keep-1", otherOwner},
+	} {
+		if err := db.Table("agent_conversations").Insert(ctx, db.Values{
+			"id":         tc.id,
+			"user_id":    tc.owner,
+			"agent":      "family_assistant",
+			"title":      tc.id,
+			"created_at": now,
+			"updated_at": now,
+		}); err != nil {
+			t.Fatalf("insert conversation %s: %v", tc.id, err)
+		}
+		if err := db.Table("agent_conversation_messages").Insert(ctx, db.Values{
+			"id":              tc.id + "-m1",
+			"conversation_id": tc.id,
+			"user_id":         tc.owner,
+			"agent":           "family_assistant",
+			"role":            "user",
+			"status":          "completed",
+			"content":         "Secret chat",
+			"parts":           `[{"type":"text","text":"Secret chat"}]`,
+			"created_at":      now,
+			"updated_at":      now,
+		}); err != nil {
+			t.Fatalf("insert message %s: %v", tc.id, err)
+		}
+	}
+
+	if err := (jobs.PurgeArchivedFamily{FamilyID: archivedFam.ID}).Handle(ctx); err != nil {
+		t.Fatalf("PurgeArchivedFamily.Handle: %v", err)
+	}
+
+	client.AssertDatabaseMissing("families", db.Values{"id": archivedFam.ID})
+	client.AssertDatabaseMissing("agent_conversations", db.Values{"id": "conv-purge-1"})
+	client.AssertDatabaseMissing("agent_conversation_messages", db.Values{"conversation_id": "conv-purge-1"})
+
+	client.AssertDatabaseHas("families", db.Values{"id": otherFam.ID})
+	client.AssertDatabaseHas("agent_conversations", db.Values{"id": "conv-keep-1"})
+	client.AssertDatabaseHas("agent_conversation_messages", db.Values{"conversation_id": "conv-keep-1"})
+}
