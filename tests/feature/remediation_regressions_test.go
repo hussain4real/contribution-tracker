@@ -3505,3 +3505,28 @@ func TestInvitationRegistrationLocksAndRejectsReusedWhatsAppInvite(t *testing.T)
 		t.Fatal("expected capInv to remain unaccepted")
 	}
 }
+
+func TestArchivedFamilyPagePreservesSharedFamilySlug(t *testing.T) {
+	client := newDefaultClient(t)
+
+	plan := createOrganizationPlan(t, client)
+	archivedFam := createFamily(t, client, familyOpts{name: "Slug Preserved Archive", planID: &plan.ID, archived: true})
+	admin, _ := createUser(t, client, userOpts{role: enums.RoleAdmin, family: &archivedFam})
+
+	client.ActingAs(&admin).
+		Get("/f/" + archivedFam.Slug + "/family/archive").
+		AssertOK().
+		AssertInertia("Family/Archived").
+		AssertInertiaMatches(func(j *webtest.JSON) {
+			j.Scope("family", func(f *webtest.JSON) {
+				f.Equals("slug", archivedFam.Slug).Etc()
+			}).
+				Scope("archive", func(a *webtest.JSON) {
+					a.Equals("slug", archivedFam.Slug).
+						Equals("name", archivedFam.Name).
+						Has("archived_at").
+						Etc()
+				}).
+				Etc()
+		})
+}

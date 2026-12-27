@@ -46,8 +46,9 @@ func ArchiveShow(r *web.Request) *web.Response {
 	}
 
 	return inertia.Render("Family/Archived", inertia.Props{
-		"family": map[string]any{
+		"archive": map[string]any{
 			"name":           family.Name,
+			"slug":           family.Slug,
 			"archived_at":    archivedAt,
 			"purge_after":    purgeAfter,
 			"archive_reason": family.ArchiveReason,

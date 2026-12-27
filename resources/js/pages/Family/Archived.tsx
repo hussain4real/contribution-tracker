@@ -19,8 +19,9 @@ import { routes } from '@/lib/routes';
 import { formatDateTime } from '@/lib/utils';
 
 interface FamilyArchivedProps {
-    family: {
+    archive: {
         name: string;
+        slug: string;
         archived_at: string | null;
         purge_after: string | null;
         archive_reason: string | null;
@@ -28,9 +29,9 @@ interface FamilyArchivedProps {
     };
 }
 
-export default function FamilyArchived({ family: archivedFamily }: FamilyArchivedProps) {
+export default function FamilyArchived({ archive }: FamilyArchivedProps) {
     const { family, auth } = useAppProps();
-    const slug = family?.slug ?? '';
+    const slug = family?.slug ?? archive.slug;
     const isAdmin = auth.user?.role === 'admin';
 
     const [restoreOpen, setRestoreOpen] = useState(false);
@@ -53,12 +54,12 @@ export default function FamilyArchived({ family: archivedFamily }: FamilyArchive
     return (
         <AppLayout title="Family Archived">
             <PageHeader
-                title={`${archivedFamily.name} is Archived`}
+                title={`${archive.name} is Archived`}
                 description="Write operations are paused. Admins can export records or restore the family during the recovery window."
             />
 
             <div className="max-w-2xl space-y-6">
-                {archivedFamily.legal_hold && (
+                {archive.legal_hold && (
                     <Alert
                         variant="destructive"
                         title={
@@ -87,24 +88,22 @@ export default function FamilyArchived({ family: archivedFamily }: FamilyArchive
                         <dl className="grid gap-4 sm:grid-cols-2">
                             <div className="rounded-md border border-border/70 bg-muted/30 p-3.5">
                                 <dt className="text-xs font-medium text-muted-foreground">Archived at</dt>
-                                <dd className="mt-1 text-sm font-semibold">
-                                    {formatDateTime(archivedFamily.archived_at)}
-                                </dd>
+                                <dd className="mt-1 text-sm font-semibold">{formatDateTime(archive.archived_at)}</dd>
                             </div>
                             <div className="rounded-md border border-border/70 bg-muted/30 p-3.5">
                                 <dt className="text-xs font-medium text-muted-foreground">Scheduled purge after</dt>
                                 <dd className="mt-1 text-sm font-semibold">
-                                    {archivedFamily.legal_hold
+                                    {archive.legal_hold
                                         ? 'Suspended (legal hold)'
-                                        : formatDateTime(archivedFamily.purge_after)}
+                                        : formatDateTime(archive.purge_after)}
                                 </dd>
                             </div>
                         </dl>
 
-                        {archivedFamily.archive_reason && (
+                        {archive.archive_reason && (
                             <div>
                                 <p className="text-xs font-medium text-muted-foreground">Reason</p>
-                                <p className="mt-1 text-sm text-foreground">{archivedFamily.archive_reason}</p>
+                                <p className="mt-1 text-sm text-foreground">{archive.archive_reason}</p>
                             </div>
                         )}
 
@@ -133,7 +132,7 @@ export default function FamilyArchived({ family: archivedFamily }: FamilyArchive
                 open={restoreOpen}
                 onClose={() => setRestoreOpen(false)}
                 onConfirm={handleRestore}
-                title={`Restore ${archivedFamily.name}?`}
+                title={`Restore ${archive.name}?`}
                 description="Your family dashboard, contributions, and member access will become active again immediately."
                 confirmLabel="Restore workspace"
                 loading={restoring}
