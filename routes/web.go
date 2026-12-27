@@ -31,6 +31,7 @@ import (
 	"app/handlers/pay"
 	"app/handlers/paymentrisk"
 	"app/handlers/payments"
+	paymentreversals "app/handlers/payments/reversals"
 	"app/handlers/platform"
 	"app/handlers/proofs"
 	"app/handlers/public"
@@ -280,7 +281,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 			f.Get("/members/{member}/payments/create", payments.Create).Name("payments.create")
 			f.Post("/payments", payments.Store).Name("payments.store")
 			f.Post("/payments/review", payments.Review).Name("payments.review")
-			f.Post("/payment-batches/{payment_batch}/reverse", payments.Reverse).Name("payment-batches.reverse")
+			f.Post("/payment-batches/{payment_batch}/reverse", paymentreversals.Store).Name("payment-batches.reverse")
 			f.Get("/payment-batches/{payment_batch}/receipt", payments.Receipt).Name("payment-batches.receipt")
 			f.Middleware(middleware.ThrottlePerMinute(10)).
 				Post("/payment-receipt-deliveries/{delivery}/retry", payments.RetryReceiptDelivery).Name("payment-receipt-deliveries.retry")

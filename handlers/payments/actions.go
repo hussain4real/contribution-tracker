@@ -12,8 +12,6 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/queue"
 	"go.laravel.com/storage"
-	"go.laravel.com/validation"
-	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
 	"app/audit"
@@ -25,42 +23,6 @@ import (
 	"app/policies"
 	"app/reports"
 )
-
-type ReversalInput struct {
-	Reason string `json:"reason"`
-}
-
-func (f *ReversalInput) Rules() validation.Rules {
-	return validation.For(f,
-		rule.Field(&f.Reason, rule.Required, rule.Min(5), rule.Max(1000)),
-	)
-}
-
-func Reverse(r *web.Request) *web.Response {
-	user := models.CurrentUser(r)
-	if user == nil {
-		return web.Abort(http.StatusForbidden)
-	}
-
-	batch, err := model.FromRoute[models.PaymentBatch](r, "payment_batch")
-	if err != nil {
-		return web.Fail(err)
-	}
-	if err := auth.Authorize(r, policies.ReversePaymentBatch(&batch)); err != nil {
-		return web.Fail(err)
-	}
-
-	form, err := r.Validate[ReversalInput]()
-	if err != nil {
-		return web.Fail(err)
-	}
-
-	if _, err := finance.ReversePaymentBatch(r, &batch, user, form.Reason, nil); err != nil {
-		return web.Invalid("reason", err.Error())
-	}
-
-	return web.Back().With("success", "Payment receipt reversed. The original record remains in the audit trail.")
-}
 
 func Receipt(r *web.Request) *web.Response {
 	user := models.CurrentUser(r)

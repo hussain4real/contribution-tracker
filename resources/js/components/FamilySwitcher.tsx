@@ -13,7 +13,7 @@ export interface FamilySwitcherProps {
 export function FamilySwitcher({ collapsed = false, className }: FamilySwitcherProps) {
     const { family, families = [] } = useAppProps();
     const [open, setOpen] = useState(false);
-    const [switchingId, setSwitchingId] = useState<number | null>(null);
+    const [switchingSlug, setSwitchingSlug] = useState<string | null>(null);
     const containerRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
@@ -38,18 +38,18 @@ export function FamilySwitcher({ collapsed = false, className }: FamilySwitcherP
 
     const canSwitch = families.length > 1;
 
-    const handleSwitch = (familyId: number) => {
-        if (familyId === family.id) {
+    const handleSwitch = (slug: string) => {
+        if (slug === family.slug) {
             setOpen(false);
             return;
         }
-        setSwitchingId(familyId);
+        setSwitchingSlug(slug);
         router.post(
-            routes.settings.families.switch(familyId),
+            routes.settings.families.switch(slug),
             {},
             {
                 onFinish: () => {
-                    setSwitchingId(null);
+                    setSwitchingSlug(null);
                     setOpen(false);
                 },
             },
@@ -118,21 +118,21 @@ export function FamilySwitcher({ collapsed = false, className }: FamilySwitcherP
                         Your families
                     </p>
                     {families.map((option) => {
-                        const active = option.id === family.id;
+                        const active = option.slug === family.slug;
                         return (
                             <button
                                 key={option.id}
                                 type="button"
                                 role="option"
                                 aria-selected={active}
-                                disabled={switchingId !== null}
-                                onClick={() => handleSwitch(option.id)}
+                                disabled={switchingSlug !== null}
+                                onClick={() => handleSwitch(option.slug)}
                                 className={cn(
                                     'flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left text-sm transition-colors',
                                     active
                                         ? 'bg-accent/70 font-medium text-accent-foreground'
                                         : 'text-foreground hover:bg-muted',
-                                    switchingId === option.id && 'opacity-60',
+                                    switchingSlug === option.slug && 'opacity-60',
                                 )}
                             >
                                 <div className="min-w-0">
