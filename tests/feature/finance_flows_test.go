@@ -387,6 +387,47 @@ func TestCampaignCreateActivatePayAndWaive(t *testing.T) {
 	})
 }
 
+func TestHouseholdMembersAreReplacedOnlyByTheirFamilyAdmin(t *testing.T) {
+	client := newDefaultClient(t)
+	plan := createFamilyPlan(t, client)
+	family := createFamily(t, client, familyOpts{planID: &plan.ID})
+	other := createFamily(t, client, familyOpts{planID: &plan.ID})
+	admin, payer := createUser(t, client, userOpts{family: &family, role: enums.RoleAdmin})
+	member, replacement := createUser(t, client, userOpts{family: &family})
+	_, outsider := createUser(t, client, userOpts{family: &other})
+
+	index := "/f/" + family.Slug + "/households"
+	client.ActingAs(&admin).From(index).PostJSON(index, map[string]any{
+		"name":                        "Lagos",
+		"primary_payer_membership_id": payer.ID,
+	}).AssertRedirectBackWithoutErrors()
+	household, err := model.Query[models.Household]().WhereEq("family_id", family.ID).First(client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := index + "/" + strconv.FormatInt(household.ID, 10)
+	members := path + "/members"
+	payload := map[string]any{"membership_ids": []int64{replacement.ID, replacement.ID}}
+	client.ActingAs(&member).PutJSON(members, payload).AssertForbidden()
+	client.ActingAs(&admin).From(index).PutJSON(members, map[string]any{
+		"membership_ids": []int64{replacement.ID, outsider.ID},
+	}).AssertInvalid("membership_ids")
+	client.AssertDatabaseHas("household_memberships", db.Values{"household_id": household.ID, "family_membership_id": payer.ID})
+	client.AssertDatabaseMissing("household_memberships", db.Values{"family_membership_id": replacement.ID})
+	client.AssertDatabaseMissing("household_memberships", db.Values{"family_membership_id": outsider.ID})
+
+	client.ActingAs(&admin).From(index).PutJSON(members, payload).AssertRedirectBackWithoutErrors()
+	client.AssertDatabaseHas("household_memberships", db.Values{"household_id": household.ID, "family_membership_id": replacement.ID})
+	client.AssertDatabaseMissing("household_memberships", db.Values{"family_membership_id": payer.ID})
+	client.AssertDatabaseHas("households", db.Values{"id": household.ID, "primary_payer_membership_id": nil})
+	client.AssertDatabaseHas("audit_events", db.Values{"family_id": family.ID, "action": "household.members_synced"})
+
+	client.ActingAs(&admin).From(index).Post(path+"/archive", nil).AssertRedirectBackWithoutErrors()
+	client.AssertDatabaseMissing("household_memberships", db.Values{"household_id": household.ID})
+	client.AssertDatabaseHas("households", db.Values{"id": household.ID})
+	client.AssertDatabaseMissing("households", db.Values{"id": household.ID, "archived_at": nil})
+}
+
 func TestHouseholdsBranchesAndRoles(t *testing.T) {
 	client := newDefaultClient(t)
 	plan := createFamilyPlan(t, client)

@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
-	"slices"
 	"strings"
 
 	"go.laravel.com/auth"
@@ -31,16 +30,6 @@ type HouseholdForm struct {
 func (f *HouseholdForm) Rules() validation.Rules {
 	return validation.For(f,
 		rule.Field(&f.Name, rule.Required, rule.Max(255)),
-	)
-}
-
-type SyncMembersForm struct {
-	MembershipIDs []int64 `json:"membership_ids"`
-}
-
-func (f *SyncMembersForm) Rules() validation.Rules {
-	return validation.For(f,
-		rule.Field(&f.MembershipIDs, rule.Max(200)),
 	)
 }
 
@@ -210,7 +199,7 @@ func Store(r *web.Request) *web.Response {
 		}
 
 		if form.PrimaryPayerMembershipID != nil {
-			if msg, err := validateMembershipAvailable(ctx, family.ID, *form.PrimaryPayerMembershipID, nil); err != nil {
+			if msg, err := ValidateMembershipAvailable(ctx, family.ID, *form.PrimaryPayerMembershipID, nil); err != nil {
 				return err
 			} else if msg != "" {
 				fieldErrField, fieldErrMsg = "primary_payer_membership_id", msg
@@ -308,7 +297,7 @@ func Update(r *web.Request) *web.Response {
 
 		if form.PrimaryPayerMembershipID != nil {
 			allowID := locked.ID
-			if msg, err := validateMembershipAvailable(ctx, family.ID, *form.PrimaryPayerMembershipID, &allowID); err != nil {
+			if msg, err := ValidateMembershipAvailable(ctx, family.ID, *form.PrimaryPayerMembershipID, &allowID); err != nil {
 				return err
 			} else if msg != "" {
 				fieldErrField, fieldErrMsg = "primary_payer_membership_id", msg
@@ -373,106 +362,8 @@ func Update(r *web.Request) *web.Response {
 	return web.Back().With("success", "Household updated.")
 }
 
-// SyncMembers replaces the member links for a household.
-func SyncMembers(r *web.Request) *web.Response {
-	h, err := model.FromRoute[models.Household](r)
-	if err != nil {
-		return web.Fail(err)
-	}
-	if err := auth.Authorize(r, policies.UpdateHousehold(&h)); err != nil {
-		return web.Fail(err)
-	}
-
-	form, err := r.Validate[SyncMembersForm]()
-	if err != nil {
-		return web.Fail(err)
-	}
-
-	user := models.CurrentUser(r)
-	family := currentFamily(r, user)
-	if family == nil {
-		return web.Abort(http.StatusForbidden)
-	}
-
-	memberIDs := uniquePositiveIDs(form.MembershipIDs)
-	var fieldErrMsg string
-	err = db.Transaction(r, func(ctx context.Context) error {
-		locked, err := model.Query[models.Household]().WhereEq("id", h.ID).LockForUpdate().First(ctx)
-		if err != nil {
-			return err
-		}
-
-		allowID := locked.ID
-		for _, mid := range memberIDs {
-			if msg, err := validateMembershipAvailable(ctx, family.ID, mid, &allowID); err != nil {
-				return err
-			} else if msg != "" {
-				fieldErrMsg = msg
-				return errValidation
-			}
-		}
-
-		delQ := model.Query[models.HouseholdMembership]().WhereEq("household_id", locked.ID)
-		if len(memberIDs) > 0 {
-			delQ = delQ.WhereNotIn("family_membership_id", memberIDs)
-		}
-		if _, err := delQ.Delete(ctx); err != nil {
-			return err
-		}
-
-		for _, mid := range memberIDs {
-			exists, err := model.Query[models.HouseholdMembership]().
-				WhereEq("family_id", family.ID).
-				WhereEq("family_membership_id", mid).
-				Exists(ctx)
-			if err != nil {
-				return err
-			}
-			if !exists {
-				link := models.HouseholdMembership{
-					FamilyID:           family.ID,
-					HouseholdID:        locked.ID,
-					FamilyMembershipID: mid,
-				}
-				if err := model.Create(ctx, &link); err != nil {
-					return err
-				}
-			}
-		}
-
-		if locked.PrimaryPayerMembershipID != nil && !slices.Contains(memberIDs, *locked.PrimaryPayerMembershipID) {
-			if err := model.Update(ctx, &locked, db.Values{
-				"primary_payer_membership_id": nil,
-				"updated_at":                  date.Now(ctx),
-			}); err != nil {
-				return err
-			}
-		}
-
-		fid := family.ID
-		uid := user.ID
-		_, err = audit.Record(ctx, audit.Entry{
-			FamilyID:      &fid,
-			ActorID:       &uid,
-			Action:        "household.members_synced",
-			AuditableType: "household",
-			AuditableID:   locked.ID,
-			After:         map[string]any{"membership_ids": memberIDs},
-		})
-		return err
-	})
-	if errors.Is(err, errValidation) {
-		return web.Invalid("membership_ids", fieldErrMsg)
-	}
-	if err != nil {
-		return web.Fail(err)
-	}
-
-	return web.Back().With("success", "Household members updated.")
-}
-
-// Archive soft-archives a household and detaches all its members.
-func Archive(r *web.Request) *web.Response {
+// Destroy archives the household and detaches its members.
+func Destroy(r *web.Request) *web.Response {
 	h, err := model.FromRoute[models.Household](r)
 	if err != nil {
 		return web.Fail(err)
@@ -523,7 +414,7 @@ func Archive(r *web.Request) *web.Response {
 
 var errValidation = errors.New("validation failed")
 
-func validateMembershipAvailable(ctx context.Context, familyID, membershipID int64, allowHouseholdID *int64) (string, error) {
+func ValidateMembershipAvailable(ctx context.Context, familyID, membershipID int64, allowHouseholdID *int64) (string, error) {
 	m, err := model.Query[models.FamilyMembership]().
 		WhereEq("family_id", familyID).
 		WhereNull("archived_at").
@@ -551,22 +442,6 @@ func validateMembershipAvailable(ctx context.Context, familyID, membershipID int
 		return m.DisplayName() + " already belongs to another household.", nil
 	}
 	return "", nil
-}
-
-func uniquePositiveIDs(raw []int64) []int64 {
-	seen := make(map[int64]struct{}, len(raw))
-	out := make([]int64, 0, len(raw))
-	for _, id := range raw {
-		if id <= 0 {
-			continue
-		}
-		if _, ok := seen[id]; ok {
-			continue
-		}
-		seen[id] = struct{}{}
-		out = append(out, id)
-	}
-	return out
 }
 
 func currentFamily(r *web.Request, _ *models.User) *models.Family {

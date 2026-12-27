@@ -24,6 +24,7 @@ import (
 	"app/handlers/family"
 	"app/handlers/fundadjustments"
 	"app/handlers/households"
+	householdmembers "app/handlers/households/members"
 	"app/handlers/inbox"
 	"app/handlers/members"
 	"app/handlers/notifications"
@@ -418,8 +419,8 @@ func Web(route *routing.Router, cfg *config.Config) {
 				hh.Get("/", households.Index).Name("index")
 				hh.Post("/", households.Store).Name("store")
 				hh.Put("/{household}", households.Update).Name("update")
-				hh.Put("/{household}/members", households.SyncMembers).Name("members.sync")
-				hh.Post("/{household}/archive", households.Archive).Name("archive")
+				hh.Put("/{household}/members", householdmembers.Update).Name("members.sync")
+				hh.Post("/{household}/archive", households.Destroy).Name("archive")
 			})
 
 			// Branches
