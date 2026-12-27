@@ -1,11 +1,13 @@
 package reports
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -607,19 +609,37 @@ func ScheduleStore(r *web.Request) *web.Response {
 	if filters == nil {
 		filters = map[string]any{}
 	}
-	branchID := form.BranchID
+	delete(filters, "branch_ids")
+	requestedBranchID := form.BranchID
+	if requestedBranchID == nil {
+		requestedBranchID = extractInt64Filter(filters, "branch_id")
+	}
+
+	var branchID *int64
 	if family.BranchesEnabled {
-		branchIDs, err := finance.ResolveReadBranchIDs(r, user, family, branchID, true)
-		if err != nil {
-			return web.Fail(err)
+		branchIDs, err := finance.ResolveReadBranchIDs(r, user, family, requestedBranchID, true)
+		if errors.Is(err, finance.ErrBranchForbidden) {
+			return web.Abort(http.StatusForbidden)
 		}
-		if branchID == nil && len(branchIDs) > 0 {
+		if err != nil {
+			return web.Invalid("branch_id", err.Error())
+		}
+		if requestedBranchID != nil {
+			branchID = requestedBranchID
+		} else if branchIDs != nil {
+			if len(branchIDs) == 0 {
+				return web.Abort(http.StatusForbidden)
+			}
 			id := branchIDs[0]
 			branchID = &id
 		}
 		if branchID != nil {
 			filters["branch_id"] = *branchID
+		} else {
+			delete(filters, "branch_id")
 		}
+	} else {
+		delete(filters, "branch_id")
 	}
 
 	uid := user.ID
@@ -717,6 +737,35 @@ func currentFamily(r *web.Request, _ *models.User) *models.Family {
 		return nil
 	}
 	return family
+}
+
+func extractInt64Filter(filters map[string]any, key string) *int64 {
+	raw, ok := filters[key]
+	if !ok || raw == nil {
+		return nil
+	}
+	switch v := raw.(type) {
+	case float64:
+		if v > 0 {
+			id := int64(v)
+			return &id
+		}
+	case int:
+		if v > 0 {
+			id := int64(v)
+			return &id
+		}
+	case int64:
+		if v > 0 {
+			id := v
+			return &id
+		}
+	case string:
+		if n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64); err == nil && n > 0 {
+			return &n
+		}
+	}
+	return nil
 }
 
 func headline(s string) string {

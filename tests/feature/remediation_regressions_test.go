@@ -5110,3 +5110,112 @@ func TestFamilyArchiveExportIncludesUnbatchedAndReversedPayments(t *testing.T) {
 		t.Fatalf("expected both unbatched (1500) and reversed batched (2500) payments in archive export, got unbatched=%v reversed=%v", foundUnbatched, foundReversed)
 	}
 }
+
+func TestScheduleStoreRejectsEmptyAuthorizedBranchScope(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "Schedule Scope Family", planID: &plan.ID})
+	if err := model.Update(ctx, &fam, db.Values{"branches_enabled": true}); err != nil {
+		t.Fatalf("enable branches: %v", err)
+	}
+	headBranch := models.FamilyBranch{FamilyID: fam.ID, Name: "Head Office", Slug: "head-office", IsHeadOffice: true}
+	if err := model.Create(ctx, &headBranch); err != nil {
+		t.Fatalf("create head branch: %v", err)
+	}
+
+	customRole := models.FamilyRole{
+		FamilyID:    fam.ID,
+		Name:        "Branch Reporter",
+		Slug:        "branch-reporter",
+		IsSystem:    false,
+		AllBranches: boolPtr(false),
+		Permissions: db.JSON[[]string]{V: []string{
+			string(enums.FamilyPermissionReportsView),
+			string(enums.FamilyPermissionSchedulesManage),
+		}},
+	}
+	if err := model.Create(ctx, &customRole); err != nil {
+		t.Fatalf("create custom role: %v", err)
+	}
+
+	unassigned, unassignedMem := createUser(t, client, userOpts{name: "Unassigned Reporter", role: enums.RoleFinancialSecretary, family: &fam})
+	if err := model.Update(ctx, unassignedMem, db.Values{
+		"family_role_id":    customRole.ID,
+		"primary_branch_id": nil,
+	}); err != nil {
+		t.Fatalf("assign custom role: %v", err)
+	}
+	admin, _ := createUser(t, client, userOpts{name: "Schedule Scope Admin", role: enums.RoleAdmin, family: &fam})
+
+	schedURL := "/f/" + fam.Slug + "/reports/schedules"
+	fromURL := "/f/" + fam.Slug + "/reports"
+	basePayload := func(name string, filters map[string]any) map[string]any {
+		return map[string]any{
+			"name":        name,
+			"report_type": "contribution_register",
+			"format":      "csv",
+			"frequency":   "monthly",
+			"timezone":    "UTC",
+			"next_run_at": "2026-04-01T08:00",
+			"channels":    []string{"email"},
+			"recipients":  []string{"ops@familyfund.test"},
+			"filters":     filters,
+		}
+	}
+
+	// Unassigned restricted officer with no branch_id is denied.
+	client.ActingAs(&unassigned).
+		From(fromURL).
+		PostJSON(schedURL, basePayload("Unassigned No Branch", map[string]any{})).
+		AssertForbidden()
+
+	// Unassigned restricted officer smuggling filters.branch_id is also denied.
+	client.ActingAs(&unassigned).
+		From(fromURL).
+		PostJSON(schedURL, basePayload("Unassigned Smuggled Filter", map[string]any{"branch_id": headBranch.ID})).
+		AssertForbidden()
+
+	cnt, err := model.Query[models.ReportSchedule]().WhereEq("family_id", fam.ID).Count(ctx)
+	if err != nil || cnt != 0 {
+		t.Fatalf("expected 0 schedules for unassigned reporter, got %d (err=%v)", cnt, err)
+	}
+
+	// Once assigned to headBranch, the restricted officer creates a schedule scoped to headBranch.
+	if err := model.Update(ctx, unassignedMem, db.Values{"primary_branch_id": headBranch.ID}); err != nil {
+		t.Fatalf("assign primary_branch_id: %v", err)
+	}
+	client.ActingAs(&unassigned).
+		From(fromURL).
+		PostJSON(schedURL, basePayload("Assigned Reporter Schedule", map[string]any{})).
+		AssertRedirectBackWithoutErrors()
+
+	assignedSched, err := model.Query[models.ReportSchedule]().
+		WhereEq("family_id", fam.ID).
+		WhereEq("name", "Assigned Reporter Schedule").
+		First(ctx)
+	if err != nil {
+		t.Fatalf("find assigned schedule: %v", err)
+	}
+	if assignedSched.BranchID == nil || *assignedSched.BranchID != headBranch.ID {
+		t.Fatalf("expected assigned schedule branch_id=%d, got %v", headBranch.ID, assignedSched.BranchID)
+	}
+
+	// Unrestricted admin can still create a family-wide schedule (nil branch_id).
+	client.ActingAs(&admin).
+		From(fromURL).
+		PostJSON(schedURL, basePayload("Admin Family Wide Schedule", map[string]any{})).
+		AssertRedirectBackWithoutErrors()
+
+	adminSched, err := model.Query[models.ReportSchedule]().
+		WhereEq("family_id", fam.ID).
+		WhereEq("name", "Admin Family Wide Schedule").
+		First(ctx)
+	if err != nil {
+		t.Fatalf("find admin schedule: %v", err)
+	}
+	if adminSched.BranchID != nil {
+		t.Fatalf("expected admin family-wide schedule branch_id=nil, got %v", *adminSched.BranchID)
+	}
+}
