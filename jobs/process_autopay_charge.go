@@ -15,6 +15,7 @@ import (
 	"app/features"
 	"app/models"
 	"app/paystack"
+	"app/plans"
 	"app/services"
 )
 
@@ -36,7 +37,12 @@ func (j ProcessAutopayCharge) Handle(ctx context.Context) error {
 	}
 
 	family, err := model.Find[models.Family](ctx, j.FamilyID)
-	if err != nil || family.IsArchived() || !family.HasBankDetails() {
+	if err != nil || family.IsArchived() || family.IsSuspended() || !family.HasBankDetails() {
+		return nil
+	}
+
+	ent, err := plans.ForFamily(ctx, &family)
+	if err != nil || !plans.AllowsFrom(ent, plans.Autopay) {
 		return nil
 	}
 
@@ -50,6 +56,14 @@ func (j ProcessAutopayCharge) Handle(ctx context.Context) error {
 
 	user, err := model.Find[models.User](ctx, mandate.UserID)
 	if err != nil {
+		return nil
+	}
+	isMember, err := model.Query[models.FamilyMembership]().
+		WhereEq("family_id", family.ID).
+		WhereEq("user_id", user.ID).
+		WhereNull("archived_at").
+		Exists(ctx)
+	if err != nil || !isMember {
 		return nil
 	}
 

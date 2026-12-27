@@ -122,17 +122,20 @@ func Web(route *routing.Router, cfg *config.Config) {
 
 		authed.Post("/settings/families/{family}/switch", settings.FamilySwitch).Name("families.switch")
 
-		authed.Middleware(familymw.RequirePassword{}).Get("/settings/security", settings.SecurityEdit).Name("security.edit")
 		authed.Middleware(middleware.ThrottlePerMinute(6)).Put("/settings/password", settings.UpdatePassword).Name("user-password.update")
-		authed.Post("/settings/two-factor", settings.EnableTwoFactor).Name("two-factor.enable")
-		authed.Post("/settings/two-factor/confirm", settings.ConfirmTwoFactor).Name("two-factor.confirm")
-		authed.Delete("/settings/two-factor", settings.DisableTwoFactor).Name("two-factor.disable")
-		authed.Get("/settings/two-factor/recovery-codes", settings.RecoveryCodes).Name("two-factor.recovery-codes")
-		authed.Post("/settings/two-factor/recovery-codes", settings.RegenerateRecoveryCodes).Name("two-factor.recovery-codes.regenerate")
 
-		authed.Middleware(middleware.ThrottlePerMinute(6)).Post("/passkeys/register/options", authhandlers.PasskeyRegisterOptions).Name("passkeys.register.options")
-		authed.Middleware(middleware.ThrottlePerMinute(6)).Post("/passkeys/register", authhandlers.PasskeyRegisterStore).Name("passkeys.register")
-		authed.Delete("/passkeys/{passkey}", authhandlers.PasskeyDestroy).Name("passkeys.destroy")
+		authed.Middleware(familymw.RequirePassword{}).Group(func(sec *routing.Router) {
+			sec.Get("/settings/security", settings.SecurityEdit).Name("security.edit")
+			sec.Post("/settings/two-factor", settings.EnableTwoFactor).Name("two-factor.enable")
+			sec.Post("/settings/two-factor/confirm", settings.ConfirmTwoFactor).Name("two-factor.confirm")
+			sec.Delete("/settings/two-factor", settings.DisableTwoFactor).Name("two-factor.disable")
+			sec.Get("/settings/two-factor/recovery-codes", settings.RecoveryCodes).Name("two-factor.recovery-codes")
+			sec.Post("/settings/two-factor/recovery-codes", settings.RegenerateRecoveryCodes).Name("two-factor.recovery-codes.regenerate")
+
+			sec.Middleware(middleware.ThrottlePerMinute(6)).Post("/passkeys/register/options", authhandlers.PasskeyRegisterOptions).Name("passkeys.register.options")
+			sec.Middleware(middleware.ThrottlePerMinute(6)).Post("/passkeys/register", authhandlers.PasskeyRegisterStore).Name("passkeys.register")
+			sec.Delete("/passkeys/{passkey}", authhandlers.PasskeyDestroy).Name("passkeys.destroy")
+		})
 
 		authed.Get("/settings/appearance", settings.AppearanceEdit).Name("appearance.edit")
 

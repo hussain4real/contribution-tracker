@@ -267,10 +267,18 @@ func TestInvitationTwoFactorAndWhatsAppOTPDeliveries(t *testing.T) {
 		client := newDefaultClient(t)
 		ctx := client.Context()
 		emails := mailtest.New(client)
-		user, _ := createUser(t, client, userOpts{name: "2FA User"})
+		user, _ := createUser(t, client, userOpts{name: "2FA User", password: "Password123!@#"})
 
-		client.ActingAs(&user).
-			PostJSON("/settings/two-factor", map[string]any{}).
+		browser := client.NewBrowser()
+		browser.Post("/login", url.Values{
+			"email":    {user.Email},
+			"password": {"Password123!@#"},
+		}).AssertAuthenticatedAs(&user)
+		browser.Post("/user/confirm-password", url.Values{
+			"password": {"Password123!@#"},
+		})
+
+		browser.PostJSON("/settings/two-factor", map[string]any{}).
 			AssertOK()
 
 		reloaded, err := model.Find[models.User](ctx, user.ID)
@@ -286,13 +294,11 @@ func TestInvitationTwoFactorAndWhatsAppOTPDeliveries(t *testing.T) {
 			t.Fatalf("generate TOTP: %v", err)
 		}
 
-		client.ActingAs(&reloaded).
-			PostJSON("/settings/two-factor/confirm", map[string]any{"code": code}).
+		browser.PostJSON("/settings/two-factor/confirm", map[string]any{"code": code}).
 			AssertOK()
 		emails.AssertSentTimes[mails.TwoFactorRecoveryCodesMail](1)
 
-		client.ActingAs(&reloaded).
-			PostJSON("/settings/two-factor/recovery-codes", map[string]any{}).
+		browser.PostJSON("/settings/two-factor/recovery-codes", map[string]any{}).
 			AssertOK()
 		emails.AssertSentTimes[mails.TwoFactorRecoveryCodesMail](2)
 	})
@@ -830,4 +836,324 @@ func TestTemporaryPasswordMiddlewareEnforcement(t *testing.T) {
 	}
 
 	browser.Get("/f/" + fam.Slug + "/dashboard").AssertOK()
+}
+
+func TestPaystackSettlementAllocatesMultiplePeriodsAndRejectsUnallocatable(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "Multi Period Paystack", planID: &plan.ID})
+	member, _ := createUser(t, client, userOpts{role: enums.RoleMember, family: &fam})
+
+	now := time.Now().UTC()
+	next := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, 1, 0)
+	c1 := createContribution(t, client, fam, member, now.Year(), int(now.Month()), 2000)
+	c2 := createContribution(t, client, fam, member, next.Year(), int(next.Month()), 3000)
+
+	gross := int64(500000)
+	txModel := models.PaystackTransaction{
+		Reference:       "ps_multi_month_ok",
+		UserID:          member.ID,
+		FamilyID:        fam.ID,
+		Type:            enums.TransactionTypeContribution,
+		Amount:          5000,
+		Status:          enums.TransactionStatusInitiated,
+		GrossAmountKobo: &gross,
+		Metadata: &db.JSON[map[string]any]{V: map[string]any{
+			"target_year":  now.Year(),
+			"target_month": int(now.Month()),
+		}},
+	}
+	if err := model.Create(ctx, &txModel); err != nil {
+		t.Fatalf("create txModel: %v", err)
+	}
+
+	svc := paystack.NewContributionSettlementService(nil)
+	settled, err := svc.Settle(ctx, txModel.Reference, map[string]any{
+		"status":  "success",
+		"amount":  float64(gross),
+		"fees":    float64(0),
+		"paid_at": now.Format(time.RFC3339),
+	})
+	if err != nil {
+		t.Fatalf("Settle multi-month: %v", err)
+	}
+	if settled.Status != enums.TransactionStatusAllocated || settled.PaymentBatchID == nil {
+		t.Fatalf("settled status=%q batch=%v, want allocated with batch", settled.Status, settled.PaymentBatchID)
+	}
+
+	r1, err := model.Query[models.Contribution]().With("payments").Find(ctx, c1.ID)
+	if err != nil {
+		t.Fatalf("reload c1: %v", err)
+	}
+	r2, err := model.Query[models.Contribution]().With("payments").Find(ctx, c2.ID)
+	if err != nil {
+		t.Fatalf("reload c2: %v", err)
+	}
+	if r1.TotalPaid() != 2000 || r2.TotalPaid() != 3000 {
+		t.Fatalf("allocations c1=%d c2=%d, want 2000/3000", r1.TotalPaid(), r2.TotalPaid())
+	}
+
+	// Unallocatable excess (member has no category monthly amount and no remaining unpaid balance).
+	excessGross := int64(900000)
+	excessTx := models.PaystackTransaction{
+		Reference:       "ps_multi_month_excess",
+		UserID:          member.ID,
+		FamilyID:        fam.ID,
+		Type:            enums.TransactionTypeContribution,
+		Amount:          9000,
+		Status:          enums.TransactionStatusInitiated,
+		GrossAmountKobo: &excessGross,
+		Metadata: &db.JSON[map[string]any]{V: map[string]any{
+			"target_year":  now.Year(),
+			"target_month": int(now.Month()),
+		}},
+	}
+	if err := model.Create(ctx, &excessTx); err != nil {
+		t.Fatalf("create excessTx: %v", err)
+	}
+
+	if _, err := svc.Settle(ctx, excessTx.Reference, map[string]any{
+		"status":  "success",
+		"amount":  float64(excessGross),
+		"fees":    float64(0),
+		"paid_at": now.Format(time.RFC3339),
+	}); err == nil {
+		t.Fatal("expected Settle to fail when full amount cannot be allocated")
+	}
+
+	client.AssertDatabaseMissing("payment_batches", db.Values{"idempotency_key": "paystack:" + excessTx.Reference})
+	reloadedExcess, err := model.Find[models.PaystackTransaction](ctx, excessTx.ID)
+	if err != nil {
+		t.Fatalf("reload excessTx: %v", err)
+	}
+	if reloadedExcess.AllocatedAt != nil || reloadedExcess.Status != enums.TransactionStatusFailed {
+		t.Fatalf("excessTx status=%q allocated_at=%v, want failed/nil", reloadedExcess.Status, reloadedExcess.AllocatedAt)
+	}
+}
+
+func TestPaystackSettlementEnforcesClosedReconciliationPeriod(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "Closed Period Paystack", planID: &plan.ID})
+	admin, _ := createUser(t, client, userOpts{role: enums.RoleAdmin, family: &fam})
+	member, memberMembership := createUser(t, client, userOpts{role: enums.RoleMember, family: &fam})
+
+	// Close period covering 2026-01-01 through 2026-01-31.
+	client.ActingAs(&admin).
+		From("/f/"+fam.Slug+"/reconciliation").
+		Post("/f/"+fam.Slug+"/reconciliation/periods", url.Values{
+			"starts_at": {"2026-01-01"},
+			"ends_at":   {"2026-01-31"},
+		}).
+		AssertRedirectBackWithoutErrors()
+
+	period, err := model.Query[models.ReconciliationPeriod]().WhereEq("family_id", fam.ID).First(ctx)
+	if err != nil {
+		t.Fatalf("reconciliation period missing: %v", err)
+	}
+	client.ActingAs(&admin).
+		From("/f/"+fam.Slug+"/reconciliation").
+		Post("/f/"+fam.Slug+"/reconciliation/periods/"+int64ToStr(period.ID)+"/close", nil).
+		AssertRedirectBackWithoutErrors()
+
+	svc := paystack.NewContributionSettlementService(nil)
+
+	// 1. Contribution settlement inside closed period must fail and roll back.
+	createContribution(t, client, fam, member, 2026, 1, 2500)
+	cGross := int64(250000)
+	cTx := models.PaystackTransaction{
+		Reference:       "ps_closed_contrib",
+		UserID:          member.ID,
+		FamilyID:        fam.ID,
+		Type:            enums.TransactionTypeContribution,
+		Amount:          2500,
+		Status:          enums.TransactionStatusInitiated,
+		GrossAmountKobo: &cGross,
+	}
+	if err := model.Create(ctx, &cTx); err != nil {
+		t.Fatalf("create cTx: %v", err)
+	}
+	if _, err := svc.Settle(ctx, cTx.Reference, map[string]any{
+		"status":  "success",
+		"amount":  float64(cGross),
+		"fees":    float64(0),
+		"paid_at": "2026-01-15T12:00:00Z",
+	}); err == nil {
+		t.Fatal("expected contribution settlement in closed period to fail")
+	}
+	client.AssertDatabaseMissing("payment_batches", db.Values{"idempotency_key": "paystack:" + cTx.Reference})
+
+	// 2. Campaign settlement inside closed period must fail and roll back.
+	startsOn, _ := date.Parse("2026-01-01")
+	dueDate, _ := date.Parse("2026-02-01")
+	camp := models.Campaign{
+		FamilyID:            fam.ID,
+		Name:                "Closed Period Campaign",
+		Status:              enums.CampaignStatusActive,
+		ScheduleType:        enums.CampaignScheduleTypeOneTime,
+		AssignmentScope:     enums.CampaignAssignmentScopeAllMembers,
+		AmountPerObligation: 3000,
+		StartsOn:            startsOn,
+		DueDate:             dueDate,
+		CreatedBy:           &admin.ID,
+		IdempotencyKey:      "camp-closed-period-test",
+	}
+	if err := model.Create(ctx, &camp); err != nil {
+		t.Fatalf("create campaign: %v", err)
+	}
+	ob := models.CampaignObligation{
+		FamilyID:           fam.ID,
+		CampaignID:         camp.ID,
+		FamilyMembershipID: &memberMembership.ID,
+		SubjectType:        "family_membership",
+		SubjectName:        member.Name,
+		ExpectedAmount:     3000,
+		DueDate:            dueDate,
+		MaterializationKey: "camp-closed-ob-1",
+	}
+	if err := model.Create(ctx, &ob); err != nil {
+		t.Fatalf("create obligation: %v", err)
+	}
+	campGross := int64(300000)
+	campTx := models.PaystackTransaction{
+		Reference:       "ps_closed_campaign",
+		UserID:          member.ID,
+		FamilyID:        fam.ID,
+		Type:            enums.TransactionTypeCampaign,
+		Amount:          3000,
+		Status:          enums.TransactionStatusInitiated,
+		GrossAmountKobo: &campGross,
+		Metadata: &db.JSON[map[string]any]{V: map[string]any{
+			"campaign_obligation_id": ob.ID,
+		}},
+	}
+	if err := model.Create(ctx, &campTx); err != nil {
+		t.Fatalf("create campTx: %v", err)
+	}
+	if _, err := svc.Settle(ctx, campTx.Reference, map[string]any{
+		"status":  "success",
+		"amount":  float64(campGross),
+		"fees":    float64(0),
+		"paid_at": "2026-01-15T12:00:00Z",
+	}); err == nil {
+		t.Fatal("expected campaign settlement in closed period to fail")
+	}
+	client.AssertDatabaseMissing("payment_batches", db.Values{"idempotency_key": "paystack:" + campTx.Reference})
+	client.AssertDatabaseCount("payment_batches", 0)
+}
+
+func TestAutopayRechecksPlanEntitlement(t *testing.T) {
+	client := newDefaultClient(t)
+	queued := queuetest.New(client)
+	ctx := client.Context()
+
+	freePlan := createFreePlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "Free Autopay Family", planID: &freePlan.ID})
+	bankCode := "058"
+	accountNum := "0123456789"
+	if err := model.Update(ctx, &fam, db.Values{
+		"bank_code":      bankCode,
+		"account_number": accountNum,
+	}); err != nil {
+		t.Fatalf("update family bank details: %v", err)
+	}
+	member, membership := createUser(t, client, userOpts{role: enums.RoleMember, family: &fam})
+	now := time.Now().UTC()
+	createContribution(t, client, fam, member, now.Year(), int(now.Month()), 5000)
+
+	// Enable PaystackAutopay feature flag for this user; plan entitlement still forbids it.
+	if err := feature.For(&member).Activate(ctx, features.PaystackAutopay); err != nil {
+		t.Fatalf("activate autopay feature: %v", err)
+	}
+
+	auth := models.PaystackAuthorization{
+		FamilyID:                   fam.ID,
+		FamilyMembershipID:         membership.ID,
+		UserID:                     member.ID,
+		AuthorizationCodeEncrypted: crypt.NewEncrypted("AUTH_free_plan_test"),
+		AuthorizationEmail:         member.Email,
+		Channel:                    "card",
+		Reusable:                   true,
+	}
+	if err := model.Create(ctx, &auth); err != nil {
+		t.Fatalf("create auth: %v", err)
+	}
+	mandate := models.AutopayMandate{
+		FamilyID:                fam.ID,
+		FamilyMembershipID:      membership.ID,
+		UserID:                  member.ID,
+		PaystackAuthorizationID: auth.ID,
+		Status:                  enums.AutopayStatusActive,
+		AmountPolicy:            enums.AutopayAmountPolicyMonthlyDue,
+		MaxChargeAmount:         50000,
+		ChargeDayOfMonth:        1,
+		ConsentVersion:          "v1",
+		ConsentedAt:             now,
+	}
+	if err := model.Create(ctx, &mandate); err != nil {
+		t.Fatalf("create mandate: %v", err)
+	}
+
+	// Configure a non-empty Paystack client so IsConfigured() returns true.
+	services.From(ctx).Paystack = paystack.NewClient(paystack.Config{
+		SecretKey: "sk_test_entitlement_guard",
+	})
+
+	// 1. Direct job execution must bail before creating attempts or transactions.
+	job := jobs.ProcessAutopayCharge{FamilyID: fam.ID, AutopayMandateID: mandate.ID}
+	if err := job.Handle(ctx); err != nil {
+		t.Fatalf("ProcessAutopayCharge.Handle: %v", err)
+	}
+	client.AssertDatabaseCount("autopay_attempts", 0)
+	client.AssertDatabaseCount("paystack_transactions", 0)
+
+	// 2. Dispatch command must skip ineligible families.
+	client.Command("autopay:dispatch-charges").AssertSuccessful()
+	queued.AssertNothingPushed()
+}
+
+func TestFactorManagementRoutesRequirePasswordConfirmation(t *testing.T) {
+	client := newDefaultClient(t)
+	user, _ := createUser(t, client, userOpts{name: "Factor Guard User", password: "Password123!@#"})
+
+	browser := client.NewBrowser()
+	browser.Post("/login", url.Values{
+		"email":    {user.Email},
+		"password": {"Password123!@#"},
+	}).AssertAuthenticatedAs(&user)
+
+	endpoints := []struct {
+		method string
+		path   string
+	}{
+		{http.MethodPost, "/settings/two-factor"},
+		{http.MethodPost, "/settings/two-factor/confirm"},
+		{http.MethodDelete, "/settings/two-factor"},
+		{http.MethodGet, "/settings/two-factor/recovery-codes"},
+		{http.MethodPost, "/settings/two-factor/recovery-codes"},
+		{http.MethodPost, "/passkeys/register/options"},
+		{http.MethodPost, "/passkeys/register"},
+		{http.MethodDelete, "/passkeys/1"},
+	}
+
+	for _, ep := range endpoints {
+		switch ep.method {
+		case http.MethodGet:
+			browser.GetJSON(ep.path).AssertStatus(http.StatusLocked)
+		case http.MethodPost:
+			browser.PostJSON(ep.path, map[string]any{}).AssertStatus(http.StatusLocked)
+		case http.MethodDelete:
+			browser.WithHeader("Accept", "application/json").Delete(ep.path).AssertStatus(http.StatusLocked)
+		}
+	}
+
+	// Once password is confirmed, factor-management endpoints pass the guard.
+	browser.Post("/user/confirm-password", url.Values{
+		"password": {"Password123!@#"},
+	})
+	browser.PostJSON("/settings/two-factor", map[string]any{}).AssertOK()
 }

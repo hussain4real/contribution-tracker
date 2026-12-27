@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strconv"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"app/enums"
 	"app/expenses"
 	"app/models"
+	"app/reconciliation"
 )
 
 type ContributionSettlementService struct {
@@ -260,6 +262,19 @@ func recordContributionBatch(ctx context.Context, family *models.Family, member 
 		return existing.ID, nil
 	}
 
+	if err := reconciliation.EnsureDateIsWritable(ctx, family.ID, paidDate); err != nil {
+		return 0, err
+	}
+
+	now := date.Now(ctx).UTC()
+	maxDate := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, 6, 0)
+	maxPeriod := int64(maxDate.Year()*100) + int64(maxDate.Month())
+	if targetYear != nil && targetMonth != nil {
+		if (*targetYear)*100+*targetMonth > maxPeriod {
+			return 0, errors.New("the payment exceeds the six-month advance-payment limit")
+		}
+	}
+
 	receiptNum, err := nextReceiptNumber(ctx, family.ID)
 	if err != nil {
 		return 0, err
@@ -301,29 +316,117 @@ func recordContributionBatch(ctx context.Context, family *models.Family, member 
 		return 0, err
 	}
 
-	q := model.Query[models.Contribution]().
+	allContribs, err := model.Query[models.Contribution]().
 		WhereEq("family_id", family.ID).
 		WhereEq("user_id", member.ID).
 		With("payments").
 		OrderBy("year").
 		OrderBy("month").
-		OrderBy("id")
-	if targetYear != nil && targetMonth != nil {
-		q = q.WhereEq("year", *targetYear).WhereEq("month", *targetMonth)
-	}
-	contribs, err := q.Get(ctx)
+		OrderBy("id").
+		LockForUpdate().
+		Get(ctx)
 	if err != nil {
 		return 0, err
 	}
 
+	byPeriod := make(map[int64]*models.Contribution, len(allContribs))
+	pending := make([]*models.Contribution, 0, len(allContribs))
+	for i := range allContribs {
+		c := &allContribs[i]
+		byPeriod[c.Year*100+c.Month] = c
+		if c.Year*100+c.Month <= maxPeriod && c.RemainingAmount() > 0 {
+			pending = append(pending, c)
+		}
+	}
+
+	resolveOrCreate := func(year, month int64) (*models.Contribution, error) {
+		key := year*100 + month
+		if c, ok := byPeriod[key]; ok {
+			return c, nil
+		}
+		if key > maxPeriod {
+			return nil, errors.New("the payment exceeds the six-month advance-payment limit")
+		}
+		if membership == nil {
+			return nil, errors.New("unable to create future contribution without an active family membership")
+		}
+		expectedPtr := membership.MonthlyAmount()
+		if expectedPtr == nil || *expectedPtr < 1 {
+			return nil, errors.New("unable to determine monthly contribution amount for future allocation")
+		}
+		dueDay := int(family.DueDay)
+		if dueDay < 1 {
+			dueDay = models.ContributionDueDay
+		}
+		due := models.ContributionDueDateForMonth(int(year), int(month), dueDay)
+		fid := family.ID
+		c := models.Contribution{
+			FamilyID:         &fid,
+			BranchID:         branchID,
+			FamilyCategoryID: membership.FamilyCategoryID,
+			UserID:           member.ID,
+			Year:             year,
+			Month:            month,
+			ExpectedAmount:   *expectedPtr,
+			DueDate:          &due,
+		}
+		if err := model.Create(ctx, &c); err != nil {
+			return nil, err
+		}
+		byPeriod[key] = &c
+		return &c, nil
+	}
+
+	hasContrib := func(id int64) bool {
+		for _, p := range pending {
+			if p.ID == id {
+				return true
+			}
+		}
+		return false
+	}
+
+	if targetYear != nil && targetMonth != nil {
+		target, err := resolveOrCreate(*targetYear, *targetMonth)
+		if err != nil {
+			// Only fail if no existing unpaid balance can absorb the target period.
+			if len(pending) == 0 {
+				return 0, err
+			}
+		} else if target.RemainingAmount() > 0 && !hasContrib(target.ID) {
+			pending = append(pending, target)
+		}
+	}
+
+	if len(pending) == 0 {
+		y, m := int64(now.Year()), int64(now.Month())
+		if targetYear != nil && targetMonth != nil {
+			y, m = *targetYear, *targetMonth
+		}
+		c, err := resolveOrCreate(y, m)
+		if err != nil {
+			return 0, err
+		}
+		pending = append(pending, c)
+	}
+
+	sort.Slice(pending, func(i, j int) bool {
+		pi := pending[i].Year*100 + pending[i].Month
+		pj := pending[j].Year*100 + pending[j].Month
+		if pi != pj {
+			return pi < pj
+		}
+		return pending[i].ID < pending[j].ID
+	})
+
 	remaining := txModel.Amount
-	for _, c := range contribs {
+	allocate := func(c *models.Contribution) error {
 		if remaining <= 0 {
-			break
+			return nil
 		}
 		owed := c.RemainingAmount()
 		if owed <= 0 {
-			continue
+			return nil
 		}
 		alloc := min(owed, remaining)
 		batchID := batch.ID
@@ -336,9 +439,39 @@ func recordContributionBatch(ctx context.Context, family *models.Family, member 
 			Notes:          &notes,
 		}
 		if err := model.Create(ctx, &payment); err != nil {
+			return err
+		}
+		c.Payments = append(c.Payments, payment)
+		remaining -= alloc
+		return nil
+	}
+
+	for _, c := range pending {
+		if err := allocate(c); err != nil {
 			return 0, err
 		}
-		remaining -= alloc
+		if remaining <= 0 {
+			break
+		}
+	}
+
+	if remaining > 0 {
+		last := pending[len(pending)-1]
+		cursor := time.Date(int(last.Year), time.Month(last.Month), 1, 0, 0, 0, 0, time.UTC).AddDate(0, 1, 0)
+		for !cursor.After(maxDate) && remaining > 0 {
+			c, err := resolveOrCreate(int64(cursor.Year()), int64(cursor.Month()))
+			if err != nil {
+				break
+			}
+			if err := allocate(c); err != nil {
+				return 0, err
+			}
+			cursor = cursor.AddDate(0, 1, 0)
+		}
+	}
+
+	if remaining > 0 {
+		return 0, errors.New("unable to allocate the full Paystack payment amount across eligible contribution periods")
 	}
 
 	return batch.ID, nil
@@ -349,6 +482,10 @@ func recordCampaignBatch(ctx context.Context, family *models.Family, member *mod
 	existing, err := model.Query[models.PaymentBatch]().WhereEq("idempotency_key", idempotencyKey).First(ctx)
 	if err == nil && existing.ID != 0 {
 		return existing.ID, nil
+	}
+
+	if err := reconciliation.EnsureDateIsWritable(ctx, family.ID, paidDate); err != nil {
+		return 0, err
 	}
 
 	obligation, err := model.Query[models.CampaignObligation]().
@@ -598,6 +735,7 @@ func findMembership(ctx context.Context, familyID, userID int64) (*models.Family
 	m, err := model.Query[models.FamilyMembership]().
 		WhereEq("family_id", familyID).
 		WhereEq("user_id", userID).
+		With("family_category").
 		First(ctx)
 	if err != nil {
 		return nil, err
