@@ -2969,3 +2969,200 @@ func TestArchiveExportIncludesBankReconciliationAndSettlementData(t *testing.T) 
 		t.Fatalf("settlement items = %+v, want single item id=%d net=9500", groups[0].Items, item.ID)
 	}
 }
+
+func TestAnnualReportExcludesReversedAndCorrectedPayments(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+	queuetest.New(client)
+
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "Annual Report Family", planID: &plan.ID})
+	admin, _ := createUser(t, client, userOpts{role: enums.RoleAdmin, family: &fam})
+	member, _ := createUser(t, client, userOpts{role: enums.RoleMember, family: &fam})
+
+	createContribution(t, client, fam, member, 2026, 1, 5000)
+	paidAt, _ := date.Parse("2026-01-15")
+	origBatch, err := finance.CreateBatch(ctx, finance.CreateBatchInput{
+		Member:         &member,
+		Family:         &fam,
+		RecordedBy:     &admin,
+		Amount:         5000,
+		PaidAt:         paidAt,
+		Method:         enums.PaymentMethodCash,
+		Source:         enums.PaymentSourceManual,
+		IdempotencyKey: uuid.New().String(),
+	})
+	if err != nil {
+		t.Fatalf("CreateBatch orig: %v", err)
+	}
+
+	targetYear := int64(2026)
+	targetMonth := int64(1)
+	if _, err := finance.CorrectPaymentBatch(
+		ctx, origBatch, &admin, "Entered wrong amount",
+		3000, paidAt, enums.PaymentMethodCash, nil, nil,
+		&targetYear, &targetMonth, uuid.New().String(),
+	); err != nil {
+		t.Fatalf("CorrectPaymentBatch: %v", err)
+	}
+
+	client.ActingAs(&admin).
+		Get("/f/" + fam.Slug + "/reports/annual?year=2026").
+		AssertOK().
+		AssertInertia("Reports/Annual").
+		AssertInertiaMatches(func(j *webtest.JSON) {
+			j.Scope("total", func(tot *webtest.JSON) {
+				tot.Equals("expected", 5000).
+					Equals("collected", 3000).
+					Equals("outstanding", 2000).
+					Equals("collection_rate", 60).
+					Etc()
+			}).
+				First("monthly_breakdown", func(jan *webtest.JSON) {
+					jan.Equals("month", 1).
+						Equals("expected", 5000).
+						Equals("collected", 3000).
+						Equals("outstanding", 2000).
+						Equals("collection_rate", 60).
+						Etc()
+				}).
+				Etc()
+		})
+}
+
+func TestMonthlyContributionReviewAndReportPreserveHistoricalCategories(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "Historical Review Family", planID: &plan.ID})
+	admin, _ := createUser(t, client, userOpts{role: enums.RoleAdmin, family: &fam})
+	member, mem := createUser(t, client, userOpts{role: enums.RoleMember, family: &fam})
+
+	studentCat := models.FamilyCategory{
+		FamilyID:      fam.ID,
+		Name:          "Student",
+		Slug:          "student",
+		MonthlyAmount: 2000,
+	}
+	if err := model.Create(ctx, &studentCat); err != nil {
+		t.Fatalf("create student category: %v", err)
+	}
+	employedCat := models.FamilyCategory{
+		FamilyID:      fam.ID,
+		Name:          "Employed",
+		Slug:          "employed",
+		MonthlyAmount: 5000,
+	}
+	if err := model.Create(ctx, &employedCat); err != nil {
+		t.Fatalf("create employed category: %v", err)
+	}
+
+	jan1, _ := date.Parse("2026-01-01")
+	feb28, _ := date.Parse("2026-02-28")
+	mar1, _ := date.Parse("2026-03-01")
+	oldAssign := models.FamilyMembershipCategoryAssignment{
+		FamilyMembershipID: mem.ID,
+		FamilyCategoryID:   studentCat.ID,
+		AssignedBy:         &admin.ID,
+		CategoryName:       studentCat.Name,
+		CategorySlug:       studentCat.Slug,
+		MonthlyAmount:      studentCat.MonthlyAmount,
+		EffectiveFrom:      jan1,
+		EffectiveUntil:     &feb28,
+	}
+	if err := model.Create(ctx, &oldAssign); err != nil {
+		t.Fatalf("create oldAssign: %v", err)
+	}
+	newAssign := models.FamilyMembershipCategoryAssignment{
+		FamilyMembershipID: mem.ID,
+		FamilyCategoryID:   employedCat.ID,
+		AssignedBy:         &admin.ID,
+		CategoryName:       employedCat.Name,
+		CategorySlug:       employedCat.Slug,
+		MonthlyAmount:      employedCat.MonthlyAmount,
+		EffectiveFrom:      mar1,
+	}
+	if err := model.Create(ctx, &newAssign); err != nil {
+		t.Fatalf("create newAssign: %v", err)
+	}
+	if err := model.Update(ctx, mem, db.Values{"family_category_id": employedCat.ID}); err != nil {
+		t.Fatalf("update member category to employed: %v", err)
+	}
+
+	// January contribution saved with historical Student snapshot.
+	janSlug := studentCat.Slug
+	janName := studentCat.Name
+	janAmt := studentCat.MonthlyAmount
+	dueJan := models.ContributionDueDateForMonth(2026, 1, 15)
+	fid := fam.ID
+	janContrib := models.Contribution{
+		FamilyID:         &fid,
+		FamilyCategoryID: &studentCat.ID,
+		CategoryName:     &janName,
+		CategorySlug:     &janSlug,
+		CategoryAmount:   &janAmt,
+		UserID:           member.ID,
+		Year:             2026,
+		Month:            1,
+		ExpectedAmount:   2000,
+		DueDate:          &dueJan,
+	}
+	if err := model.Create(ctx, &janContrib); err != nil {
+		t.Fatalf("create janContrib: %v", err)
+	}
+
+	// Monthly report for January must report Student, not Employed.
+	client.ActingAs(&admin).
+		Get("/f/" + fam.Slug + "/reports/monthly?year=2026&month=1").
+		AssertOK().
+		AssertInertia("Reports/Monthly").
+		AssertInertiaMatches(func(j *webtest.JSON) {
+			j.Scope("by_category", func(cats *webtest.JSON) {
+				cats.Missing("employed").
+					Scope("student", func(st *webtest.JSON) {
+						st.Equals("label", "Student").
+							Equals("expected", 2000).
+							Equals("count", 1).
+							Etc()
+					}).
+					Etc()
+			}).Etc()
+		})
+
+	// February has no contribution row yet: falls back to effective historical assignment (Student).
+	febReview, err := finance.BuildContributionReview(ctx, &fam, finance.ContributionReviewFilters{Year: 2026, Month: 2})
+	if err != nil {
+		t.Fatalf("BuildContributionReview Feb: %v", err)
+	}
+	foundFebMember := false
+	for _, row := range febReview.Rows {
+		if row.UserID == member.ID {
+			foundFebMember = true
+			if row.Category != "student" || row.CategoryLabel != "Student" || row.ExpectedAmount != 2000 {
+				t.Fatalf("Feb review row = %+v, want student/Student/2000", row)
+			}
+		}
+	}
+	if !foundFebMember {
+		t.Fatal("member missing from Feb review")
+	}
+
+	// March resolves to the new Employed assignment.
+	marReview, err := finance.BuildContributionReview(ctx, &fam, finance.ContributionReviewFilters{Year: 2026, Month: 3})
+	if err != nil {
+		t.Fatalf("BuildContributionReview Mar: %v", err)
+	}
+	foundMarMember := false
+	for _, row := range marReview.Rows {
+		if row.UserID == member.ID {
+			foundMarMember = true
+			if row.Category != "employed" || row.CategoryLabel != "Employed" || row.ExpectedAmount != 5000 {
+				t.Fatalf("Mar review row = %+v, want employed/Employed/5000", row)
+			}
+		}
+	}
+	if !foundMarMember {
+		t.Fatal("member missing from Mar review")
+	}
+}

@@ -293,7 +293,13 @@ func Annual(r *web.Request) *web.Response {
 		for _, c := range contribs {
 			ids = append(ids, c.ID)
 		}
-		payments, _ := model.Query[models.Payment]().WhereIn("contribution_id", ids).Get(r)
+		payments, err := model.Query[models.Payment]().
+			Scope(models.Payment{}.Effective).
+			WhereIn("contribution_id", ids).
+			Get(r)
+		if err != nil {
+			return web.Fail(err)
+		}
 		for _, p := range payments {
 			paidByContrib[p.ContributionID] += p.Amount
 		}

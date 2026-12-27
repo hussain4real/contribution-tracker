@@ -106,11 +106,28 @@ func BuildContributionReview(ctx context.Context, family *models.Family, filters
 
 		var expected, paid int64
 		var contribID *int64
+		catSlug := "uncategorized"
+		catLabel := "Uncategorized"
 		status := enums.PaymentStatusUnpaid
 		if cPtr != nil {
 			cid := cPtr.ID
 			contribID = &cid
 			expected = cPtr.ExpectedAmount
+			if cPtr.CategorySlug != nil && *cPtr.CategorySlug != "" {
+				catSlug = *cPtr.CategorySlug
+			}
+			if cPtr.CategoryName != nil && *cPtr.CategoryName != "" {
+				catLabel = *cPtr.CategoryName
+			}
+			if catSlug == "uncategorized" || catLabel == "Uncategorized" {
+				snap := m.ContributionCategorySnapshot(ctx, int(filters.Year), int(filters.Month))
+				if catSlug == "uncategorized" && snap.CategorySlug != nil && *snap.CategorySlug != "" {
+					catSlug = *snap.CategorySlug
+				}
+				if catLabel == "Uncategorized" && snap.CategoryName != nil && *snap.CategoryName != "" {
+					catLabel = *snap.CategoryName
+				}
+			}
 			paid, err = effectiveContributionPaid(ctx, cPtr.ID)
 			if err != nil {
 				return ContributionReviewResult{}, err
@@ -122,8 +139,17 @@ func BuildContributionReview(ctx context.Context, family *models.Family, filters
 			} else if paid > 0 {
 				status = enums.PaymentStatusPartial
 			}
-		} else if amt := m.MonthlyAmount(); amt != nil {
-			expected = *amt
+		} else {
+			snap := m.ContributionCategorySnapshot(ctx, int(filters.Year), int(filters.Month))
+			if snap.CategoryAmount != nil {
+				expected = *snap.CategoryAmount
+			}
+			if snap.CategorySlug != nil && *snap.CategorySlug != "" {
+				catSlug = *snap.CategorySlug
+			}
+			if snap.CategoryName != nil && *snap.CategoryName != "" {
+				catLabel = *snap.CategoryName
+			}
 		}
 
 		if filters.Status != "" && filters.Status != "all" && string(status) != filters.Status {
@@ -133,15 +159,6 @@ func BuildContributionReview(ctx context.Context, family *models.Family, filters
 		bal := expected - paid
 		if bal < 0 {
 			bal = 0
-		}
-		catSlug := "uncategorized"
-		catLabel := "Uncategorized"
-		if m.FamilyCategory != nil {
-			catSlug = m.FamilyCategory.Slug
-			catLabel = m.FamilyCategory.Name
-		} else if m.Category != nil {
-			catSlug = string(*m.Category)
-			catLabel = m.Category.Label()
 		}
 
 		rows = append(rows, ContributionReviewRow{
