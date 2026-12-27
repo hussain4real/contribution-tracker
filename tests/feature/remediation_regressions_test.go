@@ -1918,3 +1918,167 @@ func TestPurgeArchivedFamilyDeletesMembershipAIConversations(t *testing.T) {
 	client.AssertDatabaseHas("agent_conversations", db.Values{"id": "conv-keep-1"})
 	client.AssertDatabaseHas("agent_conversation_messages", db.Values{"conversation_id": "conv-keep-1"})
 }
+
+func TestReconciliationWorkspacePaginationPreservesFilters(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "Reconciliation Page Family", planID: &plan.ID})
+	admin, _ := createUser(t, client, userOpts{role: enums.RoleAdmin, family: &fam})
+
+	imp := models.ReconciliationImport{
+		FamilyID:        fam.ID,
+		UploadedBy:      &admin.ID,
+		Disk:            "local",
+		Path:            "statements/test.csv",
+		OriginalName:    "test.csv",
+		MimeType:        "text/csv",
+		Size:            128,
+		FileFingerprint: "fp-rec-page-test",
+		Delimiter:       ",",
+		Headers:         db.JSON[[]string]{V: []string{"date", "description", "amount"}},
+		PreviewRows:     db.JSON[[]map[string]*string]{V: []map[string]*string{}},
+		Status:          enums.ReconciliationImportStatusImported,
+		RowCount:        28,
+		ImportedCount:   28,
+	}
+	if err := model.Create(ctx, &imp); err != nil {
+		t.Fatalf("create reconciliation import: %v", err)
+	}
+
+	baseDate := time.Date(2026, 3, 28, 0, 0, 0, 0, time.UTC)
+	for i := 1; i <= 25; i++ {
+		desc := "RENT-" + int64ToStr(int64(i))
+		ref := "REF-" + int64ToStr(int64(i))
+		bt := models.BankTransaction{
+			FamilyID:               fam.ID,
+			ReconciliationImportID: imp.ID,
+			RowNumber:              i,
+			Direction:              enums.BankTransactionDirectionCredit,
+			TransactedAt:           date.Of(baseDate.AddDate(0, 0, -i)),
+			Amount:                 1000 + int64(i),
+			Reference:              &ref,
+			Description:            &desc,
+			RawData:                db.JSON[map[string]*string]{V: map[string]*string{"description": &desc}},
+			RowFingerprint:         "rec-page-match-" + int64ToStr(int64(i)),
+			Status:                 enums.ReconciliationStatusUnmatched,
+		}
+		if err := model.Create(ctx, &bt); err != nil {
+			t.Fatalf("create matching bank transaction %d: %v", i, err)
+		}
+	}
+
+	nonMatching := []struct {
+		row    int
+		dir    enums.BankTransactionDirection
+		status enums.ReconciliationStatus
+		desc   string
+	}{
+		{26, enums.BankTransactionDirectionCredit, enums.ReconciliationStatusMatched, "RENT-MATCHED"},
+		{27, enums.BankTransactionDirectionDebit, enums.ReconciliationStatusUnmatched, "RENT-DEBIT"},
+		{28, enums.BankTransactionDirectionCredit, enums.ReconciliationStatusUnmatched, "OTHER-TX"},
+	}
+	for _, tc := range nonMatching {
+		desc := tc.desc
+		ref := "REF-" + int64ToStr(int64(tc.row))
+		bt := models.BankTransaction{
+			FamilyID:               fam.ID,
+			ReconciliationImportID: imp.ID,
+			RowNumber:              tc.row,
+			Direction:              tc.dir,
+			TransactedAt:           date.Of(baseDate),
+			Amount:                 500,
+			Reference:              &ref,
+			Description:            &desc,
+			RawData:                db.JSON[map[string]*string]{V: map[string]*string{"description": &desc}},
+			RowFingerprint:         "rec-page-other-" + int64ToStr(int64(tc.row)),
+			Status:                 tc.status,
+		}
+		if err := model.Create(ctx, &bt); err != nil {
+			t.Fatalf("create non-matching bank transaction %d: %v", tc.row, err)
+		}
+	}
+
+	assertURLHasFilters := func(raw string, wantPage string) bool {
+		parsed, err := url.Parse(raw)
+		if err != nil {
+			return false
+		}
+		q := parsed.Query()
+		return q.Get("page") == wantPage &&
+			q.Get("status") == "unmatched" &&
+			q.Get("direction") == "credit" &&
+			q.Get("search") == "RENT"
+	}
+
+	page1IDs := make(map[int64]bool, 20)
+	client.ActingAs(&admin).
+		Get("/f/" + fam.Slug + "/reconciliation?status=unmatched&direction=credit&search=RENT").
+		AssertOK().
+		AssertInertia("Reconciliation/Index").
+		AssertInertiaMatches(func(j *webtest.JSON) {
+			j.Equals("total", 25).
+				Scope("transactions", func(p *webtest.JSON) {
+					p.Equals("current_page", 1).
+						Equals("last_page", 2).
+						Equals("per_page", 20).
+						Equals("total", 25).
+						Equals("from", 1).
+						Equals("to", 20).
+						Count("data", 20).
+						Where("next_page_url", func(u string) bool {
+							return assertURLHasFilters(u, "2")
+						}).
+						Each("data", func(row *webtest.JSON) {
+							row.Where("id", func(id int64) bool {
+								page1IDs[id] = true
+								return id > 0
+							}).Etc()
+						}).
+						Etc()
+				}).
+				Etc()
+		})
+
+	if len(page1IDs) != 20 {
+		t.Fatalf("page 1 unique IDs = %d, want 20", len(page1IDs))
+	}
+
+	page2Count := 0
+	client.ActingAs(&admin).
+		Get("/f/" + fam.Slug + "/reconciliation?status=unmatched&direction=credit&search=RENT&page=2").
+		AssertOK().
+		AssertInertia("Reconciliation/Index").
+		AssertInertiaMatches(func(j *webtest.JSON) {
+			j.Equals("total", 25).
+				Scope("transactions", func(p *webtest.JSON) {
+					p.Equals("current_page", 2).
+						Equals("last_page", 2).
+						Equals("per_page", 20).
+						Equals("total", 25).
+						Equals("from", 21).
+						Equals("to", 25).
+						Count("data", 5).
+						Where("prev_page_url", func(u string) bool {
+							return assertURLHasFilters(u, "1")
+						}).
+						Each("data", func(row *webtest.JSON) {
+							row.Where("id", func(id int64) bool {
+								if page1IDs[id] {
+									t.Errorf("transaction id %d repeated on page 2", id)
+									return false
+								}
+								page2Count++
+								return id > 0
+							}).Etc()
+						}).
+						Etc()
+				}).
+				Etc()
+		})
+
+	if page2Count != 5 {
+		t.Fatalf("page 2 distinct IDs = %d, want 5", page2Count)
+	}
+}

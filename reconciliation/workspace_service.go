@@ -2,6 +2,7 @@ package reconciliation
 
 import (
 	"context"
+	"net/url"
 	"strings"
 
 	"go.laravel.com/model"
@@ -49,12 +50,12 @@ type WorkspaceTransaction struct {
 
 // WorkspaceData aggregates the reconciliation workspace payload.
 type WorkspaceData struct {
-	Filters      WorkspaceFilters              `json:"filters"`
-	Transactions []WorkspaceTransaction        `json:"transactions"`
-	Total        int64                         `json:"total"`
-	Summary      map[string]int                `json:"summary"`
-	Imports      []models.ReconciliationImport `json:"imports"`
-	Periods      []models.ReconciliationPeriod `json:"periods"`
+	Filters      WorkspaceFilters                            `json:"filters"`
+	Transactions *pagination.Paginator[WorkspaceTransaction] `json:"transactions"`
+	Total        int64                                       `json:"total"`
+	Summary      map[string]int                              `json:"summary"`
+	Imports      []models.ReconciliationImport               `json:"imports"`
+	Periods      []models.ReconciliationPeriod               `json:"periods"`
 }
 
 // LoadWorkspace queries paginated bank transactions, summary counts, suggestions, imports, and periods for a family.
@@ -84,8 +85,11 @@ func LoadWorkspace(ctx context.Context, family *models.Family, filters Workspace
 		return WorkspaceData{}, err
 	}
 
-	rows := make([]WorkspaceTransaction, 0, len(paged.Items()))
-	for _, bt := range paged.Items() {
+	transactions := paged.Appends(url.Values{
+		"status":    {filters.Status},
+		"direction": {filters.Direction},
+		"search":    {strings.TrimSpace(filters.Search)},
+	}).Map(func(bt models.BankTransaction) WorkspaceTransaction {
 		var linked int64
 		links := make([]WorkspaceLinkItem, 0, len(bt.Links))
 		for _, l := range bt.Links {
@@ -107,7 +111,7 @@ func LoadWorkspace(ctx context.Context, family *models.Family, filters Workspace
 			rem = 0
 		}
 
-		rows = append(rows, WorkspaceTransaction{
+		return WorkspaceTransaction{
 			ID:              bt.ID,
 			Date:            bt.TransactedAt.String(),
 			Direction:       string(bt.Direction),
@@ -124,8 +128,8 @@ func LoadWorkspace(ctx context.Context, family *models.Family, filters Workspace
 			DisputedReason:  bt.DisputedReason,
 			Suggestions:     suggestionsByTx[bt.ID],
 			Links:           links,
-		})
-	}
+		}
+	})
 
 	summary := make(map[string]int, len(enums.AllReconciliationStatuses()))
 	for _, st := range enums.AllReconciliationStatuses() {
@@ -159,7 +163,7 @@ func LoadWorkspace(ctx context.Context, family *models.Family, filters Workspace
 
 	return WorkspaceData{
 		Filters:      filters,
-		Transactions: rows,
+		Transactions: transactions,
 		Total:        int64(paged.Total()),
 		Summary:      summary,
 		Imports:      imports,

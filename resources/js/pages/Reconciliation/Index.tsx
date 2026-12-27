@@ -1,6 +1,6 @@
 import { router, useForm } from '@inertiajs/react';
 import { Calendar, CheckCircle2, Link2, Lock, RotateCcw, Scale, Trash2, Upload } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { InputError } from '@/components/InputError';
 import {
     Alert,
@@ -17,6 +17,7 @@ import {
     Input,
     Label,
     PageHeader,
+    Pagination,
     Select,
     StatCard,
     Table,
@@ -33,6 +34,7 @@ import { useAppProps } from '@/hooks/useAppProps';
 import { AppLayout } from '@/layouts/AppLayout';
 import { routes } from '@/lib/routes';
 import { formatCurrency, formatDate } from '@/lib/utils';
+import type { Paginated } from '@/types';
 
 interface WorkspaceFilters {
     status?: string;
@@ -101,7 +103,7 @@ interface ReconciliationPeriod {
 
 interface ReconciliationIndexProps {
     filters: WorkspaceFilters;
-    transactions: WorkspaceTransaction[];
+    transactions: Paginated<WorkspaceTransaction>;
     total: number;
     summary: Record<string, number>;
     imports: ReconciliationImport[];
@@ -145,6 +147,13 @@ export default function ReconciliationIndex({
     const [search, setSearch] = useState(filters.search ?? '');
     const [statusFilter, setStatusFilter] = useState(filters.status ?? '');
     const [directionFilter, setDirectionFilter] = useState(filters.direction ?? '');
+    const transactionRows = transactions.data ?? [];
+
+    useEffect(() => {
+        setSearch(filters.search ?? '');
+        setStatusFilter(filters.status ?? '');
+        setDirectionFilter(filters.direction ?? '');
+    }, [filters.search, filters.status, filters.direction]);
 
     const [showUpload, setShowUpload] = useState(false);
     const [showNewPeriod, setShowNewPeriod] = useState(false);
@@ -174,15 +183,17 @@ export default function ReconciliationIndex({
     const reopenForm = useForm({ reason: '' });
 
     const applyFilters = (next: { status?: string; direction?: string; search?: string }) => {
-        router.get(
-            routes.family.reconciliation.index(slug),
-            {
-                status: next.status ?? statusFilter,
-                direction: next.direction ?? directionFilter,
-                search: next.search ?? search,
-            },
-            { preserveState: true, preserveScroll: true },
-        );
+        const nextStatus = next.status ?? statusFilter;
+        const nextDirection = next.direction ?? directionFilter;
+        const nextSearch = next.search ?? search;
+        const params: Record<string, string> = {};
+        if (nextStatus) params.status = nextStatus;
+        if (nextDirection) params.direction = nextDirection;
+        if (nextSearch.trim()) params.search = nextSearch.trim();
+        router.get(routes.family.reconciliation.index(slug), params, {
+            preserveState: true,
+            preserveScroll: true,
+        });
     };
 
     const submitUpload = (e: FormEvent) => {
@@ -467,7 +478,7 @@ export default function ReconciliationIndex({
                         </CardContent>
                     </Card>
 
-                    {transactions.length === 0 ? (
+                    {transactionRows.length === 0 ? (
                         <EmptyState
                             icon={<Scale className="h-5 w-5" aria-hidden="true" />}
                             title="No bank transactions match these filters"
@@ -487,7 +498,7 @@ export default function ReconciliationIndex({
                                     </TableRow>
                                 </TableHeader>
                                 <TableBody>
-                                    {transactions.map((tx) => (
+                                    {transactionRows.map((tx) => (
                                         <TableRow key={tx.id}>
                                             <TableCell className="whitespace-nowrap text-muted-foreground tabular-money">
                                                 {formatDate(tx.date)}
@@ -603,6 +614,8 @@ export default function ReconciliationIndex({
                             </Table>
                         </Card>
                     )}
+
+                    <Pagination paginated={transactions} />
                 </div>
             )}
 
@@ -760,6 +773,8 @@ export default function ReconciliationIndex({
                             </Table>
                         </Card>
                     )}
+
+                    <Pagination paginated={transactions} />
                 </div>
             )}
 
