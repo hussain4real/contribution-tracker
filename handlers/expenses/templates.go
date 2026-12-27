@@ -111,6 +111,21 @@ func TemplateStore(r *web.Request) *web.Response {
 		if err := lockEligibleFamily(ctx, family.ID); err != nil {
 			return err
 		}
+		if form.ExpenseCategoryID != nil {
+			if *form.ExpenseCategoryID <= 0 {
+				return errCategoryNotFound
+			}
+			catExists, err := model.Query[models.ExpenseCategory]().
+				WhereEq("family_id", family.ID).
+				WhereEq("id", *form.ExpenseCategoryID).
+				Exists(ctx)
+			if err != nil {
+				return err
+			}
+			if !catExists {
+				return errCategoryNotFound
+			}
+		}
 
 		existing, err := model.Query[models.ExpenseTemplate]().
 			WhereEq("family_id", family.ID).
@@ -158,6 +173,9 @@ func TemplateStore(r *web.Request) *web.Response {
 	})
 	if errors.Is(err, errForbidden) {
 		return web.Abort(http.StatusForbidden)
+	}
+	if errors.Is(err, errCategoryNotFound) {
+		return web.Invalid("expense_category_id", "The selected expense category does not belong to this family.")
 	}
 	if errors.Is(err, errIdempotencyConflict) {
 		return web.Invalid("idempotency_key", "This request key was already used.")

@@ -176,6 +176,22 @@ func InvitationStore(r *web.Request) *web.Response {
 		return web.Back().With("error", *limitErr)
 	}
 
+	if form.FamilyCategoryID != nil {
+		if *form.FamilyCategoryID <= 0 {
+			return web.Invalid("family_category_id", "The selected category does not belong to this family.")
+		}
+		catExists, err := model.Query[models.FamilyCategory]().
+			WhereEq("family_id", family.ID).
+			WhereEq("id", *form.FamilyCategoryID).
+			Exists(r)
+		if err != nil {
+			return web.Fail(err)
+		}
+		if !catExists {
+			return web.Invalid("family_category_id", "The selected category does not belong to this family.")
+		}
+	}
+
 	inv, err := finance.CreateInvitation(r, finance.CreateInvitationInput{
 		Family:           family,
 		InvitedBy:        user,

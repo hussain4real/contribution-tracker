@@ -356,6 +356,21 @@ type CreateInvitationInput struct {
 
 // CreateInvitation validates uniqueness and creates a pending FamilyInvitation row with a random token.
 func CreateInvitation(ctx context.Context, input CreateInvitationInput) (*models.FamilyInvitation, error) {
+	if input.FamilyCategoryID != nil {
+		if *input.FamilyCategoryID <= 0 {
+			return nil, errors.New("the selected category does not belong to this family")
+		}
+		catExists, err := model.Query[models.FamilyCategory]().
+			WhereEq("family_id", input.Family.ID).
+			WhereEq("id", *input.FamilyCategoryID).
+			Exists(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if !catExists {
+			return nil, errors.New("the selected category does not belong to this family")
+		}
+	}
 	if input.DeliveryMethod == enums.InvitationDeliveryMethodEmail {
 		if input.Email == nil || strings.TrimSpace(*input.Email) == "" {
 			return nil, errors.New("an email address is required")

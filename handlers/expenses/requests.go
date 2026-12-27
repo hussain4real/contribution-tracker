@@ -217,6 +217,7 @@ func RequestStore(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Invalid("idempotency_key", "Enter a valid idempotency key.")
 	}
+	desc := strings.TrimSpace(form.Description)
 
 	var fieldErr string
 	err = db.Transaction(r, func(ctx context.Context) error {
@@ -231,6 +232,21 @@ func RequestStore(r *web.Request) *web.Response {
 		if !ok {
 			return errForbidden
 		}
+		if form.ExpenseCategoryID != nil {
+			if *form.ExpenseCategoryID <= 0 {
+				return errCategoryNotFound
+			}
+			catExists, err := model.Query[models.ExpenseCategory]().
+				WhereEq("family_id", family.ID).
+				WhereEq("id", *form.ExpenseCategoryID).
+				Exists(ctx)
+			if err != nil {
+				return err
+			}
+			if !catExists {
+				return errCategoryNotFound
+			}
+		}
 
 		existing, err := model.Query[models.ExpenseRequest]().
 			WhereEq("family_id", family.ID).
@@ -240,7 +256,7 @@ func RequestStore(r *web.Request) *web.Response {
 			reqMatch := existing.RequestedBy != nil && *existing.RequestedBy == user.ID
 			catMatch := equalInt64Ptr(existing.ExpenseCategoryID, form.ExpenseCategoryID)
 			if !reqMatch || existing.Amount != form.Amount || !catMatch ||
-				existing.Description != form.Description || existing.SpentAt.String() != spentAt.String() {
+				existing.Description != desc || existing.SpentAt.String() != spentAt.String() {
 				fieldErr = "This request key was already used."
 				return errIdempotencyConflict
 			}
@@ -275,7 +291,7 @@ func RequestStore(r *web.Request) *web.Response {
 			RequestedBy:       &uid,
 			ExpenseCategoryID: form.ExpenseCategoryID,
 			Amount:            form.Amount,
-			Description:       strings.TrimSpace(form.Description),
+			Description:       desc,
 			SpentAt:           spentAt,
 			Status:            status,
 			RequiredApprovals: required,
@@ -296,6 +312,9 @@ func RequestStore(r *web.Request) *web.Response {
 	})
 	if errors.Is(err, errForbidden) {
 		return web.Abort(http.StatusForbidden)
+	}
+	if errors.Is(err, errCategoryNotFound) {
+		return web.Invalid("expense_category_id", "The selected expense category does not belong to this family.")
 	}
 	if errors.Is(err, errIdempotencyConflict) {
 		return web.Invalid("idempotency_key", fieldErr)

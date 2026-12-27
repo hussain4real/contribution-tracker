@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -4266,4 +4267,145 @@ func TestSendPaymentReceiptSkipsAndMarksUnavailableWhenReversedOrArchived(t *tes
 	if waHits.Load() != 0 {
 		t.Fatalf("expected 0 WhatsApp calls for ineligible receipts, got %d", waHits.Load())
 	}
+}
+
+func TestForeignFamilyCategoryRejectedInExpensesAndInvitations(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+	emails := mailtest.New(client)
+
+	plan := createOrganizationPlan(t, client)
+	famA := createFamily(t, client, familyOpts{name: "Category Guard A", planID: &plan.ID})
+	famB := createFamily(t, client, familyOpts{name: "Category Guard B", planID: &plan.ID})
+	settings := db.JSON[map[string]any]{V: map[string]any{
+		"enabled":   true,
+		"threshold": 1000,
+		"approvers": 1,
+	}}
+	if err := model.Update(ctx, &famA, db.Values{"expense_approval_settings": settings}); err != nil {
+		t.Fatalf("update approval settings: %v", err)
+	}
+	admin, _ := createUser(t, client, userOpts{name: "Guard Admin", role: enums.RoleAdmin, family: &famA})
+
+	catA := models.ExpenseCategory{FamilyID: famA.ID, Name: "Utilities A"}
+	catB := models.ExpenseCategory{FamilyID: famB.ID, Name: "Utilities B"}
+	if err := model.Create(ctx, &catA); err != nil {
+		t.Fatalf("create catA: %v", err)
+	}
+	if err := model.Create(ctx, &catB); err != nil {
+		t.Fatalf("create catB: %v", err)
+	}
+
+	famCatA := models.FamilyCategory{FamilyID: famA.ID, Name: "VIP A", Slug: "vip-a", MonthlyAmount: 5000, SortOrder: 99}
+	famCatB := models.FamilyCategory{FamilyID: famB.ID, Name: "VIP B", Slug: "vip-b", MonthlyAmount: 5000, SortOrder: 99}
+	if err := model.Create(ctx, &famCatA); err != nil {
+		t.Fatalf("create famCatA: %v", err)
+	}
+	if err := model.Create(ctx, &famCatB); err != nil {
+		t.Fatalf("create famCatB: %v", err)
+	}
+
+	// Expense requests reject foreign category and accept owned category.
+	client.ActingAs(&admin).
+		From("/f/"+famA.Slug+"/expense-requests").
+		Post("/f/"+famA.Slug+"/expense-requests", url.Values{
+			"expense_category_id": {strconv.FormatInt(catB.ID, 10)},
+			"amount":              {"2500"},
+			"description":         {"Cross-family expense request"},
+			"spent_at":            {"2026-03-10"},
+			"idempotency_key":     {uuid.New().String()},
+		}).
+		AssertRedirectBackWithErrors("expense_category_id")
+
+	reqCount, err := model.Query[models.ExpenseRequest]().WhereEq("family_id", famA.ID).Count(ctx)
+	if err != nil || reqCount != 0 {
+		t.Fatalf("expected 0 expense requests after foreign category, got %d (err=%v)", reqCount, err)
+	}
+
+	client.ActingAs(&admin).
+		From("/f/"+famA.Slug+"/expense-requests").
+		Post("/f/"+famA.Slug+"/expense-requests", url.Values{
+			"expense_category_id": {strconv.FormatInt(catA.ID, 10)},
+			"amount":              {"2500"},
+			"description":         {"Owned expense request"},
+			"spent_at":            {"2026-03-10"},
+			"idempotency_key":     {uuid.New().String()},
+		}).
+		AssertRedirectBackWithoutErrors()
+
+	client.AssertDatabaseHas("expense_requests", db.Values{
+		"family_id":           famA.ID,
+		"expense_category_id": catA.ID,
+		"description":         "Owned expense request",
+	})
+
+	// Expense templates reject foreign category and accept owned category.
+	client.ActingAs(&admin).
+		From("/f/"+famA.Slug+"/expense-templates").
+		Post("/f/"+famA.Slug+"/expense-templates", url.Values{
+			"expense_category_id": {strconv.FormatInt(catB.ID, 10)},
+			"amount":              {"4000"},
+			"description":         {"Cross-family template"},
+			"day_of_month":        {"5"},
+			"idempotency_key":     {uuid.New().String()},
+		}).
+		AssertRedirectBackWithErrors("expense_category_id")
+
+	tmplCount, err := model.Query[models.ExpenseTemplate]().WhereEq("family_id", famA.ID).Count(ctx)
+	if err != nil || tmplCount != 0 {
+		t.Fatalf("expected 0 expense templates after foreign category, got %d (err=%v)", tmplCount, err)
+	}
+
+	client.ActingAs(&admin).
+		From("/f/"+famA.Slug+"/expense-templates").
+		Post("/f/"+famA.Slug+"/expense-templates", url.Values{
+			"expense_category_id": {strconv.FormatInt(catA.ID, 10)},
+			"amount":              {"4000"},
+			"description":         {"Owned template"},
+			"day_of_month":        {"5"},
+			"idempotency_key":     {uuid.New().String()},
+		}).
+		AssertRedirectBackWithoutErrors()
+
+	client.AssertDatabaseHas("expense_templates", db.Values{
+		"family_id":           famA.ID,
+		"expense_category_id": catA.ID,
+		"description":         "Owned template",
+	})
+
+	// Invitations reject foreign family category and accept owned family category.
+	client.ActingAs(&admin).
+		From("/f/"+famA.Slug+"/family/invitations").
+		Post("/f/"+famA.Slug+"/family/invitations", url.Values{
+			"email":              {"foreign-cat@familyfund.test"},
+			"delivery_method":    {"email"},
+			"role":               {string(enums.RoleMember)},
+			"family_category_id": {strconv.FormatInt(famCatB.ID, 10)},
+		}).
+		AssertRedirectBackWithErrors("family_category_id")
+
+	invCount, err := model.Query[models.FamilyInvitation]().WhereEq("family_id", famA.ID).Count(ctx)
+	if err != nil || invCount != 0 {
+		t.Fatalf("expected 0 invitations after foreign family category, got %d (err=%v)", invCount, err)
+	}
+
+	client.ActingAs(&admin).
+		From("/f/"+famA.Slug+"/family/invitations").
+		Post("/f/"+famA.Slug+"/family/invitations", url.Values{
+			"email":              {"owned-cat@familyfund.test"},
+			"delivery_method":    {"email"},
+			"role":               {string(enums.RoleMember)},
+			"family_category_id": {strconv.FormatInt(famCatA.ID, 10)},
+		}).
+		AssertRedirectBackWithoutErrors()
+
+	client.AssertDatabaseHas("family_invitations", db.Values{
+		"family_id":          famA.ID,
+		"family_category_id": famCatA.ID,
+		"email":              "owned-cat@familyfund.test",
+	})
+
+	emails.AssertSent(func(m mails.FamilyInvitationMail, e *mail.Email) bool {
+		return m.FamilyName == famA.Name && strings.Contains(e.Subject, famA.Name)
+	})
 }
