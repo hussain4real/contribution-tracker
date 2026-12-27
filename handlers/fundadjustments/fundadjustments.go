@@ -219,10 +219,7 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	if err := reconciliation.EnsureDateIsWritable(r, family.ID, recordedAt); err != nil {
-		return web.Invalid("recorded_at", err.Error())
-	}
-
+	desc := strings.TrimSpace(form.Description)
 	var wasReversed bool
 	err = db.Transaction(r, func(ctx context.Context) error {
 		if _, err := model.Query[models.Family]().WhereEq("id", family.ID).LockForUpdate().First(ctx); err != nil {
@@ -235,7 +232,7 @@ func Store(r *web.Request) *web.Response {
 			First(ctx)
 		if err == nil {
 			recordedByMatch := existing.RecordedBy != nil && *existing.RecordedBy == user.ID
-			if !recordedByMatch || existing.Amount != form.Amount || existing.Description != form.Description || existing.RecordedAt.String() != recordedAt.String() {
+			if !recordedByMatch || existing.Amount != form.Amount || existing.Description != desc || existing.RecordedAt.String() != recordedAt.String() {
 				return errIdempotencyConflict
 			}
 			reversed, err := model.Query[models.FinancialReversal]().
@@ -252,13 +249,17 @@ func Store(r *web.Request) *web.Response {
 			return err
 		}
 
+		if err := reconciliation.EnsureDateIsWritable(ctx, family.ID, recordedAt); err != nil {
+			return err
+		}
+
 		fid := family.ID
 		uid := user.ID
 		adj := models.FundAdjustment{
 			FamilyID:       &fid,
 			BranchID:       branchID,
 			Amount:         form.Amount,
-			Description:    strings.TrimSpace(form.Description),
+			Description:    desc,
 			RecordedAt:     recordedAt,
 			RecordedBy:     &uid,
 			IdempotencyKey: &keyUUID,
@@ -271,6 +272,9 @@ func Store(r *web.Request) *web.Response {
 	})
 	if errors.Is(err, errIdempotencyConflict) {
 		return web.Invalid("idempotency_key", "This request was already used for a different adjustment. Check the adjustment list before starting a new adjustment.")
+	}
+	if errors.Is(err, reconciliation.ErrClosedFinancialPeriod) {
+		return web.Invalid("recorded_at", err.Error())
 	}
 	if err != nil {
 		return web.Fail(err)

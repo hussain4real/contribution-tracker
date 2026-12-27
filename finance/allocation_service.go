@@ -41,6 +41,9 @@ type CreateBatchInput struct {
 	ReviewExpiresAt     *time.Time
 }
 
+// ErrPaymentIdempotencyMismatch is returned when a payment idempotency key is reused with different details.
+var ErrPaymentIdempotencyMismatch = errors.New("this payment request key was already used for different details")
+
 // CreateBatch atomically allocates a payment batch across a member's contributions with idempotency,
 // period locking, receipt numbering, 6-month advance cap, and receipt delivery queuing.
 func CreateBatch(ctx context.Context, input CreateBatchInput) (*models.PaymentBatch, error) {
@@ -79,6 +82,7 @@ func CreateBatch(ctx context.Context, input CreateBatchInput) (*models.PaymentBa
 		existing, err := model.Query[models.PaymentBatch]().
 			WhereEq("family_id", lockedFamily.ID).
 			WhereEq("idempotency_key", input.IdempotencyKey).
+			With("membership").
 			LockForUpdate().
 			First(ctx)
 		if err == nil {
@@ -87,6 +91,9 @@ func CreateBatch(ctx context.Context, input CreateBatchInput) (*models.PaymentBa
 				return err
 			}
 			existing.Allocations = allocs
+			if err := verifyBatchReplayMatch(&existing, input); err != nil {
+				return err
+			}
 			if input.ExpectedAllocations != nil {
 				if err := verifyReviewedReplay(ctx, &existing, input); err != nil {
 					return err
@@ -467,18 +474,24 @@ func allocateToContributions(
 	return created, lines, nil
 }
 
-func verifyReviewedReplay(ctx context.Context, batch *models.PaymentBatch, input CreateBatchInput) error {
+func verifyBatchReplayMatch(batch *models.PaymentBatch, input CreateBatchInput) error {
+	if input.Member != nil && (batch.Membership == nil || batch.Membership.UserID != input.Member.ID) {
+		return ErrPaymentIdempotencyMismatch
+	}
 	if batch.PaidAt.String() != input.PaidAt.String() ||
 		batch.TotalAmount != input.Amount ||
 		batch.Method != input.Method ||
 		!equalStrPtr(batch.Reference, input.Reference) ||
 		!equalStrPtr(batch.Notes, input.Notes) {
-		return errors.New("this payment request key was already used for different details")
+		return ErrPaymentIdempotencyMismatch
 	}
-	if batch.RecordedBy == nil || *batch.RecordedBy != input.RecordedBy.ID {
-		return errors.New("this payment request key was already used for different details")
+	if batch.RecordedBy == nil || input.RecordedBy == nil || *batch.RecordedBy != input.RecordedBy.ID {
+		return ErrPaymentIdempotencyMismatch
 	}
+	return nil
+}
 
+func verifyReviewedReplay(ctx context.Context, batch *models.PaymentBatch, input CreateBatchInput) error {
 	actual := make([]AllocationLine, 0, len(batch.Allocations))
 	for _, p := range batch.Allocations {
 		c, err := model.Query[models.Contribution]().WhereEq("id", p.ContributionID).First(ctx)
@@ -493,7 +506,7 @@ func verifyReviewedReplay(ctx context.Context, batch *models.PaymentBatch, input
 		})
 	}
 	if !allocationLinesMatch(actual, input.ExpectedAllocations) {
-		return errors.New("this payment request key was already used for different details")
+		return ErrPaymentIdempotencyMismatch
 	}
 	return nil
 }

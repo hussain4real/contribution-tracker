@@ -2,6 +2,7 @@ package finance
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"net/http"
@@ -62,6 +63,11 @@ func SyncOfflineMutation(ctx context.Context, user *models.User, family *models.
 	}
 }
 
+var (
+	errOfflineIdempotencyMismatch = errors.New("offline idempotency mismatch")
+	errOfflineForbidden           = errors.New("offline forbidden")
+)
+
 func syncManualPayment(ctx context.Context, user *models.User, family *models.Family, m *models.FamilyMembership, reqID string, payload map[string]any) OfflineSyncResult {
 	if !membershipHasPerm(m, enums.FamilyPermissionPaymentsRecord) {
 		return offlineConflict(http.StatusForbidden, "forbidden", "You do not have permission to record payments.")
@@ -78,14 +84,68 @@ func syncManualPayment(ctx context.Context, user *models.User, family *models.Fa
 		return offlineConflict(http.StatusUnprocessableEntity, "validation_error", "Invalid paid_at date.")
 	}
 
-	member, err := model.Query[models.User]().WhereEq("id", memberID).First(ctx)
-	if err != nil {
-		return offlineConflict(http.StatusUnprocessableEntity, "validation_error", "Member not found.")
+	method := enums.PaymentMethodCash
+	if rawMethod := strings.TrimSpace(payloadString(payload, "method")); rawMethod != "" {
+		method = enums.PaymentMethod(rawMethod)
+		if !method.Valid() {
+			return offlineConflict(http.StatusUnprocessableEntity, "validation_error", "Invalid payment method.")
+		}
+	}
+	ref := payloadOptString(payload, "reference")
+	notes := payloadOptString(payload, "notes")
+	var targetYear, targetMonth *int64
+	if y, ok := payloadInt64(payload, "target_year"); ok {
+		targetYear = &y
+	}
+	if mo, ok := payloadInt64(payload, "target_month"); ok {
+		targetMonth = &mo
 	}
 
-	method := enums.PaymentMethod(payloadString(payload, "method"))
-	if !method.Valid() {
-		method = enums.PaymentMethodCash
+	existing, err := model.Query[models.PaymentBatch]().
+		WhereEq("family_id", family.ID).
+		WhereEq("idempotency_key", reqID).
+		With("membership").
+		First(ctx)
+	if err == nil {
+		matches := existing.Membership != nil && existing.Membership.UserID == memberID &&
+			existing.TotalAmount == amount &&
+			existing.PaidAt.String() == paidAt.String() &&
+			existing.RecordedBy != nil && *existing.RecordedBy == user.ID &&
+			existing.Method == method &&
+			equalStrPtr(existing.Reference, ref) &&
+			equalStrPtr(existing.Notes, notes)
+		if !matches {
+			return offlineConflict(http.StatusConflict, "idempotency_mismatch", "This offline request ID was already used for a different payment.")
+		}
+		return OfflineSyncResult{
+			HTTPStatus: http.StatusOK,
+			Body: OfflineSyncBody{
+				Status:    "completed",
+				Duplicate: true,
+				Record: &OfflineSyncRecord{
+					ID:     existing.ID,
+					Type:   audit.MorphPaymentBatch,
+					Label:  fmt.Sprintf("Receipt #%d", existing.ReceiptNumber),
+					Amount: existing.TotalAmount,
+				},
+			},
+		}
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return offlineConflict(http.StatusConflict, "validation_error", err.Error())
+	}
+
+	member, memberErr := model.Query[models.User]().WhereEq("id", memberID).First(ctx)
+	memberMembership, memErr := model.Query[models.FamilyMembership]().
+		WhereEq("family_id", family.ID).
+		WhereEq("user_id", memberID).
+		WhereNull("archived_at").
+		First(ctx)
+	if memberErr != nil || memErr != nil {
+		return offlineConflict(http.StatusConflict, "archived_member", "The selected member is archived or no longer active in this family.")
+	}
+
+	if err := EnsureBranchAccessible(ctx, user, family, memberMembership.PrimaryBranchID, false); err != nil {
+		return offlineConflict(http.StatusForbidden, "forbidden", "You do not have permission to record payments for members in this branch.")
 	}
 
 	batch, err := CreateBatch(ctx, CreateBatchInput{
@@ -96,11 +156,16 @@ func syncManualPayment(ctx context.Context, user *models.User, family *models.Fa
 		PaidAt:         paidAt,
 		Method:         method,
 		Source:         enums.PaymentSourceManual,
-		Reference:      payloadOptString(payload, "reference"),
-		Notes:          payloadOptString(payload, "notes"),
+		Reference:      ref,
+		Notes:          notes,
+		TargetYear:     targetYear,
+		TargetMonth:    targetMonth,
 		IdempotencyKey: reqID,
 	})
 	if err != nil {
+		if errors.Is(err, ErrPaymentIdempotencyMismatch) {
+			return offlineConflict(http.StatusConflict, "idempotency_mismatch", "This offline request ID was already used for a different payment.")
+		}
 		if errors.Is(err, reconciliation.ErrClosedFinancialPeriod) {
 			return offlineConflict(http.StatusConflict, "closed_period", err.Error())
 		}
@@ -130,26 +195,7 @@ func syncExpense(ctx context.Context, user *models.User, family *models.Family, 
 	if err != nil {
 		return offlineConflict(http.StatusUnprocessableEntity, "validation_error", "A valid UUID client_request_id is required.")
 	}
-
-	existing, err := model.Query[models.Expense]().
-		WhereEq("family_id", family.ID).
-		WhereEq("idempotency_key", parsedUUID).
-		First(ctx)
-	if err == nil {
-		return OfflineSyncResult{
-			HTTPStatus: http.StatusOK,
-			Body: OfflineSyncBody{
-				Status:    "completed",
-				Duplicate: true,
-				Record: &OfflineSyncRecord{
-					ID:     existing.ID,
-					Type:   audit.MorphExpense,
-					Label:  existing.Description,
-					Amount: existing.Amount,
-				},
-			},
-		}
-	}
+	keyStr := parsedUUID.String()
 
 	amount, okAmt := payloadInt64(payload, "amount")
 	desc := strings.TrimSpace(payloadString(payload, "description"))
@@ -164,12 +210,44 @@ func syncExpense(ctx context.Context, user *models.User, family *models.Family, 
 
 	var catID *int64
 	if id, ok := payloadInt64(payload, "expense_category_id"); ok && id > 0 {
+		exists, err := model.Query[models.ExpenseCategory]().
+			WhereEq("family_id", family.ID).
+			WhereEq("id", id).
+			Exists(ctx)
+		if err != nil {
+			return offlineConflict(http.StatusConflict, "validation_error", err.Error())
+		}
+		if !exists {
+			return offlineConflict(http.StatusUnprocessableEntity, "validation_error", "The selected expense category does not belong to this family.")
+		}
 		catID = &id
 	}
 	var reqBranch *int64
 	if id, ok := payloadInt64(payload, "branch_id"); ok && id > 0 {
 		reqBranch = &id
 	}
+
+	existing, err := model.Query[models.Expense]().
+		WhereEq("family_id", family.ID).
+		WhereEq("idempotency_key", keyStr).
+		First(ctx)
+	if err == nil {
+		return expenseReplayResult(&existing, user.ID, amount, catID, desc, spentAt)
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return offlineConflict(http.StatusConflict, "validation_error", err.Error())
+	}
+
+	reserved, err := model.Query[models.ExpenseRequest]().
+		WhereEq("family_id", family.ID).
+		WhereEq("idempotency_key", keyStr).
+		Exists(ctx)
+	if err != nil {
+		return offlineConflict(http.StatusConflict, "validation_error", err.Error())
+	}
+	if reserved {
+		return offlineConflict(http.StatusConflict, "idempotency_mismatch", "This offline request ID already belongs to an expense request.")
+	}
+
 	branchID, err := ResolveWriteBranchID(ctx, user, family, reqBranch, nil)
 	if err != nil {
 		return offlineConflict(http.StatusForbidden, "forbidden", err.Error())
@@ -192,6 +270,12 @@ func syncExpense(ctx context.Context, user *models.User, family *models.Family, 
 		if errors.Is(err, reconciliation.ErrClosedFinancialPeriod) {
 			return offlineConflict(http.StatusConflict, "closed_period", err.Error())
 		}
+		if concurrent, lookupErr := model.Query[models.Expense]().
+			WhereEq("family_id", family.ID).
+			WhereEq("idempotency_key", keyStr).
+			First(ctx); lookupErr == nil {
+			return expenseReplayResult(&concurrent, user.ID, amount, catID, desc, spentAt)
+		}
 		return offlineConflict(http.StatusConflict, "validation_error", err.Error())
 	}
 
@@ -209,6 +293,30 @@ func syncExpense(ctx context.Context, user *models.User, family *models.Family, 
 	}
 }
 
+func expenseReplayResult(existing *models.Expense, actorID, amount int64, catID *int64, desc string, spentAt date.Date) OfflineSyncResult {
+	matches := existing.RecordedBy != nil && *existing.RecordedBy == actorID &&
+		existing.Amount == amount &&
+		equalOptInt64(existing.ExpenseCategoryID, catID) &&
+		existing.Description == desc &&
+		existing.SpentAt.String() == spentAt.String()
+	if !matches {
+		return offlineConflict(http.StatusConflict, "idempotency_mismatch", "This offline request ID was already used for a different expense.")
+	}
+	return OfflineSyncResult{
+		HTTPStatus: http.StatusOK,
+		Body: OfflineSyncBody{
+			Status:    "completed",
+			Duplicate: true,
+			Record: &OfflineSyncRecord{
+				ID:     existing.ID,
+				Type:   audit.MorphExpense,
+				Label:  existing.Description,
+				Amount: existing.Amount,
+			},
+		},
+	}
+}
+
 func syncFundAdjustment(ctx context.Context, user *models.User, family *models.Family, m *models.FamilyMembership, reqID string, payload map[string]any) OfflineSyncResult {
 	if !membershipHasPerm(m, enums.FamilyPermissionPaymentsRecord) && !membershipHasPerm(m, enums.FamilyPermissionExpensesRecord) {
 		return offlineConflict(http.StatusForbidden, "forbidden", "You do not have permission to record fund adjustments.")
@@ -218,26 +326,7 @@ func syncFundAdjustment(ctx context.Context, user *models.User, family *models.F
 	if err != nil {
 		return offlineConflict(http.StatusUnprocessableEntity, "validation_error", "A valid UUID client_request_id is required.")
 	}
-
-	existing, err := model.Query[models.FundAdjustment]().
-		WhereEq("family_id", family.ID).
-		WhereEq("idempotency_key", parsedUUID).
-		First(ctx)
-	if err == nil {
-		return OfflineSyncResult{
-			HTTPStatus: http.StatusOK,
-			Body: OfflineSyncBody{
-				Status:    "completed",
-				Duplicate: true,
-				Record: &OfflineSyncRecord{
-					ID:     existing.ID,
-					Type:   audit.MorphFundAdjustment,
-					Label:  existing.Description,
-					Amount: existing.Amount,
-				},
-			},
-		}
-	}
+	keyStr := parsedUUID.String()
 
 	amount, okAmt := payloadInt64(payload, "amount")
 	desc := strings.TrimSpace(payloadString(payload, "description"))
@@ -250,21 +339,46 @@ func syncFundAdjustment(ctx context.Context, user *models.User, family *models.F
 		return offlineConflict(http.StatusUnprocessableEntity, "validation_error", "Invalid recorded_at date.")
 	}
 
-	if err := reconciliation.EnsureDateIsWritable(ctx, family.ID, recordedAt); err != nil {
-		return offlineConflict(http.StatusConflict, "closed_period", err.Error())
-	}
-
 	var reqBranch *int64
 	if id, ok := payloadInt64(payload, "branch_id"); ok && id > 0 {
 		reqBranch = &id
 	}
-	branchID, err := ResolveWriteBranchID(ctx, user, family, reqBranch, nil)
-	if err != nil {
-		return offlineConflict(http.StatusForbidden, "forbidden", err.Error())
-	}
 
 	var created *models.FundAdjustment
+	var duplicate bool
 	err = db.Transaction(ctx, func(ctx context.Context) error {
+		if _, err := model.Query[models.Family]().WhereEq("id", family.ID).LockForUpdate().First(ctx); err != nil {
+			return err
+		}
+
+		existing, err := model.Query[models.FundAdjustment]().
+			WhereEq("family_id", family.ID).
+			WhereEq("idempotency_key", keyStr).
+			First(ctx)
+		if err == nil {
+			matches := existing.RecordedBy != nil && *existing.RecordedBy == user.ID &&
+				existing.Amount == amount &&
+				existing.Description == desc &&
+				existing.RecordedAt.String() == recordedAt.String()
+			if !matches {
+				return errOfflineIdempotencyMismatch
+			}
+			duplicate = true
+			created = &existing
+			return nil
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+
+		branchID, err := ResolveWriteBranchID(ctx, user, family, reqBranch, nil)
+		if err != nil {
+			return fmt.Errorf("%w: %v", errOfflineForbidden, err)
+		}
+
+		if err := reconciliation.EnsureDateIsWritable(ctx, family.ID, recordedAt); err != nil {
+			return err
+		}
+
 		fid := family.ID
 		actorID := user.ID
 		adj := models.FundAdjustment{
@@ -286,13 +400,23 @@ func syncFundAdjustment(ctx context.Context, user *models.User, family *models.F
 		return nil
 	})
 	if err != nil {
+		if errors.Is(err, errOfflineIdempotencyMismatch) {
+			return offlineConflict(http.StatusConflict, "idempotency_mismatch", "This offline request ID was already used for a different fund adjustment.")
+		}
+		if errors.Is(err, errOfflineForbidden) {
+			return offlineConflict(http.StatusForbidden, "forbidden", strings.TrimPrefix(err.Error(), errOfflineForbidden.Error()+": "))
+		}
+		if errors.Is(err, reconciliation.ErrClosedFinancialPeriod) {
+			return offlineConflict(http.StatusConflict, "closed_period", err.Error())
+		}
 		return offlineConflict(http.StatusConflict, "validation_error", err.Error())
 	}
 
 	return OfflineSyncResult{
 		HTTPStatus: http.StatusOK,
 		Body: OfflineSyncBody{
-			Status: "completed",
+			Status:    "completed",
+			Duplicate: duplicate,
 			Record: &OfflineSyncRecord{
 				ID:     created.ID,
 				Type:   audit.MorphFundAdjustment,
@@ -301,6 +425,13 @@ func syncFundAdjustment(ctx context.Context, user *models.User, family *models.F
 			},
 		},
 	}
+}
+
+func equalOptInt64(a, b *int64) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
 }
 
 func offlineConflict(status int, code, message string) OfflineSyncResult {

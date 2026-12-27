@@ -2082,3 +2082,365 @@ func TestReconciliationWorkspacePaginationPreservesFilters(t *testing.T) {
 		t.Fatalf("page 2 distinct IDs = %d, want 5", page2Count)
 	}
 }
+
+func TestOfflineSyncManualPaymentEnforcesBranchAccess(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "Offline Branch Family", planID: &plan.ID})
+	if err := model.Update(ctx, &fam, db.Values{"branches_enabled": true}); err != nil {
+		t.Fatalf("enable branches: %v", err)
+	}
+	fam.BranchesEnabled = true
+
+	branchA := models.FamilyBranch{
+		FamilyID:     fam.ID,
+		Name:         "Branch A",
+		Slug:         "branch-a",
+		IsHeadOffice: true,
+	}
+	if err := model.Create(ctx, &branchA); err != nil {
+		t.Fatalf("create branch A: %v", err)
+	}
+	branchB := models.FamilyBranch{
+		FamilyID: fam.ID,
+		Name:     "Branch B",
+		Slug:     "branch-b",
+	}
+	if err := model.Create(ctx, &branchB); err != nil {
+		t.Fatalf("create branch B: %v", err)
+	}
+
+	officer, officerMem := createUser(t, client, userOpts{role: enums.RoleFinancialSecretary, family: &fam})
+	if err := model.Update(ctx, officerMem, db.Values{"primary_branch_id": branchA.ID}); err != nil {
+		t.Fatalf("assign officer branch: %v", err)
+	}
+
+	memberA, memA := createUser(t, client, userOpts{role: enums.RoleMember, family: &fam})
+	if err := model.Update(ctx, memA, db.Values{"primary_branch_id": branchA.ID}); err != nil {
+		t.Fatalf("assign memberA branch: %v", err)
+	}
+	memberB, memB := createUser(t, client, userOpts{role: enums.RoleMember, family: &fam})
+	if err := model.Update(ctx, memB, db.Values{"primary_branch_id": branchB.ID}); err != nil {
+		t.Fatalf("assign memberB branch: %v", err)
+	}
+
+	now := time.Now().UTC()
+	paidAt := date.Of(now).String()
+	createContribution(t, client, fam, memberA, now.Year(), int(now.Month()), 5000)
+	createContribution(t, client, fam, memberB, now.Year(), int(now.Month()), 5000)
+
+	// Officer assigned only to Branch A cannot sync payment for Branch B member.
+	reqB := uuid.New().String()
+	client.ActingAs(&officer).
+		PostJSON("/f/"+fam.Slug+"/offline-sync", map[string]any{
+			"client_request_id": reqB,
+			"type":              "manual_payment",
+			"payload": map[string]any{
+				"member_id": memberB.ID,
+				"amount":    5000,
+				"paid_at":   paidAt,
+				"method":    "cash",
+			},
+		}).
+		AssertStatus(http.StatusForbidden).
+		AssertJSONMatches(func(j *webtest.JSON) {
+			j.Equals("status", "conflict").
+				Equals("code", "forbidden").
+				Etc()
+		})
+	client.AssertDatabaseMissing("payment_batches", db.Values{"family_id": fam.ID, "idempotency_key": reqB})
+
+	// Same officer CAN sync payment for Branch A member.
+	reqA := uuid.New().String()
+	client.ActingAs(&officer).
+		PostJSON("/f/"+fam.Slug+"/offline-sync", map[string]any{
+			"client_request_id": reqA,
+			"type":              "manual_payment",
+			"payload": map[string]any{
+				"member_id": memberA.ID,
+				"amount":    5000,
+				"paid_at":   paidAt,
+				"method":    "cash",
+			},
+		}).
+		AssertOK().
+		AssertJSONMatches(func(j *webtest.JSON) {
+			j.Equals("status", "completed").Etc()
+		})
+	client.AssertDatabaseHas("payment_batches", db.Values{"family_id": fam.ID, "idempotency_key": reqA})
+}
+
+func TestOfflineSyncRejectsMismatchedReplaysAcrossMutationTypes(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "Offline Replay Family", planID: &plan.ID})
+	officer1, _ := createUser(t, client, userOpts{name: "Officer One", role: enums.RoleFinancialSecretary, family: &fam})
+	officer2, _ := createUser(t, client, userOpts{name: "Officer Two", role: enums.RoleFinancialSecretary, family: &fam})
+	member, _ := createUser(t, client, userOpts{name: "Paying Member", role: enums.RoleMember, family: &fam})
+
+	cat1 := models.ExpenseCategory{FamilyID: fam.ID, Name: "Utilities"}
+	cat2 := models.ExpenseCategory{FamilyID: fam.ID, Name: "Supplies"}
+	if err := model.Create(ctx, &cat1); err != nil {
+		t.Fatalf("create cat1: %v", err)
+	}
+	if err := model.Create(ctx, &cat2); err != nil {
+		t.Fatalf("create cat2: %v", err)
+	}
+
+	now := time.Now().UTC()
+	today := date.Of(now).String()
+	createContribution(t, client, fam, member, now.Year(), int(now.Month()), 5000)
+
+	// 1. Manual payment replay checks.
+	payReqID := uuid.New().String()
+	payPayload := map[string]any{
+		"member_id": member.ID,
+		"amount":    3000,
+		"paid_at":   today,
+		"method":    "cash",
+		"notes":     "First sync",
+	}
+	client.ActingAs(&officer1).
+		PostJSON("/f/"+fam.Slug+"/offline-sync", map[string]any{
+			"client_request_id": payReqID,
+			"type":              "manual_payment",
+			"payload":           payPayload,
+		}).
+		AssertOK().
+		AssertJSONMatches(func(j *webtest.JSON) {
+			j.Equals("status", "completed").Etc()
+		})
+	client.ActingAs(&officer1).
+		PostJSON("/f/"+fam.Slug+"/offline-sync", map[string]any{
+			"client_request_id": payReqID,
+			"type":              "manual_payment",
+			"payload":           payPayload,
+		}).
+		AssertOK().
+		AssertJSONMatches(func(j *webtest.JSON) {
+			j.Equals("status", "completed").Equals("duplicate", true).Etc()
+		})
+	client.ActingAs(&officer1).
+		PostJSON("/f/"+fam.Slug+"/offline-sync", map[string]any{
+			"client_request_id": payReqID,
+			"type":              "manual_payment",
+			"payload": map[string]any{
+				"member_id": member.ID,
+				"amount":    3500,
+				"paid_at":   today,
+				"method":    "cash",
+				"notes":     "First sync",
+			},
+		}).
+		AssertStatus(http.StatusConflict).
+		AssertJSONMatches(func(j *webtest.JSON) {
+			j.Equals("status", "conflict").Equals("code", "idempotency_mismatch").Etc()
+		})
+	client.ActingAs(&officer2).
+		PostJSON("/f/"+fam.Slug+"/offline-sync", map[string]any{
+			"client_request_id": payReqID,
+			"type":              "manual_payment",
+			"payload":           payPayload,
+		}).
+		AssertStatus(http.StatusConflict).
+		AssertJSONMatches(func(j *webtest.JSON) {
+			j.Equals("status", "conflict").Equals("code", "idempotency_mismatch").Etc()
+		})
+
+	// 2. Expense replay checks.
+	expReqID := uuid.New().String()
+	expPayload := map[string]any{
+		"amount":              2000,
+		"description":         "Water bill",
+		"spent_at":            today,
+		"expense_category_id": cat1.ID,
+	}
+	client.ActingAs(&officer1).
+		PostJSON("/f/"+fam.Slug+"/offline-sync", map[string]any{
+			"client_request_id": expReqID,
+			"type":              "expense",
+			"payload":           expPayload,
+		}).
+		AssertOK().
+		AssertJSONMatches(func(j *webtest.JSON) {
+			j.Equals("status", "completed").Etc()
+		})
+	client.ActingAs(&officer1).
+		PostJSON("/f/"+fam.Slug+"/offline-sync", map[string]any{
+			"client_request_id": expReqID,
+			"type":              "expense",
+			"payload":           expPayload,
+		}).
+		AssertOK().
+		AssertJSONMatches(func(j *webtest.JSON) {
+			j.Equals("status", "completed").Equals("duplicate", true).Etc()
+		})
+	for _, mutated := range []map[string]any{
+		{"amount": 2500, "description": "Water bill", "spent_at": today, "expense_category_id": cat1.ID},
+		{"amount": 2000, "description": "Gas bill", "spent_at": today, "expense_category_id": cat1.ID},
+		{"amount": 2000, "description": "Water bill", "spent_at": today, "expense_category_id": cat2.ID},
+	} {
+		client.ActingAs(&officer1).
+			PostJSON("/f/"+fam.Slug+"/offline-sync", map[string]any{
+				"client_request_id": expReqID,
+				"type":              "expense",
+				"payload":           mutated,
+			}).
+			AssertStatus(http.StatusConflict).
+			AssertJSONMatches(func(j *webtest.JSON) {
+				j.Equals("status", "conflict").Equals("code", "idempotency_mismatch").Etc()
+			})
+	}
+	client.ActingAs(&officer2).
+		PostJSON("/f/"+fam.Slug+"/offline-sync", map[string]any{
+			"client_request_id": expReqID,
+			"type":              "expense",
+			"payload":           expPayload,
+		}).
+		AssertStatus(http.StatusConflict).
+		AssertJSONMatches(func(j *webtest.JSON) {
+			j.Equals("status", "conflict").Equals("code", "idempotency_mismatch").Etc()
+		})
+
+	// 3. Fund adjustment replay checks.
+	adjReqID := uuid.New().String()
+	adjPayload := map[string]any{
+		"amount":      1500,
+		"description": "Opening float",
+		"recorded_at": today,
+	}
+	client.ActingAs(&officer1).
+		PostJSON("/f/"+fam.Slug+"/offline-sync", map[string]any{
+			"client_request_id": adjReqID,
+			"type":              "fund_adjustment",
+			"payload":           adjPayload,
+		}).
+		AssertOK().
+		AssertJSONMatches(func(j *webtest.JSON) {
+			j.Equals("status", "completed").Etc()
+		})
+	client.ActingAs(&officer1).
+		PostJSON("/f/"+fam.Slug+"/offline-sync", map[string]any{
+			"client_request_id": adjReqID,
+			"type":              "fund_adjustment",
+			"payload":           adjPayload,
+		}).
+		AssertOK().
+		AssertJSONMatches(func(j *webtest.JSON) {
+			j.Equals("status", "completed").Equals("duplicate", true).Etc()
+		})
+	client.ActingAs(&officer1).
+		PostJSON("/f/"+fam.Slug+"/offline-sync", map[string]any{
+			"client_request_id": adjReqID,
+			"type":              "fund_adjustment",
+			"payload": map[string]any{
+				"amount":      1900,
+				"description": "Opening float",
+				"recorded_at": today,
+			},
+		}).
+		AssertStatus(http.StatusConflict).
+		AssertJSONMatches(func(j *webtest.JSON) {
+			j.Equals("status", "conflict").Equals("code", "idempotency_mismatch").Etc()
+		})
+	client.ActingAs(&officer2).
+		PostJSON("/f/"+fam.Slug+"/offline-sync", map[string]any{
+			"client_request_id": adjReqID,
+			"type":              "fund_adjustment",
+			"payload":           adjPayload,
+		}).
+		AssertStatus(http.StatusConflict).
+		AssertJSONMatches(func(j *webtest.JSON) {
+			j.Equals("status", "conflict").Equals("code", "idempotency_mismatch").Etc()
+		})
+}
+
+func TestFundAdjustmentPeriodGuardRunsInsideTransactionAndOfflineSync(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "Adj Period Lock Family", planID: &plan.ID})
+	admin, _ := createUser(t, client, userOpts{role: enums.RoleAdmin, family: &fam})
+
+	// Record an adjustment while February 2026 is still open.
+	existingReqID := uuid.New().String()
+	existingPayload := map[string]any{
+		"amount":      750,
+		"description": "Pre-close adjustment",
+		"recorded_at": "2026-02-10",
+	}
+	client.ActingAs(&admin).
+		PostJSON("/f/"+fam.Slug+"/offline-sync", map[string]any{
+			"client_request_id": existingReqID,
+			"type":              "fund_adjustment",
+			"payload":           existingPayload,
+		}).
+		AssertOK().
+		AssertJSONMatches(func(j *webtest.JSON) {
+			j.Equals("status", "completed").Etc()
+		})
+
+	// Close February 2026.
+	startsAt, _ := date.Parse("2026-02-01")
+	endsAt, _ := date.Parse("2026-02-28")
+	now := time.Now().UTC()
+	period := models.ReconciliationPeriod{
+		FamilyID: fam.ID,
+		StartsAt: startsAt,
+		EndsAt:   endsAt,
+		Status:   enums.ReconciliationPeriodStatusClosed,
+		ClosedAt: &now,
+		ClosedBy: &admin.ID,
+	}
+	if err := model.Create(ctx, &period); err != nil {
+		t.Fatalf("create closed period: %v", err)
+	}
+
+	// Direct HTTP POST into the closed period must be rejected with a recorded_at error.
+	httpReqID := uuid.New().String()
+	client.ActingAs(&admin).
+		From("/f/"+fam.Slug+"/fund-adjustments").
+		Post("/f/"+fam.Slug+"/fund-adjustments", url.Values{
+			"amount":          {"500"},
+			"description":     {"Closed period adjustment"},
+			"recorded_at":     {"2026-02-15"},
+			"idempotency_key": {httpReqID},
+		}).
+		AssertRedirectBackWithErrors("recorded_at")
+	client.AssertDatabaseMissing("fund_adjustments", db.Values{"family_id": fam.ID, "idempotency_key": httpReqID})
+
+	// Offline sync into the closed period must return 409 closed_period.
+	offlineReqID := uuid.New().String()
+	client.ActingAs(&admin).
+		PostJSON("/f/"+fam.Slug+"/offline-sync", map[string]any{
+			"client_request_id": offlineReqID,
+			"type":              "fund_adjustment",
+			"payload": map[string]any{
+				"amount":      500,
+				"description": "Closed offline adjustment",
+				"recorded_at": "2026-02-15",
+			},
+		}).
+		AssertStatus(http.StatusConflict).
+		AssertJSONMatches(func(j *webtest.JSON) {
+			j.Equals("status", "conflict").Equals("code", "closed_period").Etc()
+		})
+	client.AssertDatabaseMissing("fund_adjustments", db.Values{"family_id": fam.ID, "idempotency_key": offlineReqID})
+
+	// Exact replay of the pre-close adjustment still succeeds as a duplicate.
+	client.ActingAs(&admin).
+		PostJSON("/f/"+fam.Slug+"/offline-sync", map[string]any{
+			"client_request_id": existingReqID,
+			"type":              "fund_adjustment",
+			"payload":           existingPayload,
+		}).
+		AssertOK().
+		AssertJSONMatches(func(j *webtest.JSON) {
+			j.Equals("status", "completed").Equals("duplicate", true).Etc()
+		})
+}
