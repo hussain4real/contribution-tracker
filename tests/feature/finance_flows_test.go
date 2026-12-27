@@ -9,11 +9,14 @@ import (
 	"time"
 	"uuid"
 
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
+	"go.laravel.com/queuetest"
 
 	"app/audit"
 	"app/enums"
+	"app/jobs"
 	"app/models"
 )
 
@@ -44,20 +47,25 @@ func TestContributionsGenerateAndFIFOPaymentReversalAndReceiptPDF(t *testing.T) 
 	})
 
 	// Also seed an older unpaid contribution so FIFO allocates oldest first.
-	prev := now.AddDate(0, -1, 0)
+	prev := time.Date(now.Year(), now.Month()-1, 1, 0, 0, 0, 0, time.UTC)
 	_ = createContribution(t, client, fam, member, prev.Year(), int(prev.Month()), 4000)
 
 	// Step 1: Review a 5,000 payment (should allocate 4,000 to prev month and 1,000 to current month).
 	idemKey := uuid.New().String()
 	paidAt := now.Format("2006-01-02")
-	reviewRes := client.ActingAs(&admin).PostJSON("/f/"+fam.Slug+"/payments/review", map[string]any{
+	review := map[string]any{
 		"member_id":       member.ID,
 		"amount":          5000,
 		"paid_at":         paidAt,
 		"method":          string(enums.PaymentMethodCash),
 		"idempotency_key": idemKey,
-	})
+	}
+	reviewPath := "/f/" + fam.Slug + "/payments/review"
+	client.ActingAs(&member).PostJSON(reviewPath, review).AssertForbidden()
+	reviewRes := client.ActingAs(&admin).PostJSON(reviewPath, review)
 	reviewRes.AssertOK()
+	client.AssertDatabaseCount("payment_batches", 0)
+	client.AssertDatabaseCount("payments", 0)
 	reviewBody := reviewRes.JSON[struct {
 		Token       string `json:"token"`
 		Allocations []struct {
@@ -129,6 +137,48 @@ func TestContributionsGenerateAndFIFOPaymentReversalAndReceiptPDF(t *testing.T) 
 		"reversible_type": audit.MorphPaymentBatch,
 		"reversible_id":   batch.ID,
 	})
+}
+
+func TestReceiptRetryQueuesOneDeliveryWithoutChangingThePayment(t *testing.T) {
+	client := newDefaultClient(t)
+	queued := queuetest.New(client)
+	plan := createFamilyPlan(t, client)
+	family := createFamily(t, client, familyOpts{planID: &plan.ID})
+	admin, _ := createUser(t, client, userOpts{family: &family, role: enums.RoleAdmin})
+	member, membership := createUser(t, client, userOpts{family: &family})
+	batch := models.PaymentBatch{
+		FamilyID:           family.ID,
+		FamilyMembershipID: &membership.ID,
+		MemberName:         member.Name,
+		TotalAmount:        3000,
+		PaidAt:             date.Of(client.Now()),
+		Method:             enums.PaymentMethodCash,
+		Source:             enums.PaymentSourceManual,
+		RecordedBy:         &admin.ID,
+		ReceiptNumber:      1,
+		IdempotencyKey:     uuid.New().String(),
+	}
+	if err := model.Create(client.Context(), &batch); err != nil {
+		t.Fatal(err)
+	}
+	delivery := models.PaymentReceiptDelivery{PaymentBatchID: batch.ID, Channel: "mail", Status: "failed"}
+	if err := model.Create(client.Context(), &delivery); err != nil {
+		t.Fatal(err)
+	}
+
+	index := "/f/" + family.Slug + "/payments"
+	retry := "/f/" + family.Slug + "/payment-receipt-deliveries/" + strconv.FormatInt(delivery.ID, 10) + "/retry"
+	client.ActingAs(&member).Post(retry, nil).AssertForbidden()
+	queued.AssertPushedTimes[jobs.SendPaymentReceipt](0)
+	client.ActingAs(&admin).From(index).Post(retry, nil).AssertRedirectBackWithoutErrors()
+	client.ActingAs(&admin).From(index).Post(retry, nil).AssertRedirectBack()
+	queued.AssertPushed(func(j queuetest.Job[jobs.SendPaymentReceipt]) bool {
+		return j.Job.PaymentBatchID == batch.ID && j.Job.Channel == delivery.Channel
+	})
+	queued.AssertPushedTimes[jobs.SendPaymentReceipt](1)
+	client.AssertDatabaseHas("payment_receipt_deliveries", db.Values{"id": delivery.ID, "status": "queued"})
+	client.AssertDatabaseHas("payment_batches", db.Values{"id": batch.ID, "total_amount": batch.TotalAmount})
+	client.AssertDatabaseCount("payment_batches", 1)
 }
 
 func TestExpensesBudgetsRequestsAndFundAdjustmentsWithReversal(t *testing.T) {

@@ -1,6 +1,7 @@
 package payments
 
 import (
+	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
@@ -227,73 +228,6 @@ func Create(r *web.Request) *web.Response {
 	})
 }
 
-func Review(r *web.Request) *web.Response {
-	user := models.CurrentUser(r)
-	family := familymw.CurrentFamily(r)
-	if user == nil || family == nil {
-		return web.Abort(http.StatusForbidden)
-	}
-	if err := auth.Authorize(r, policies.CreatePayment()); err != nil {
-		return web.Fail(err)
-	}
-
-	form, err := r.Validate[PaymentInput]()
-	if err != nil {
-		return web.Fail(err)
-	}
-	if form.IdempotencyKey == nil || strings.TrimSpace(*form.IdempotencyKey) == "" {
-		return web.Invalid("idempotency_key", "A payment request key is required.")
-	}
-
-	member, membership, err := resolvePayingMember(r, family, form.MemberID)
-	if err != nil {
-		return web.Invalid("member_id", err.Error())
-	}
-	if err := finance.EnsureBranchAccessible(r, user, family, membership.PrimaryBranchID, false); err != nil {
-		return web.Abort(http.StatusForbidden)
-	}
-
-	if err := checkAdvanceCap(date.Now(r).UTC(), form.TargetYear, form.TargetMonth); err != nil {
-		return web.Invalid("target_month", err.Error())
-	}
-
-	preview, err := finance.PreviewPaymentAllocation(r, &member, family, membership, form.Amount, form.TargetYear, form.TargetMonth)
-	if err != nil {
-		return web.Invalid("amount", err.Error())
-	}
-
-	duplicate := false
-	if form.Reference != nil && strings.TrimSpace(*form.Reference) != "" {
-		duplicate, _ = model.Query[models.PaymentBatch]().
-			WhereEq("family_id", family.ID).
-			WhereEq("reference", strings.TrimSpace(*form.Reference)).
-			Exists(r)
-	}
-
-	now := date.Now(r).UTC()
-	rp := reviewPayload{
-		Fingerprint: reviewFingerprint(family.ID, user.ID, form),
-		ExpiresAt:   now.Add(15 * time.Minute).Unix(),
-		Allocations: preview.Allocations,
-	}
-	raw, err := json.Marshal(rp)
-	if err != nil {
-		return web.Fail(err)
-	}
-	token, err := crypt.EncryptString(r, string(raw))
-	if err != nil {
-		return web.Fail(err)
-	}
-
-	return web.JSON(map[string]any{
-		"allocations":        preview.Allocations,
-		"outstanding":        preview.Outstanding,
-		"advance":            preview.Advance,
-		"possible_duplicate": duplicate,
-		"token":              token,
-	})
-}
-
 func Store(r *web.Request) *web.Response {
 	user := models.CurrentUser(r)
 	family := familymw.CurrentFamily(r)
@@ -309,7 +243,7 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	member, membership, err := resolvePayingMember(r, family, form.MemberID)
+	member, membership, err := form.PayingMember(r, family)
 	if err != nil {
 		return web.Invalid("member_id", err.Error())
 	}
@@ -542,8 +476,8 @@ func loadReceipts(r *web.Request, user *models.User, family *models.Family, bran
 	return out, nil
 }
 
-func resolvePayingMember(r *web.Request, family *models.Family, memberID int64) (models.User, *models.FamilyMembership, error) {
-	member, err := model.Query[models.User]().WhereEq("id", memberID).First(r)
+func (f PaymentInput) PayingMember(r *web.Request, family *models.Family) (models.User, *models.FamilyMembership, error) {
+	member, err := model.Query[models.User]().WhereEq("id", f.MemberID).First(r)
 	if err != nil {
 		return models.User{}, nil, fmt.Errorf("The selected member does not exist.")
 	}
@@ -562,6 +496,18 @@ func resolvePayingMember(r *web.Request, family *models.Family, memberID int64) 
 	return member, &membership, nil
 }
 
+func (f PaymentInput) IssueReviewToken(ctx context.Context, familyID, userID int64, allocations []finance.AllocationLine) (string, error) {
+	raw, err := json.Marshal(reviewPayload{
+		Fingerprint: reviewFingerprint(familyID, userID, f),
+		ExpiresAt:   date.Now(ctx).UTC().Add(15 * time.Minute).Unix(),
+		Allocations: allocations,
+	})
+	if err != nil {
+		return "", err
+	}
+	return crypt.EncryptString(ctx, string(raw))
+}
+
 func reviewFingerprint(familyID, userID int64, f PaymentInput) string {
 	method := string(enums.PaymentMethodCash)
 	if f.Method != nil && *f.Method != "" {
@@ -573,17 +519,6 @@ func reviewFingerprint(familyID, userID int64, f PaymentInput) string {
 	})
 	sum := sha256.Sum256(payload)
 	return hex.EncodeToString(sum[:])
-}
-
-func checkAdvanceCap(now time.Time, targetYear, targetMonth *int64) error {
-	if targetYear == nil || targetMonth == nil {
-		return nil
-	}
-	maxDate := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, 6, 0)
-	if (*targetYear)*100+*targetMonth > int64(maxDate.Year()*100+int(maxDate.Month())) {
-		return fmt.Errorf("Advance payments are limited to 6 months ahead.")
-	}
-	return nil
 }
 
 func paymentMethodOptions() []map[string]string {
