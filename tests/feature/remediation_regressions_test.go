@@ -25,6 +25,7 @@ import (
 	"go.laravel.com/mail"
 	"go.laravel.com/mailtest"
 	"go.laravel.com/model"
+	"go.laravel.com/notification"
 	"go.laravel.com/queue"
 	"go.laravel.com/queuetest"
 	"go.laravel.com/webtest"
@@ -40,6 +41,7 @@ import (
 	"app/jobs"
 	"app/mails"
 	"app/models"
+	"app/notifications"
 	"app/paystack"
 	"app/services"
 	"app/whatsapp"
@@ -1694,4 +1696,160 @@ func TestGenerateExpenseDraftsChecksEligibilityAndPreservesDayOfMonth(t *testing
 	if eligReload.NextRunOn == nil || eligReload.NextRunOn.String() != "2026-03-31" {
 		t.Fatalf("eligible template next_run_on = %v, want 2026-03-31", eligReload.NextRunOn)
 	}
+}
+
+func TestWhatsAppNotificationChannelDeliversMessages(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+
+	var capturedBody string
+	waServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		capturedBody = string(body)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"messages":[{"id":"wamid.channel.1"}]}`))
+	}))
+	defer waServer.Close()
+
+	services.From(ctx).WhatsApp = whatsapp.NewClient(whatsapp.Config{
+		AccessToken:   "test_token",
+		PhoneNumberID: "12345",
+		BaseURL:       waServer.URL,
+	})
+
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "WA Channel Family", planID: &plan.ID})
+	member, _ := createUser(t, client, userOpts{role: enums.RoleMember, family: &fam})
+	now := time.Now().UTC()
+	phone := "+234 801-234-5670"
+	if err := model.Update(ctx, &member, db.Values{
+		"whatsapp_phone":       phone,
+		"whatsapp_verified_at": now,
+	}); err != nil {
+		t.Fatalf("update member whatsapp: %v", err)
+	}
+	contrib := createContribution(t, client, fam, member, now.Year(), int(now.Month()), 5000)
+
+	notif := notifications.NewContributionReminderNotification(contrib, fam, "reminder").
+		OnlyChannels("whatsapp")
+	if err := notification.Send(ctx, notif, &member); err != nil {
+		t.Fatalf("notification.Send whatsapp channel: %v", err)
+	}
+
+	if !strings.Contains(capturedBody, "2348012345670") {
+		t.Fatalf("expected WhatsApp payload sent to normalised phone, got: %s", capturedBody)
+	}
+	client.AssertDatabaseHas("whatsapp_messages", db.Values{
+		"family_id":     fam.ID,
+		"user_id":       member.ID,
+		"wa_message_id": "wamid.channel.1",
+	})
+}
+
+func TestContributionReminderTracksDeliveryOutcomesAndRetries(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+	emails := mailtest.New(client)
+
+	var shouldFail atomic.Bool
+	waServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if shouldFail.Load() {
+			w.WriteHeader(http.StatusBadGateway)
+			_, _ = w.Write([]byte(`{"error":{"message":"provider down"}}`))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"messages":[{"id":"wamid.rem.ok.1"}]}`))
+	}))
+	defer waServer.Close()
+
+	services.From(ctx).WhatsApp = whatsapp.NewClient(whatsapp.Config{
+		AccessToken:   "test_token",
+		PhoneNumberID: "12345",
+		BaseURL:       waServer.URL,
+	})
+
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "Reminder Outcome Family", planID: &plan.ID})
+	admin, _ := createUser(t, client, userOpts{role: enums.RoleAdmin, family: &fam})
+	member, _ := createUser(t, client, userOpts{role: enums.RoleMember, family: &fam})
+	now := time.Now().UTC()
+	phone := "+2348019998888"
+	if err := model.Update(ctx, &member, db.Values{
+		"whatsapp_phone":       phone,
+		"whatsapp_verified_at": now,
+	}); err != nil {
+		t.Fatalf("update member whatsapp: %v", err)
+	}
+	contrib := createContribution(t, client, fam, member, now.Year(), int(now.Month()), 5000)
+
+	// 1. Mail reminder transitions queued -> accepted.
+	mailDel := models.ContributionReminderDelivery{
+		ContributionID: contrib.ID,
+		ReminderType:   "reminder",
+		Channel:        "mail",
+		Status:         "queued",
+	}
+	if err := model.Create(ctx, &mailDel); err != nil {
+		t.Fatalf("create mail delivery: %v", err)
+	}
+	if err := queue.DispatchSync(ctx, notifications.SendContributionReminder{DeliveryID: mailDel.ID}); err != nil {
+		t.Fatalf("dispatch mail reminder: %v", err)
+	}
+	mailReload, _ := model.Find[models.ContributionReminderDelivery](ctx, mailDel.ID)
+	if mailReload.Status != "accepted" || mailReload.AttemptedAt == nil || mailReload.AcceptedAt == nil {
+		t.Fatalf("mail delivery status=%q attempted=%v accepted=%v, want accepted with timestamps", mailReload.Status, mailReload.AttemptedAt, mailReload.AcceptedAt)
+	}
+	emails.AssertSentTimes[mails.ContributionReminderMail](1)
+
+	// 2. WhatsApp reminder success transitions queued -> accepted with provider_message_id.
+	waOKDel := models.ContributionReminderDelivery{
+		ContributionID: contrib.ID,
+		ReminderType:   "reminder",
+		Channel:        "whatsapp",
+		Status:         "queued",
+	}
+	if err := model.Create(ctx, &waOKDel); err != nil {
+		t.Fatalf("create waOK delivery: %v", err)
+	}
+	if err := queue.DispatchSync(ctx, notifications.SendContributionReminder{DeliveryID: waOKDel.ID}); err != nil {
+		t.Fatalf("dispatch waOK reminder: %v", err)
+	}
+	waOKReload, _ := model.Find[models.ContributionReminderDelivery](ctx, waOKDel.ID)
+	if waOKReload.Status != "accepted" || waOKReload.ProviderMessageID == nil || *waOKReload.ProviderMessageID != "wamid.rem.ok.1" {
+		t.Fatalf("waOK delivery status=%q provider_id=%v, want accepted / wamid.rem.ok.1", waOKReload.Status, waOKReload.ProviderMessageID)
+	}
+
+	// 3. WhatsApp failure transitions queued -> failed, enabling retry via HTTP endpoint.
+	shouldFail.Store(true)
+	waFailDel := models.ContributionReminderDelivery{
+		ContributionID: contrib.ID,
+		ReminderType:   "reminder",
+		Channel:        "whatsapp",
+		Status:         "queued",
+	}
+	if err := model.Create(ctx, &waFailDel); err != nil {
+		t.Fatalf("create waFail delivery: %v", err)
+	}
+	if err := queue.DispatchSync(ctx, notifications.SendContributionReminder{DeliveryID: waFailDel.ID}); err == nil {
+		t.Fatal("expected failing WhatsApp reminder to return error")
+	}
+	waFailReload, _ := model.Find[models.ContributionReminderDelivery](ctx, waFailDel.ID)
+	if waFailReload.Status != "failed" || waFailReload.FailedAt == nil {
+		t.Fatalf("waFail delivery status=%q failed_at=%v, want failed with timestamp", waFailReload.Status, waFailReload.FailedAt)
+	}
+
+	queued := queuetest.New(client)
+	client.ActingAs(&admin).
+		From("/f/"+fam.Slug+"/contributions/"+int64ToStr(contrib.ID)).
+		Post("/f/"+fam.Slug+"/reminder-deliveries/"+int64ToStr(waFailDel.ID)+"/retry", nil).
+		AssertRedirectBackWithoutErrors()
+
+	retriedReload, _ := model.Find[models.ContributionReminderDelivery](ctx, waFailDel.ID)
+	if retriedReload.Status != "queued" {
+		t.Fatalf("retried delivery status=%q, want queued", retriedReload.Status)
+	}
+	queued.AssertPushed(func(j queuetest.Job[notifications.SendContributionReminder]) bool {
+		return j.Job.DeliveryID == waFailDel.ID
+	})
 }

@@ -1,5 +1,7 @@
 package jobs
 
+import "app/notifications"
+
 var All = []any{
 	GenerateScheduledReport{},
 	ProcessAutopayCharge{},
@@ -8,4 +10,5 @@ var All = []any{
 	PurgeArchivedFamily{},
 	SendPaymentReceipt{},
 	SyncPaystackSubaccount{},
+	notifications.SendContributionReminder{},
 }

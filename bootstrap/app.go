@@ -32,6 +32,7 @@ import (
 	"app/routes"
 	"app/services"
 	"app/webpush"
+	"app/whatsapp"
 )
 
 func Options() laravel.Options {
@@ -64,6 +65,9 @@ func Options() laravel.Options {
 		},
 		NotificationChannels: []notification.Channel{
 			webpush.Channel,
+			whatsapp.NewChannel(func(ctx context.Context) *whatsapp.Client {
+				return services.From(ctx).WhatsApp
+			}),
 		},
 
 		Drivers:    []db.Driver{sqlite.Driver, postgres.Driver, mysql.Driver},

@@ -9,7 +9,7 @@ import (
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
-	"go.laravel.com/notification"
+	"go.laravel.com/queue"
 	"go.laravel.com/web"
 
 	"app/enums"
@@ -95,7 +95,7 @@ func RetryReminderDelivery(r *web.Request) *web.Response {
 	}
 
 	txQueue := notifications.NewTransactionalNotificationQueue()
-	conn, err := txQueue.Connection()
+	conn, err := txQueue.ConnectionFor(r)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -127,7 +127,9 @@ func RetryReminderDelivery(r *web.Request) *web.Response {
 		if affected != 1 {
 			return nil
 		}
-		if err := notification.OnConnection(conn).Queue(ctx, notif, member); err != nil {
+		if _, err := queue.OnConnection(conn).Dispatch(ctx, notifications.SendContributionReminder{
+			DeliveryID: delivery.ID,
+		}); err != nil {
 			return err
 		}
 		queued = true

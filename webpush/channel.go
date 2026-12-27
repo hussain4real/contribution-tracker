@@ -105,9 +105,9 @@ var Channel = notification.NewChannel("webpush", func(user *models.User) int64 {
 		return 0
 	}
 	return user.ID
-}, sendToUser)
+}, SendToUser)
 
-func sendToUser(ctx context.Context, userID int64, message Message) error {
+func SendToUser(ctx context.Context, userID int64, message Message) error {
 	if userID == 0 {
 		return nil
 	}

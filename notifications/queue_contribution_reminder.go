@@ -5,7 +5,7 @@ import (
 
 	"go.laravel.com/db"
 	"go.laravel.com/model"
-	"go.laravel.com/notification"
+	"go.laravel.com/queue"
 
 	"app/models"
 )
@@ -23,6 +23,11 @@ func NewQueueContributionReminder(txQueue *TransactionalNotificationQueue) *Queu
 
 func (q *QueueContributionReminder) Queue(ctx context.Context, member *models.User, n ContributionReminderNotification) error {
 	return db.Transaction(ctx, func(ctx context.Context) error {
+		conn, err := q.txQueue.ConnectionFor(ctx)
+		if err != nil {
+			return err
+		}
+
 		channels := n.ResolveChannels(ctx, member)
 		for _, ch := range channels {
 			delivery := models.ContributionReminderDelivery{
@@ -34,15 +39,13 @@ func (q *QueueContributionReminder) Queue(ctx context.Context, member *models.Us
 			if err := model.Create(ctx, &delivery); err != nil {
 				return err
 			}
+			if _, err := queue.OnConnection(conn).Dispatch(ctx, SendContributionReminder{
+				DeliveryID: delivery.ID,
+			}); err != nil {
+				return err
+			}
 		}
 
-		conn, err := q.txQueue.ConnectionFor(ctx)
-		if err != nil {
-			return err
-		}
-
-		notifier := notification.OnConnection(conn)
-
-		return notifier.Queue(ctx, n, member)
+		return nil
 	})
 }

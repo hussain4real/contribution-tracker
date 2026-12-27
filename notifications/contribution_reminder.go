@@ -121,7 +121,12 @@ func (n ContributionReminderNotification) Messages(ctx context.Context, user *mo
 	}
 
 	if slices.Contains(channels, "whatsapp") {
-		msgs.Channels = append(msgs.Channels, whatsapp.NewTextMessage(body))
+		waMsg := whatsapp.NewTextMessage(body)
+		fid := n.Family.ID
+		uid := user.ID
+		waMsg.FamilyID = &fid
+		waMsg.UserID = &uid
+		msgs.Channels = append(msgs.Channels, waMsg)
 	}
 
 	if slices.Contains(channels, "webpush") {
