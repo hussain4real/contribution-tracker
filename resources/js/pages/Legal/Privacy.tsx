@@ -1,0 +1,147 @@
+import { Head, Link } from '@inertiajs/react';
+import { ArrowLeft } from 'lucide-react';
+import { AppLogo } from '@/components/AppLogo';
+import { ThemeToggle } from '@/components/ThemeToggle';
+import { routes } from '@/lib/routes';
+
+export default function Privacy() {
+    return (
+        <>
+            <Head title="Privacy Policy" />
+
+            <div className="flex min-h-dvh flex-col bg-background text-foreground">
+                <header className="border-b border-border/70 bg-background/85 backdrop-blur-md">
+                    <div className="mx-auto flex h-16 max-w-3xl items-center justify-between px-4 sm:px-6">
+                        <Link href={routes.home()}>
+                            <AppLogo compact />
+                        </Link>
+                        <ThemeToggle />
+                    </div>
+                </header>
+
+                <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-12 sm:px-6">
+                    <div className="border-b border-border pb-6">
+                        <h1 className="font-serif text-3xl tracking-tight text-foreground sm:text-4xl">
+                            Privacy Policy
+                        </h1>
+                        <p className="mt-2 text-sm text-muted-foreground">Last updated: March 17, 2026</p>
+                    </div>
+
+                    <div className="mt-8 space-y-8 text-sm leading-relaxed text-muted-foreground">
+                        <section className="space-y-2.5">
+                            <h2 className="text-lg font-semibold text-foreground">1. Information We Collect</h2>
+                            <p>
+                                FamilyFund collects information you provide directly when creating an account, including
+                                your name, email address, and optional WhatsApp phone number. We also store financial
+                                records related to family contributions, payments, proofs, and expenses that you or your
+                                family officers record within the application.
+                            </p>
+                        </section>
+
+                        <section className="space-y-2.5">
+                            <h2 className="text-lg font-semibold text-foreground">2. How We Use Your Information</h2>
+                            <p>We use the information we collect to:</p>
+                            <ul className="list-disc space-y-1.5 pl-5">
+                                <li>Provide, maintain, and improve the FamilyFund service</li>
+                                <li>Track and manage family contribution records, receipts, and payments</li>
+                                <li>Generate financial reports and summaries for your family group</li>
+                                <li>Send reminders and important notifications you opt into</li>
+                                <li>Protect the security and integrity of your account</li>
+                            </ul>
+                        </section>
+
+                        <section className="space-y-2.5">
+                            <h2 className="text-lg font-semibold text-foreground">3. Information Sharing</h2>
+                            <p>
+                                Your financial data and personal information are shared only with authorized members of
+                                your family group according to your family’s visibility settings. We do not sell, trade,
+                                or transfer your personal information to third parties for advertising. We share data
+                                only with essential service providers (such as email, WhatsApp, or payment processors)
+                                or when required by law.
+                            </p>
+                        </section>
+
+                        <section className="space-y-2.5">
+                            <h2 className="text-lg font-semibold text-foreground">4. Data Security</h2>
+                            <p>
+                                We implement appropriate safeguards to protect your information, including encrypted
+                                HTTPS transport, secure password hashing, encrypted two-factor authentication secrets,
+                                and WebAuthn passkeys. No method of internet transmission is 100% secure, so we
+                                encourage enabling two-factor authentication or a passkey.
+                            </p>
+                        </section>
+
+                        <section className="space-y-2.5">
+                            <h2 className="text-lg font-semibold text-foreground">5. Data Retention</h2>
+                            <p>
+                                We retain your personal data for as long as your account is active or needed to provide
+                                services. You may request deletion of your data at any time by visiting our{' '}
+                                <Link href={routes.dataDeletion()} className="font-medium text-primary hover:underline">
+                                    Data Deletion
+                                </Link>{' '}
+                                page.
+                            </p>
+                        </section>
+
+                        <section className="space-y-2.5">
+                            <h2 className="text-lg font-semibold text-foreground">6. Your Rights</h2>
+                            <p>You have the right to:</p>
+                            <ul className="list-disc space-y-1.5 pl-5">
+                                <li>Access the personal data we hold about you</li>
+                                <li>Request correction of inaccurate data</li>
+                                <li>Request deletion or anonymization of your data</li>
+                                <li>Withdraw consent for optional reminders and notifications at any time</li>
+                            </ul>
+                        </section>
+
+                        <section className="space-y-2.5">
+                            <h2 className="text-lg font-semibold text-foreground">7. Cookies</h2>
+                            <p>
+                                We use essential cookies to maintain your authenticated session, protect forms against
+                                cross-site request forgery, and remember display preferences such as your theme choice.
+                                We do not use third-party tracking or advertising cookies.
+                            </p>
+                        </section>
+
+                        <section className="space-y-2.5">
+                            <h2 className="text-lg font-semibold text-foreground">8. Changes to This Policy</h2>
+                            <p>
+                                We may update this Privacy Policy from time to time. Changes will be posted on this page
+                                with an updated “Last updated” date.
+                            </p>
+                        </section>
+
+                        <section className="space-y-2.5">
+                            <h2 className="text-lg font-semibold text-foreground">9. Contact Us</h2>
+                            <p>
+                                If you have questions about this Privacy Policy, please contact us at{' '}
+                                <a
+                                    href="mailto:aminuhussain22@gmail.com"
+                                    className="font-medium text-primary hover:underline"
+                                >
+                                    aminuhussain22@gmail.com
+                                </a>
+                                .
+                            </p>
+                        </section>
+                    </div>
+
+                    <div className="mt-12 flex flex-wrap items-center justify-between gap-4 border-t border-border pt-6 text-xs text-muted-foreground">
+                        <Link href={routes.home()} className="inline-flex items-center gap-1.5 hover:text-foreground">
+                            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Back to home</span>
+                        </Link>
+                        <div className="flex items-center gap-4">
+                            <Link href={routes.terms()} className="hover:text-foreground">
+                                Terms of Service
+                            </Link>
+                            <Link href={routes.dataDeletion()} className="hover:text-foreground">
+                                Data Deletion
+                            </Link>
+                        </div>
+                    </div>
+                </main>
+            </div>
+        </>
+    );
+}

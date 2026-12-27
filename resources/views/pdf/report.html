@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>{{.Title}}</title>
+    <style>
+        @page { margin: 30px 28px; }
+        body { color: #172033; font-family: DejaVu Sans, sans-serif; font-size: 9px; line-height: 1.4; }
+        h1 { color: #0f172a; font-size: 20px; margin: 0 0 4px; }
+        .meta { color: #64748b; margin-bottom: 18px; }
+        .filters, .totals { background: #f8fafc; border: 1px solid #dbe3ee; margin-bottom: 14px; padding: 9px; }
+        .filters strong, .totals strong { color: #334155; }
+        table { border-collapse: collapse; table-layout: fixed; width: 100%; }
+        th { background: #0f766e; color: white; font-size: 8px; padding: 6px 4px; text-align: left; }
+        td { border-bottom: 1px solid #e2e8f0; overflow-wrap: break-word; padding: 6px 4px; vertical-align: top; }
+        tr:nth-child(even) td { background: #f8fafc; }
+        .empty { border: 1px solid #dbe3ee; color: #64748b; padding: 24px; text-align: center; }
+        .footer { color: #94a3b8; font-size: 8px; margin-top: 16px; text-align: right; }
+    </style>
+</head>
+<body>
+    <h1>{{.Title}}</h1>
+    <div class="meta">{{.FamilyName}} · Generated {{.GeneratedAt}}</div>
+
+    <div class="filters">
+        <strong>Period:</strong> {{.DateFrom}} to {{.DateTo}}
+        {{if .Category}} · <strong>Category:</strong> {{.Category}}{{end}}
+        {{if .Status}} · <strong>Status:</strong> {{.Status}}{{end}}
+    </div>
+
+    {{if .Totals}}
+        <div class="totals">
+            {{range $i, $t := .Totals}}{{if $i}} · {{end}}<strong>{{$t.Label}}:</strong> {{$t.Value}}{{end}}
+        </div>
+    {{end}}
+
+    {{if not .Rows}}
+        <div class="empty">No records matched the selected filters.</div>
+    {{else}}
+        <table>
+            <thead>
+            <tr>
+                {{range .Headers}}<th>{{.}}</th>{{end}}
+            </tr>
+            </thead>
+            <tbody>
+            {{range .Rows}}
+                <tr>
+                    {{range .}}<td>{{.}}</td>{{end}}
+                </tr>
+            {{end}}
+            </tbody>
+        </table>
+    {{end}}
+
+    <div class="footer">Private financial record · {{.Currency}}</div>
+</body>
+</html>
