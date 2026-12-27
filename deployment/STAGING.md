@@ -41,7 +41,7 @@ cat /root/staging.csr
 ```
 
 2. In Cloudflare, select `familyfunds.app`. Open **SSL/TLS → Origin Server → Create Certificate**. Choose **Use my private key and CSR**. Paste only the CSR. Select only `staging.familyfunds.app` and use the RSA [Origin CA](https://developers.cloudflare.com/ssl/origin-configuration/origin-ca/). Save the PEM certificate on the VPS at `/etc/nginx/tls/staging.familyfunds.app.pem`. Record its expiration date.
-3. Run the installer as root in an interactive session. Set the HTTP Basic Auth password for user `staging` when prompted.
+3. Run the installer as root.
 
 ```bash
 bash /root/ff-setup/deployment/setup-server.sh /root/github-staging.pub
@@ -54,7 +54,7 @@ The installer checks the certificate, configures Nginx and systemd, and creates 
 1. In **R2 Object Storage**, create the private bucket `familyfunds-go-staging` with the default jurisdiction. Leave public access off. Under **Manage API Tokens**, create an [Object Read and Write token](https://developers.cloudflare.com/r2/api/s3/tokens/) scoped to this bucket alone.
 2. Run `sudoedit /etc/familyfund-staging/.env` on the server. Fill in `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` from the S3 credential pair. Set `AWS_ENDPOINT=https://<ACCOUNT_ID>.r2.cloudflarestorage.com` with your account ID. Keep `AWS_DEFAULT_REGION=auto` and `AWS_USE_PATH_STYLE_ENDPOINT=true`.
 3. Preserve the generated `APP_KEY`, `DATABASE_URL`, and `BACKUP_ARCHIVE_PASSWORD`. Save the keys and backup password in a password manager outside the VPS. Keep the file owned by `root:familyfund-staging` with mode `0640`. The application's `SERVER_HOST` must remain `127.0.0.1`.
-4. Keep `MAIL_MAILER=log` and leave external integrations blank until you have test credentials. Basic Auth also protects API and webhook paths. Do not point live webhooks at this host.
+4. Keep `MAIL_MAILER=log` and leave external integrations blank until you have test credentials. The login and registration pages are public. Use synthetic data and keep live webhooks off this host.
 
 The app sends private files to the staging bucket, including uploads saved under the disk name `local`. Encrypted PostgreSQL archives go under `familyfund-staging/` before migration and daily at 02:10 UTC. Cleanup runs at 03:10 UTC. The archives contain the database only. They do not provide a second copy of R2 objects.
 
@@ -91,14 +91,14 @@ sudo -u familyfund-staging ./app backup:monitor
 sudo -u familyfund-staging ./ml/payment-risk/.venv/bin/payment-risk --help
 ```
 
-4. Check Nginx on the VPS with the staging hostname and the Origin CA. Expect `200`, `401`, then `200`. The last command prompts for the staging Basic Auth password.
+4. Check Nginx on the VPS with the staging hostname and the Origin CA. Expect `200` for both `/up` and `/login`. A signed-out request to `/settings/profile` should redirect to `/login`.
 
 ```bash
 site=staging.familyfunds.app
-origin=(curl -sS --resolve "$site:443:127.0.0.1" --cacert /etc/nginx/tls/cloudflare-origin-rsa.pem -o /dev/null -w '%{http_code}\n')
+origin=(curl -sS --resolve "$site:443:127.0.0.1" --cacert /etc/nginx/tls/cloudflare-origin-rsa.pem -o /dev/null -w '%{http_code} %{redirect_url}\n')
 "${origin[@]}" "https://$site/up"
 "${origin[@]}" "https://$site/login"
-"${origin[@]}" -u staging "https://$site/login"
+"${origin[@]}" "https://$site/settings/profile"
 ```
 
 If any check fails, keep the Worker route in place. Inspect `journalctl -u familyfund-staging-web -u familyfund-staging-queue -u familyfund-staging-schedule --since '15 minutes ago'`. Verify a new encrypted archive exists in R2 before switching traffic.
@@ -109,7 +109,7 @@ If any check fails, keep the Worker route in place. Inspect `journalctl -u famil
 2. In Cloudflare **Rules → Configuration Rules**, create a [hostname-specific SSL rule](https://developers.cloudflare.com/rules/configuration-rules/settings/#ssl) matching `(http.host eq "staging.familyfunds.app")`. Set **SSL → Strict** for validated [Full (strict) TLS](https://developers.cloudflare.com/ssl/origin-configuration/ssl-modes/full-strict/). Leave the zone-wide SSL setting unchanged.
 3. Under **DNS → Records**, replace only the staging CNAME with a [proxied A record](https://developers.cloudflare.com/dns/manage-dns-records/how-to/create-dns-records/). Use name `staging`, the CX23 IPv4 address, **Proxied**, and **Auto** TTL. Keep the redirect route until the new record is saved.
 4. In **Workers & Pages → familyfunds-hostname-redirects → Settings → Domains & Routes**, remove only [the route](https://developers.cloudflare.com/workers/configuration/routing/routes/) `staging.familyfunds.app/*`. Preserve `www.familyfunds.app/*` on the same Worker. Leave `d1-staging.familyfunds.app/*` on `familyfunds-d1-web-v2`. Do not delete or redeploy either Worker.
-5. On the workstation, check the public responses without following redirects. Expect `200` for `/up` and `401` for `/login`. A `307` to D1 means the redirect is still active.
+5. On the workstation, check the public responses without following redirects. Expect `200` for both `/up` and `/login`. A `307` to D1 means the redirect is still active.
 
 ```bash
 curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' https://staging.familyfunds.app/up
@@ -122,7 +122,7 @@ curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' https://staging.family
 gh variable set STAGING_PRE_CUTOVER --repo "$REPO" --env hetzner-staging --body false
 ```
 
-7. Sign in through Basic Auth. Register a test account, upload a test file, and download a PDF report. Check the staging bucket and the queue logs. To run the real PDF test from a checkout with Chromium installed, use `STAGING_TEST_CHROMIUM=/snap/bin/chromium go test ./tests/feature -run '^TestStagingChromiumReport$' -count=1`.
+7. Register a test account, upload a test file, and download a PDF report. Check the staging bucket and the queue logs. To run the real PDF test from a checkout with Chromium installed, use `STAGING_TEST_CHROMIUM=/snap/bin/chromium go test ./tests/feature -run '^TestStagingChromiumReport$' -count=1`.
 
 ## Recover staging
 
