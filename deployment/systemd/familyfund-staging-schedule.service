@@ -1,0 +1,16 @@
+[Unit]
+Description=FamilyFund staging scheduled commands
+After=network.target postgresql.service
+Wants=postgresql.service
+ConditionFileIsExecutable=/srv/familyfund-staging/current/app
+
+[Service]
+Type=oneshot
+User=familyfund-staging
+Group=familyfund-staging
+WorkingDirectory=/srv/familyfund-staging/current
+ExecStart=/srv/familyfund-staging/current/app schedule:run
+MemoryMax=384M
+Environment=GOMEMLIMIT=224MiB
+UMask=0077
+TimeoutStartSec=15min

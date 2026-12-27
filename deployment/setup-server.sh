@@ -1,150 +1,149 @@
-#!/bin/bash
+#!/usr/bin/env bash
+# Run from a root-owned checkout or deployment bundle on a fresh Ubuntu 24.04 VPS.
 set -euo pipefail
+umask 022
 
-# =============================================================================
-# Hetzner CX23 Server Setup for familyfunds.app
-# Run as root on a fresh Ubuntu 24.04 LTS server
-# =============================================================================
+die() { echo "$*" >&2; exit 1; }
+[[ $EUID == 0 && $# == 1 ]] || die "Usage: sudo $0 /path/to/github-staging.pub"
+grep -qx 'VERSION_ID="24.04"' /etc/os-release || die "Expected Ubuntu 24.04 LTS"
+dir=$(cd "$(dirname "$0")" && pwd)
+user=familyfund-staging
+base=/srv/familyfund-staging
+config=/etc/familyfund-staging
+site=staging.familyfunds.app
+tls=/etc/nginx/tls
+htpasswd=/etc/nginx/.htpasswd-familyfund-staging
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
 
-echo "=== Step 1: System Update ==="
-apt update && apt upgrade -y
+ssh-keygen -lf "$1" >/dev/null
+read -r keytype keydata _ < "$1"
+[[ $keytype == ssh-ed25519 ]] || die "Use a dedicated Ed25519 public key"
+[[ -s $tls/$site.pem && -s $tls/$site.key ]] || die "Install the staging Origin CA certificate and key first (see deployment/STAGING.md)."
 
-echo "=== Step 2: Create deployer user ==="
-adduser --disabled-password --gecos "" deployer
-usermod -aG sudo deployer
+export DEBIAN_FRONTEND=noninteractive
+apt-get update
+apt-get install -y ca-certificates curl openssl nginx apache2-utils postgresql postgresql-client \
+    sudo snapd dbus-user-session fonts-liberation fonts-noto-core python3.12 python3.12-venv
+systemctl enable --now postgresql nginx snapd.socket
+snap wait system seed.loaded
+snap list chromium >/dev/null 2>&1 || snap install chromium
 
-# Copy root SSH keys to deployer
-mkdir -p /home/deployer/.ssh
-cp /root/.ssh/authorized_keys /home/deployer/.ssh/authorized_keys
-chown -R deployer:deployer /home/deployer/.ssh
-chmod 700 /home/deployer/.ssh
-chmod 600 /home/deployer/.ssh/authorized_keys
+# The Go executable and public assets are built in CI. Only offline ML needs Python.
+python3.12 -m venv /opt/familyfund-staging-uv
+/opt/familyfund-staging-uv/bin/pip install --only-binary=:all: --require-hashes -r /dev/stdin <<'REQUIREMENTS'
+uv==0.11.21 \
+    --hash=sha256:b9ecdefa81db7e966d1655988cad6f840316228381dd69131ebc4ae9362bbccd \
+    --hash=sha256:4ed98ff3165bf7b339692d0df918b87e6d36eb0bed5183466330d27d5730d57b
+REQUIREMENTS
 
-# Allow deployer to run specific commands without password (for CI/CD)
-cat > /etc/sudoers.d/deployer << 'EOF'
-deployer ALL=(ALL) NOPASSWD: /usr/bin/supervisorctl restart queue-worker
-deployer ALL=(ALL) NOPASSWD: /usr/bin/systemctl reload php8.4-fpm
+if ! id "$user" >/dev/null 2>&1; then
+    useradd --create-home --user-group --shell /bin/bash "$user"
+fi
+[[ $(id -gn "$user") == "$user" ]] || die "Unexpected staging user group"
+uid=$(id -u "$user")
+[[ $uid -ge 1000 ]] || die "Expected a dedicated login user for Chromium"
+install -d -m 0700 -o "$user" -g "$user" "$base" "$base/releases" \
+    "$base/storage" "$base/storage"/{app,app/private,app/public,framework,framework/cache,logs} "/home/$user/.ssh"
+install -d -m 0750 -o root -g "$user" "$config"
+
+if [[ ! -e $config/.env ]]; then
+    db_password=$(openssl rand -hex 32)
+    while IFS= read -r line; do
+        case "$line" in
+            APP_KEY=) echo "APP_KEY=base64:$(openssl rand -base64 32)" ;;
+            BACKUP_ARCHIVE_PASSWORD=) echo "BACKUP_ARCHIVE_PASSWORD=$(openssl rand -hex 32)" ;;
+            DATABASE_URL=*) echo "${line/REPLACE_DB_PASSWORD/$db_password}" ;;
+            *) printf '%s\n' "$line" ;;
+        esac
+    done < "$dir/.env.staging.example" > "$tmp/env"
+    install -o root -g "$user" -m 0640 "$tmp/env" "$config/.env"
+fi
+
+# Only create missing objects. Never rotate an existing role or adopt another database.
+STAGING_PASSWORD=$(sed -nE 's|^DATABASE_URL=postgres://familyfund_staging:([0-9a-f]{64})@127\.0\.0\.1:5432/familyfund_staging\?sslmode=disable$|\1|p' "$config/.env")
+[[ $STAGING_PASSWORD =~ ^[0-9a-f]{64}$ ]] || die "Expected the generated staging DATABASE_URL"
+export STAGING_PASSWORD
+runuser -u postgres -- psql -X -v ON_ERROR_STOP=1 -d postgres <<'SQL'
+\getenv password STAGING_PASSWORD
+SELECT format('CREATE ROLE familyfund_staging LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 24 PASSWORD %L', :'password')
+WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'familyfund_staging') \gexec
+SELECT 'CREATE DATABASE familyfund_staging OWNER familyfund_staging'
+WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'familyfund_staging') \gexec
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_database d JOIN pg_roles r ON d.datdba = r.oid
+                   WHERE d.datname = 'familyfund_staging' AND r.rolname = 'familyfund_staging'
+                     AND NOT (r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication OR r.rolbypassrls)) THEN
+        RAISE EXCEPTION 'Unexpected staging database owner or role privileges';
+    END IF;
+END $$;
+REVOKE ALL ON DATABASE familyfund_staging FROM PUBLIC;
+SQL
+PGPASSWORD="$STAGING_PASSWORD" psql -X -w -h 127.0.0.1 -U familyfund_staging -d familyfund_staging -c 'SELECT 1' >/dev/null
+unset STAGING_PASSWORD db_password
+
+install -o root -g root -m 0755 "$dir/deploy-staging.sh" /usr/local/bin/familyfund-staging-deploy
+printf 'restrict,command="/usr/local/bin/familyfund-staging-deploy" %s %s\n' "$keytype" "$keydata" > "$tmp/authorized_keys"
+install -m 0600 -o "$user" -g "$user" "$tmp/authorized_keys" "/home/$user/.ssh/authorized_keys"
+
+# Snap runs Chromium in a user scope. Keep it and the services under one memory cap.
+loginctl enable-linger "$user"
+systemctl start "user@$uid.service"
+systemctl set-property "user-$uid.slice" CPUQuota=100% MemoryHigh=896M MemoryMax=1152M
+install -o root -g root -m 0644 "$dir"/systemd/familyfund-staging-* /etc/systemd/system/
+install -d /etc/systemd/system/familyfund-staging-.service.d
+cat > /etc/systemd/system/familyfund-staging-.service.d/runtime.conf <<EOF
+[Unit]
+After=user@$uid.service
+Wants=user@$uid.service
+
+[Service]
+Slice=user-$uid.slice
+Environment=XDG_RUNTIME_DIR=/run/user/$uid DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus
 EOF
+cat > "$tmp/sudoers" <<'SUDOERS'
+familyfund-staging ALL=(root) NOPASSWD: /usr/bin/systemctl restart familyfund-staging-web.service familyfund-staging-queue.service familyfund-staging-schedule.timer
+familyfund-staging ALL=(root) NOPASSWD: /usr/bin/systemctl stop familyfund-staging-web.service familyfund-staging-queue.service familyfund-staging-schedule.timer
+SUDOERS
+visudo -cf "$tmp/sudoers"
+install -o root -g root -m 0440 "$tmp/sudoers" /etc/sudoers.d/familyfund-staging
+systemctl daemon-reload
+systemctl enable familyfund-staging-web.service familyfund-staging-queue.service familyfund-staging-schedule.timer
 
-# Allow deployments to repair only Laravel's known writable paths. Keep the
-# command arguments exact so the deployer cannot turn these rules into general
-# root command execution.
-cat > /etc/sudoers.d/familyfunds-storage-permissions << 'EOF'
-deployer ALL=(root) NOPASSWD: /usr/bin/find /var/www/contribution-tracker/storage /var/www/contribution-tracker/bootstrap/cache -path /var/www/contribution-tracker/storage/app/private/reports -prune -o -exec /usr/bin/chown -h deployer\:www-data {} +
-deployer ALL=(root) NOPASSWD: /usr/bin/find /var/www/contribution-tracker/storage /var/www/contribution-tracker/bootstrap/cache -path /var/www/contribution-tracker/storage/app/private/reports -prune -o -type d -exec /usr/bin/chmod 2775 {} +
-deployer ALL=(root) NOPASSWD: /usr/bin/find /var/www/contribution-tracker/storage /var/www/contribution-tracker/bootstrap/cache -path /var/www/contribution-tracker/storage/app/private/reports -prune -o -path /var/www/contribution-tracker/storage/oauth-private.key -prune -o -path /var/www/contribution-tracker/storage/oauth-public.key -prune -o -type f -exec /usr/bin/chmod 0664 {} +
-deployer ALL=(root) NOPASSWD: /usr/bin/install -d -o deployer -g www-data -m 2775 /var/www/contribution-tracker/storage/app/private/reports
-EOF
-chmod 440 /etc/sudoers.d/deployer /etc/sudoers.d/familyfunds-storage-permissions
-visudo -cf /etc/sudoers.d/familyfunds-storage-permissions
-bash "$(dirname "${BASH_SOURCE[0]}")/provision-report-permissions.sh"
+if [[ ! -s $htpasswd ]]; then
+    htpasswd -cB "$htpasswd" staging
+fi
+chown root:www-data "$htpasswd"
+chmod 0640 "$htpasswd"
+chmod 0600 "$tls/$site.key"
+if [[ ! -s $tls/cloudflare-origin-rsa.pem ]]; then
+    curl -fsS --retry 3 https://developers.cloudflare.com/ssl/static/origin_ca_rsa_root.pem -o "$tmp/ca"
+    install -m 0644 "$tmp/ca" "$tls/cloudflare-origin-rsa.pem"
+fi
+openssl verify -verify_hostname "$site" -CAfile "$tls/cloudflare-origin-rsa.pem" "$tls/$site.pem"
 
-echo "=== Step 3: Configure Firewall ==="
-ufw default deny incoming
-ufw default allow outgoing
-ufw allow 22/tcp
-ufw allow 80/tcp
-ufw allow 443/tcp
-ufw --force enable
+for family in 4 6; do
+    curl -fsS --retry 3 "https://www.cloudflare.com/ips-v$family" -o "$tmp/ips-v$family"
+done
+python3 - "$tmp" > "$tmp/cloudflare.conf" <<'PY'
+import ipaddress
+import pathlib
+import sys
 
-echo "=== Step 4: Install fail2ban ==="
-apt install -y fail2ban
-systemctl enable fail2ban
-systemctl start fail2ban
-
-echo "=== Step 5: Disable password SSH login ==="
-sed -i 's/#PasswordAuthentication yes/PasswordAuthentication no/' /etc/ssh/sshd_config
-sed -i 's/PasswordAuthentication yes/PasswordAuthentication no/' /etc/ssh/sshd_config
-systemctl reload sshd
-
-echo "=== Step 6: Install Nginx ==="
-apt install -y nginx
-systemctl enable nginx
-
-echo "=== Step 7: Install PHP 8.4 ==="
-apt install -y software-properties-common
-add-apt-repository -y ppa:ondrej/php
-apt update
-apt install -y \
-    php8.4-fpm \
-    php8.4-cli \
-    php8.4-pgsql \
-    php8.4-mbstring \
-    php8.4-xml \
-    php8.4-curl \
-    php8.4-zip \
-    php8.4-bcmath \
-    php8.4-gd \
-    php8.4-intl \
-    php8.4-readline \
-    php8.4-tokenizer
-
-# Tune PHP-FPM for 4GB RAM server
-sed -i 's/pm.max_children = .*/pm.max_children = 20/' /etc/php/8.4/fpm/pool.d/www.conf
-sed -i 's/pm.start_servers = .*/pm.start_servers = 4/' /etc/php/8.4/fpm/pool.d/www.conf
-sed -i 's/pm.min_spare_servers = .*/pm.min_spare_servers = 2/' /etc/php/8.4/fpm/pool.d/www.conf
-sed -i 's/pm.max_spare_servers = .*/pm.max_spare_servers = 6/' /etc/php/8.4/fpm/pool.d/www.conf
-
-# Set upload limits
-sed -i 's/upload_max_filesize = .*/upload_max_filesize = 10M/' /etc/php/8.4/fpm/php.ini
-sed -i 's/post_max_size = .*/post_max_size = 12M/' /etc/php/8.4/fpm/php.ini
-
-systemctl enable php8.4-fpm
-systemctl restart php8.4-fpm
-
-echo "=== Step 8: Install PostgreSQL 16 ==="
-apt install -y postgresql postgresql-contrib
-systemctl enable postgresql
-
-# Create database and user.
-# Require DB_PASSWORD to be set in the environment so a real password is never
-# committed to source control.
-: "${DB_PASSWORD:?DB_PASSWORD environment variable must be set before running this script}"
-sudo -u postgres psql -c "CREATE USER app_user WITH PASSWORD '$DB_PASSWORD';"
-sudo -u postgres psql -c "CREATE DATABASE contribution_tracker OWNER app_user;"
-sudo -u postgres psql -c "GRANT ALL PRIVILEGES ON DATABASE contribution_tracker TO app_user;"
-
-echo "=== Step 9: Install Node.js 22 ==="
-curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
-apt install -y nodejs
-
-echo "=== Step 10: Install Composer ==="
-curl -sS https://getcomposer.org/installer | php -- --install-dir=/usr/local/bin --filename=composer
-
-echo "=== Step 11: Install Supervisor ==="
-apt install -y supervisor
-systemctl enable supervisor
-
-echo "=== Step 12: Install Certbot ==="
-apt install -y certbot python3-certbot-nginx
-
-echo "=== Step 13: Install Git ==="
-apt install -y git
-
-echo "=== Step 14: Prepare application directory ==="
-mkdir -p /var/www/contribution-tracker
-chown deployer:www-data /var/www/contribution-tracker
-chmod 775 /var/www/contribution-tracker
-
-echo "============================================="
-echo "Server setup complete!"
-echo ""
-echo "NEXT STEPS (as deployer user):"
-echo "1. Re-run this script with DB_PASSWORD exported to set the PostgreSQL password."
-echo "2. SSH as deployer: ssh deployer@<server-ip>"
-echo "3. Clone repo: cd /var/www && git clone git@github.com:hussain4real/contribution-tracker.git"
-echo "4. Copy Nginx config: sudo cp deployment/nginx/familyfunds.app.conf /etc/nginx/sites-available/"
-echo "5. Enable site: sudo ln -s /etc/nginx/sites-available/familyfunds.app.conf /etc/nginx/sites-enabled/"
-echo "6. Remove default: sudo rm /etc/nginx/sites-enabled/default"
-echo "7. Copy Supervisor config: sudo cp deployment/supervisor/queue-worker.conf /etc/supervisor/conf.d/"
-echo "8. Get SSL cert: sudo certbot --nginx -d familyfunds.app"
-echo "9. Set up .env file with production values"
-echo "10. Run: composer install --no-dev --optimize-autoloader"
-echo "11. Run: npm ci && npm run build"
-echo "12. Run: php artisan migrate --force"
-echo "13. Run: php artisan config:cache && php artisan route:cache && php artisan view:cache"
-echo "14. Run: php artisan storage:link"
-echo "15. Start supervisor: sudo supervisorctl reread && sudo supervisorctl update"
-echo "16. Add cron: crontab -e -> * * * * * cd /var/www/contribution-tracker && php artisan schedule:run >> /dev/null 2>&1"
-echo "17. Test Nginx config: sudo nginx -t && sudo systemctl reload nginx"
-echo "============================================="
+for version in (4, 6):
+    lines = (pathlib.Path(sys.argv[1]) / f"ips-v{version}").read_text().splitlines()
+    if not lines:
+        raise SystemExit("Empty Cloudflare IP list")
+    for line in lines:
+        network = ipaddress.ip_network(line)
+        if network.version != version or not network.is_global or not network.prefixlen:
+            raise SystemExit("Unexpected Cloudflare IP range")
+        print(f"set_real_ip_from {network};")
+PY
+install -m 0644 "$tmp/cloudflare.conf" /etc/nginx/snippets/familyfund-staging-cloudflare.conf
+install -m 0644 "$dir/nginx/$site.conf" "/etc/nginx/sites-available/$site.conf"
+ln -sfn "/etc/nginx/sites-available/$site.conf" "/etc/nginx/sites-enabled/$site.conf"
+nginx -t
+systemctl reload nginx
+echo "Staging installed. Configure $config/.env before the first release."

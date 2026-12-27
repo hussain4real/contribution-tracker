@@ -1,62 +1,123 @@
-#!/bin/bash
+#!/usr/bin/env bash
+# Forced command for the staging deploy key. The release archive arrives on stdin.
 set -euo pipefail
+umask 077
 
-APP_DIR="${APP_DIR:-/var/www/contribution-tracker-staging}"
-STAGING_BRANCH="${STAGING_BRANCH:-staging}"
-STAGING_COMMIT="${STAGING_COMMIT:-}"
+die() { echo "$*" >&2; exit 1; }
+[[ $(id -un) == familyfund-staging ]] || die "Only the staging user can deploy"
+[[ ${SSH_ORIGINAL_COMMAND:-} =~ ^deploy\ ([a-f0-9]{40})\ ([a-f0-9]{64})$ ]] || die "Expected deploy <commit> <sha256>"
+revision=${BASH_REMATCH[1]}
+checksum=${BASH_REMATCH[2]}
+base=/srv/familyfund-staging
+env_file=/etc/familyfund-staging/.env
+site=staging.familyfunds.app
+units=(familyfund-staging-web.service familyfund-staging-queue.service familyfund-staging-schedule.timer)
 
-if [[ ! "$STAGING_COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
-    echo "STAGING_COMMIT must be the full commit SHA validated by the staging workflow."
-    exit 1
+cd "$base"
+exec 9>.deploy.lock
+flock -n 9 || die "Another staging deployment is running"
+for setting in APP_ENV=staging APP_DEBUG=false APP_URL=https://staging.familyfunds.app \
+    SERVER_HOST=127.0.0.1 SERVER_PORT=8001 FILESYSTEM_DISK=s3 AWS_BUCKET=familyfunds-go-staging; do
+    grep -Fxq "$setting" "$env_file" || die "Incorrect staging setting: ${setting%%=*}"
+done
+grep -Eq '^DATABASE_URL=postgres://familyfund_staging:[a-f0-9]{64}@127\.0\.0\.1:5432/familyfund_staging\?sslmode=disable$' "$env_file" \
+    || die "Refusing to migrate a different database"
+for key in APP_KEY BACKUP_ARCHIVE_PASSWORD AWS_ENDPOINT AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
+    grep -Eq "^$key=.+$" "$env_file" || die "Set $key in $env_file"
+done
+if grep -q '^AWS_ENDPOINT=.*ACCOUNT_ID' "$env_file"; then
+    die "Replace the R2 endpoint placeholder"
 fi
 
-cd "$APP_DIR"
-
-git config --global --add safe.directory "$APP_DIR"
-
-if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
-    echo "Staging checkout has local tracked changes. Refusing to deploy over them."
-    git status --short
-    exit 1
+previous=
+if [[ -L current ]]; then
+    previous=$(readlink -e current)
+    [[ $previous == "$base/releases/"* && -x $previous/app ]] || die "Invalid current release"
 fi
+work=$(mktemp -d "$base/.deploy.XXXXXXXX")
+release=$(mktemp -d "$base/releases/$revision.XXXXXXXX")
 
-git fetch origin "$STAGING_BRANCH"
-REMOTE_STAGING_COMMIT="$(git rev-parse "origin/$STAGING_BRANCH")"
-if [ "$REMOTE_STAGING_COMMIT" != "$STAGING_COMMIT" ]; then
-    echo "Refusing to deploy a commit that is not the current origin/$STAGING_BRANCH tip."
-    exit 1
-fi
+activate() {
+    ln -s "$1" "$work/next"
+    mv -Tf "$work/next" "$base/current"
+}
 
-git cat-file -e "${STAGING_COMMIT}^{commit}"
-git checkout -B "$STAGING_BRANCH" "$STAGING_COMMIT"
+healthy() {
+    local unit code
+    for unit in "${units[@]}"; do
+        systemctl is-active --quiet "$unit" || return 1
+    done
+    code=$(curl -s --max-time 4 -o /dev/null -w '%{http_code}' -H "Host: $site" http://127.0.0.1:8001/up) || return 1
+    [[ $code == 200 ]] || return 1
+    code=$(curl -s --max-time 5 -o /dev/null -w '%{http_code}' --resolve "$site:443:127.0.0.1" \
+        --cacert /etc/nginx/tls/cloudflare-origin-rsa.pem "https://$site/up") || return 1
+    [[ $code == 200 ]]
+}
 
-if [ "$(git rev-parse HEAD)" != "$STAGING_COMMIT" ]; then
-    echo "Staging checkout did not resolve to the requested commit."
-    exit 1
-fi
+wait_for_health() {
+    local attempt
+    for ((attempt=0; attempt<30; attempt++)); do
+        if healthy; then
+            return 0
+        fi
+        sleep 1
+    done
+    return 1
+}
 
-echo "Deploying $(git rev-parse --short HEAD) to staging"
+# shellcheck disable=SC2329 # Invoked by the EXIT trap.
+cleanup() {
+    local result=$1
+    set +e
+    cd "$base" || exit 1
+    if (( result != 0 )); then
+        if [[ $(readlink current) == "$release" ]]; then
+            echo "Activation failed. Database migrations are forward-only." >&2
+            if [[ -n $previous ]]; then
+                if activate "$previous" && sudo -n /usr/bin/systemctl restart "${units[@]}" && wait_for_health; then
+                    echo "Restored the previous release and verified /up." >&2
+                else
+                    echo "Could not restore a healthy release. Check systemd." >&2
+                fi
+            else
+                sudo -n /usr/bin/systemctl stop "${units[@]}"
+                unlink current
+            fi
+        fi
+        if [[ $(readlink current) != "$release" ]]; then
+            rm -rf -- "$release"
+        fi
+    fi
+    rm -rf -- "$work"
+    exit "$result"
+}
+trap 'cleanup "$?"' EXIT
+trap 'exit 1' HUP INT TERM
 
-composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader
-npm ci
+echo "Receiving staging revision $revision"
+cat > "$work/release.tar.gz"
+printf '%s  %s\n' "$checksum" "$work/release.tar.gz" | sha256sum --check --status || die "Release checksum mismatch"
+tar -xzf "$work/release.tar.gz" --no-same-owner -C "$release"
+cd "$release"
+[[ -x app && -s public/build/manifest.json && -s ml/payment-risk/uv.lock ]] || die "Incomplete release"
+[[ $(cat REVISION) == "$revision" ]] || die "Unexpected release revision"
+/opt/familyfund-staging-uv/bin/uv sync --project ml/payment-risk --python /usr/bin/python3.12 --frozen --no-dev
+ln -s "$env_file" .env
+ln -s "$base/storage" storage
 
-php artisan migrate --force
-php artisan optimize:clear
-rm -rf resources/js/actions resources/js/routes resources/js/wayfinder
-php artisan wayfinder:generate
-npm run build
+# Do not inherit a login shell's database or server overrides.
+run_app() {
+    env -i HOME="$HOME" PATH=/usr/local/bin:/usr/bin:/bin ./app "$@"
+}
+run_app backup:run --only-db --only-to-disk=s3 --filename-suffix="before-${revision:0:12}"
+run_app migrate --force
+run_app queue:restart
+activate "$release"
+sudo -n /usr/bin/systemctl restart "${units[@]}"
+wait_for_health || die "Staging services or /up failed after 30 attempts"
+echo "Staging $revision healthy (HTTP 200 from Go and Nginx)"
 
-php artisan config:cache
-php artisan route:cache
-php artisan view:cache
-php artisan event:cache
-
-sudo -n cp "$APP_DIR/deployment/nginx/staging.familyfunds.app.conf" /etc/nginx/sites-available/staging.familyfunds.app.conf
-sudo -n nginx -t
-sudo -n systemctl reload nginx
-
-sudo -n supervisorctl restart queue-worker-staging
-sudo -n supervisorctl restart ssr-staging
-sudo -n systemctl reload php8.4-fpm
-
-echo "Staging deployment complete."
+# Retain the previous release for a manual code rollback.
+find "$base/releases" -mindepth 1 -maxdepth 1 -type d -regextype posix-extended \
+    -regex '.*/[a-f0-9]{40}\.[[:alnum:]]{8}' ! -path "$release" ! -path "$previous" \
+    -exec rm -rf -- {} + || echo "Could not prune old releases" >&2
