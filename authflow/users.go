@@ -19,7 +19,10 @@ func (Users) Find(ctx context.Context, id string) (*models.User, error) {
 		WhereNull("archived_at").
 		With("family_memberships.family_role", "family_memberships.branch_memberships").
 		Find(ctx, id)
-	return auth.Found(&user, err)
+	if err != nil {
+		return nil, err
+	}
+	return &user, nil
 }
 
 func (Users) FindForLogin(ctx context.Context, email string) (*models.User, error) {
@@ -28,7 +31,10 @@ func (Users) FindForLogin(ctx context.Context, email string) (*models.User, erro
 		WhereEq("email", email).
 		With("family_memberships.family_role", "family_memberships.branch_memberships").
 		First(ctx)
-	return auth.Found(&user, err)
+	if err != nil {
+		return nil, err
+	}
+	return &user, nil
 }
 
 func (u Users) FindByEmail(ctx context.Context, email string) (*models.User, error) {

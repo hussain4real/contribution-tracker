@@ -1,13 +1,8 @@
 package auth
 
 import (
-	"errors"
-	"strings"
-
 	"go.laravel.com/auth"
 	"go.laravel.com/inertia"
-	"go.laravel.com/rate"
-	"go.laravel.com/str"
 	"go.laravel.com/urls"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
@@ -49,15 +44,6 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	limit := rate.PerMinute(5)
-	key := "login:" + strings.ToLower(str.ASCII(strings.TrimSpace(form.Email))) + "|" + r.IPNetwork()
-	if _, err := rate.Attempt(r, key, limit); err != nil {
-		if tooMany, ok := errors.AsType[*rate.TooManyAttemptsError](err); ok {
-			return web.Fail(tooMany.On("email", "Too many login attempts. Please try again in :seconds seconds."))
-		}
-		return web.Fail(err)
-	}
-
 	user, err := auth.Validate[models.User](r, form.Email, form.Password)
 	if err != nil {
 		return web.Fail(err)
@@ -67,10 +53,6 @@ func Store(r *web.Request) *web.Response {
 	}
 	if user.IsArchived() {
 		return web.Invalid("email", "Your account has been archived.")
-	}
-
-	if err := rate.Clear(r, key); err != nil {
-		return web.Fail(err)
 	}
 
 	if hasConfirmedTwoFactor(user) {
