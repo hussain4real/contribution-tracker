@@ -4623,3 +4623,79 @@ func TestGenerateScheduledReportIsolatesPerRecipientFailuresAndAdvancesSchedule(
 		t.Fatalf("expected schedule to advance past %s, got last_run_at=%v next_run_at=%s", initialNextRun, reloadedSched.LastRunAt, reloadedSched.NextRunAt)
 	}
 }
+
+func TestApprovePaymentProofRejectsUnreadyDocument(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+	_ = queuetest.New(client)
+
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "Proof Ready Family", planID: &plan.ID})
+	admin, _ := createUser(t, client, userOpts{name: "Proof Reviewer", role: enums.RoleAdmin, family: &fam})
+	member, mem := createUser(t, client, userOpts{name: "Proof Submitter", role: enums.RoleMember, family: &fam})
+
+	now := time.Now().UTC()
+	today := date.Of(now)
+	createContribution(t, client, fam, member, now.Year(), int(now.Month()), 5000)
+
+	proof := models.PaymentProof{
+		FamilyID:           fam.ID,
+		FamilyMembershipID: mem.ID,
+		SubmittedBy:        member.ID,
+		TargetType:         "contribution",
+		Amount:             5000,
+		PaidAt:             today,
+		Method:             enums.PaymentMethodBankTransfer,
+		Disk:               "local",
+		Path:               "payment-proofs/unready.pdf",
+		Filename:           "unready.pdf",
+		MimeType:           "application/pdf",
+		Size:               128,
+		SHA256:             "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+		IdempotencyKey:     uuid.New().String(),
+		Ready:              false,
+		Status:             enums.PaymentProofStatusPending,
+	}
+	if err := model.Create(ctx, &proof); err != nil {
+		t.Fatalf("create unready proof: %v", err)
+	}
+
+	approveURL := "/f/" + fam.Slug + "/payment-proofs/" + strconv.FormatInt(proof.ID, 10) + "/approve"
+	client.ActingAs(&admin).
+		From("/f/"+fam.Slug+"/payment-proofs").
+		Post(approveURL, url.Values{}).
+		AssertRedirectBackWithErrors("proof")
+
+	reloadedProof, err := model.Find[models.PaymentProof](ctx, proof.ID)
+	if err != nil {
+		t.Fatalf("reload proof: %v", err)
+	}
+	if reloadedProof.Status != enums.PaymentProofStatusPending || reloadedProof.PaymentBatchID != nil || reloadedProof.ReviewedBy != nil {
+		t.Fatalf("expected unready proof to stay pending with no batch/reviewer, got status=%s batch=%v reviewer=%v", reloadedProof.Status, reloadedProof.PaymentBatchID, reloadedProof.ReviewedBy)
+	}
+	batchCount, err := model.Query[models.PaymentBatch]().WhereEq("family_id", fam.ID).Count(ctx)
+	if err != nil || batchCount != 0 {
+		t.Fatalf("expected 0 payment batches for unready proof, got %d (err=%v)", batchCount, err)
+	}
+
+	if err := model.Update(ctx, &proof, db.Values{"ready": true}); err != nil {
+		t.Fatalf("mark proof ready: %v", err)
+	}
+
+	client.ActingAs(&admin).
+		From("/f/"+fam.Slug+"/payment-proofs").
+		Post(approveURL, url.Values{}).
+		AssertRedirectBackWithoutErrors()
+
+	reloadedProof, err = model.Find[models.PaymentProof](ctx, proof.ID)
+	if err != nil {
+		t.Fatalf("reload approved proof: %v", err)
+	}
+	if reloadedProof.Status != enums.PaymentProofStatusApproved || reloadedProof.PaymentBatchID == nil {
+		t.Fatalf("expected ready proof to be approved with payment_batch_id, got status=%s batch=%v", reloadedProof.Status, reloadedProof.PaymentBatchID)
+	}
+	batchCount, err = model.Query[models.PaymentBatch]().WhereEq("family_id", fam.ID).Count(ctx)
+	if err != nil || batchCount != 1 {
+		t.Fatalf("expected 1 payment batch after approving ready proof, got %d (err=%v)", batchCount, err)
+	}
+}

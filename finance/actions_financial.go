@@ -310,6 +310,9 @@ func ApprovePaymentProof(ctx context.Context, proof *models.PaymentProof, review
 		if lockedProof.Status != enums.PaymentProofStatusPending {
 			return errors.New("only pending payment proofs can be approved")
 		}
+		if !lockedProof.Ready {
+			return errors.New("the uploaded proof document is not ready")
+		}
 
 		family, err := model.Query[models.Family]().WhereEq("id", lockedProof.FamilyID).LockForUpdate().First(ctx)
 		if err != nil {
