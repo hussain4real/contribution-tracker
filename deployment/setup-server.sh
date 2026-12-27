@@ -156,6 +156,7 @@ for version in (4, 6):
         print(f"set_real_ip_from {network};")
 PY
 install -m 0644 "$tmp/cloudflare.conf" "/etc/nginx/snippets/$user-cloudflare.conf"
+install -m 0644 "$dir/nginx/legacy-family-links.conf" "/etc/nginx/snippets/$user-family-links.conf"
 install -m 0644 "$dir/nginx/$site.conf" "/etc/nginx/sites-available/$site.conf"
 ln -sfn "/etc/nginx/sites-available/$site.conf" "/etc/nginx/sites-enabled/$site.conf"
 nginx -t
