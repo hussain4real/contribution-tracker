@@ -83,9 +83,11 @@ func GoalIndex(r *web.Request) *web.Response {
 		if err != nil {
 			return web.Fail(err)
 		}
-		for _, g := range archivedGoals {
-			progress = append(progress, finance.GoalProgressRow{Goal: g})
+		archivedProgress, err := finance.BuildGoalProgress(r, family, archivedGoals)
+		if err != nil {
+			return web.Fail(err)
 		}
+		progress = append(progress, archivedProgress...)
 	}
 
 	measures := make([]map[string]string, 0)

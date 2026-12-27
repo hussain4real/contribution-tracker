@@ -122,7 +122,11 @@ func ListGoalProgress(ctx context.Context, family *models.Family) ([]GoalProgres
 	if err != nil {
 		return nil, err
 	}
+	return BuildGoalProgress(ctx, family, goals)
+}
 
+// BuildGoalProgress computes period-bounded ledger progress for the given family goals.
+func BuildGoalProgress(ctx context.Context, family *models.Family, goals []models.FamilyGoal) ([]GoalProgressRow, error) {
 	today := date.Of(date.Now(ctx).UTC())
 	out := make([]GoalProgressRow, 0, len(goals))
 	for _, g := range goals {

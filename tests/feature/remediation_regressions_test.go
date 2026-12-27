@@ -3643,3 +3643,71 @@ func TestCommittedSpendDetailsMatchBudgetSummaryApprovalEligibility(t *testing.T
 				Etc()
 		})
 }
+
+func TestArchivedGoalsComputePeriodBoundedProgress(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "Archived Goal Progress Family", planID: &plan.ID})
+	admin, _ := createUser(t, client, userOpts{role: enums.RoleAdmin, family: &fam})
+	member, _ := createUser(t, client, userOpts{role: enums.RoleMember, family: &fam})
+
+	now := time.Now().UTC()
+	today := date.Of(now)
+	addDays := func(d int) date.Date {
+		return date.Of(time.Date(today.Year, today.Month, today.Day, 0, 0, 0, 0, time.UTC).AddDate(0, 0, d))
+	}
+
+	contrib := createContribution(t, client, fam, member, now.Year(), int(now.Month()), 10000)
+	// Payment inside window (4000) and after deadline (6000).
+	for _, entry := range []struct {
+		amount int64
+		days   int
+	}{
+		{4000, -10},
+		{6000, -2},
+	} {
+		p := models.Payment{
+			ContributionID: contrib.ID,
+			Amount:         entry.amount,
+			PaidAt:         addDays(entry.days),
+			RecordedBy:     &admin.ID,
+		}
+		if err := model.Create(ctx, &p); err != nil {
+			t.Fatalf("create payment %d: %v", entry.amount, err)
+		}
+	}
+
+	archivedAt := now.Add(-time.Hour)
+	archGoal := models.FamilyGoal{
+		FamilyID:       fam.ID,
+		CreatedBy:      &admin.ID,
+		Name:           "Archived Funded Goal",
+		Measure:        enums.GoalMeasureContributions,
+		TargetAmount:   8000,
+		StartsOn:       addDays(-20),
+		Deadline:       addDays(-5),
+		ArchivedAt:     &archivedAt,
+		IdempotencyKey: uuid.New(),
+	}
+	if err := model.Create(ctx, &archGoal); err != nil {
+		t.Fatalf("create archived goal: %v", err)
+	}
+
+	client.ActingAs(&admin).
+		Get("/f/" + fam.Slug + "/goals?archived=1").
+		AssertOK().
+		AssertInertia("Family/Goals").
+		AssertInertiaMatches(func(j *webtest.JSON) {
+			j.Scope("goals", func(g *webtest.JSON) {
+				g.Count("data", 1).
+					First("data", func(row *webtest.JSON) {
+						row.Equals("current_amount", 4000).
+							Equals("progress_pct", 50).
+							Etc()
+					}).
+					Etc()
+			}).Etc()
+		})
+}
