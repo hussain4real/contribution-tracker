@@ -11,6 +11,7 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/mailtest"
 	"go.laravel.com/model"
+	"go.laravel.com/webtest"
 
 	"app/authflow"
 	"app/enums"
@@ -346,8 +347,28 @@ func TestMultiFamilyTenantIsolationArchivedFamilyAndSwitcher(t *testing.T) {
 	// Grant user membership in Beta and verify switcher updates current_family_id.
 	addMembership(t, client, &famB, &user, enums.RoleMember, nil)
 
+	type familyOption struct {
+		ID   int64  `json:"id"`
+		Slug string `json:"slug"`
+	}
+	var switchSlug string
+	client.ActingAs(&user).Get("/f/" + famA.Slug + "/dashboard").
+		AssertOK().
+		AssertInertiaMatches(func(props *webtest.JSON) {
+			props.Equals("family.slug", famA.Slug).
+				Count("families", 2).
+				Where("families", func(options []familyOption) bool {
+					for _, option := range options {
+						if option.ID == famB.ID {
+							switchSlug = option.Slug
+						}
+					}
+					return switchSlug == famB.Slug
+				})
+		})
+
 	client.ActingAs(&user).
-		Post("/settings/families/"+famB.Slug+"/switch", nil).
+		Post("/settings/families/"+switchSlug+"/switch", nil).
 		AssertRedirect("/f/" + famB.Slug + "/dashboard").
 		AssertOK()
 

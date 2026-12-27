@@ -87,7 +87,7 @@ export const routes = {
             destroy: () => '/settings/web-push/subscription',
         },
         families: {
-            switch: (familyId: Param) => `/settings/families/${familyId}/switch`,
+            switch: (slug: string) => `/settings/families/${encodeURIComponent(slug)}/switch`,
         },
         security: {
             edit: () => '/settings/security',
