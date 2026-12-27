@@ -27,8 +27,8 @@ type UpdateInput struct {
 
 func (f *UpdateInput) Rules() validation.Rules {
 	return validation.For(f,
-		rule.Field(&f.MemberUserIDs, rule.Present, rule.Max(500)),
-		rule.Field(&f.OfficerUserIDs, rule.Max(500)),
+		rule.Field(&f.MemberUserIDs, rule.Present, rule.Max(500), rule.Each(rule.Required, rule.Min(1))),
+		rule.Field(&f.OfficerUserIDs, rule.Max(500), rule.Each(rule.Required, rule.Min(1))),
 	)
 }
 
@@ -95,10 +95,30 @@ func assignBranchMembers(ctx context.Context, branch *models.FamilyBranch, membe
 				targetMembershipIDs = append(targetMembershipIDs, m.ID)
 			}
 		}
+		for _, uid := range allUIDs {
+			if _, ok := membershipsByUID[uid]; ok {
+				continue
+			}
+			field := "member_user_ids"
+			if _, officer := officerSet[uid]; officer {
+				field = "officer_user_ids"
+			}
+			var invalid validation.Errors
+			invalid.Add(field, "Select an active member of this family.")
+			return &web.InputError{Fields: invalid}
+		}
 
+		now := date.Now(ctx)
+		clearPrimary := model.Query[models.FamilyMembership]().
+			WhereEq("family_id", branch.FamilyID).
+			WhereEq("primary_branch_id", branch.ID)
 		delQ := model.Query[models.BranchMembership]().WhereEq("branch_id", branch.ID)
 		if len(targetMembershipIDs) > 0 {
+			clearPrimary = clearPrimary.WhereNotIn("id", targetMembershipIDs)
 			delQ = delQ.WhereNotIn("family_membership_id", targetMembershipIDs)
+		}
+		if _, err := clearPrimary.Update(ctx, db.Values{"primary_branch_id": nil, "updated_at": now}); err != nil {
+			return err
 		}
 		if _, err := delQ.Delete(ctx); err != nil {
 			return err
@@ -109,12 +129,11 @@ func assignBranchMembers(ctx context.Context, branch *models.FamilyBranch, membe
 				Where("branch_id", "!=", branch.ID).
 				WhereEq("is_primary", true).
 				WhereIn("family_membership_id", targetMembershipIDs).
-				Delete(ctx); err != nil {
+				Update(ctx, db.Values{"is_primary": false, "updated_at": now}); err != nil {
 				return err
 			}
 		}
 
-		now := date.Now(ctx)
 		for uid, m := range membershipsByUID {
 			_, isOfficer := officerSet[uid]
 			isPrimary := makePrimary || m.PrimaryBranchID == nil || *m.PrimaryBranchID == branch.ID
