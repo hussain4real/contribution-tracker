@@ -17,12 +17,14 @@ import (
 
 	backup "github.com/spatie/laravel-backup-go"
 	"go.laravel.com/crypt"
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/feature"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/mail"
 	"go.laravel.com/mailtest"
 	"go.laravel.com/model"
+	"go.laravel.com/queuetest"
 	"go.laravel.com/webtest"
 
 	"app/authflow"
@@ -31,7 +33,9 @@ import (
 	"app/enums"
 	"app/expenses"
 	"app/features"
+	"app/finance"
 	"app/handlers/settings"
+	"app/jobs"
 	"app/mails"
 	"app/models"
 	"app/paystack"
@@ -577,4 +581,253 @@ func TestAdminPermissionsPreservedAcrossSessionAndActingAs(t *testing.T) {
 	}).AssertRedirect("/f/" + fam.Slug + "/dashboard").
 		AssertAuthenticatedAs(&admin)
 	checkRoutes(t, "session", browser)
+}
+
+func TestReversedBatchesExcludedFromContributionPayments(t *testing.T) {
+	client := newDefaultClient(t)
+	_ = queuetest.New(client)
+	ctx := client.Context()
+
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "Reversal Pay Family", planID: &plan.ID})
+	admin, _ := createUser(t, client, userOpts{role: enums.RoleAdmin, family: &fam})
+	member, _ := createUser(t, client, userOpts{role: enums.RoleMember, family: &fam})
+
+	now := time.Now().UTC()
+	contrib := createContribution(t, client, fam, member, now.Year(), int(now.Month()), 5000)
+
+	batch, err := finance.CreateBatch(ctx, finance.CreateBatchInput{
+		Member:     &member,
+		Family:     &fam,
+		RecordedBy: &admin,
+		Amount:     5000,
+		PaidAt:     date.Of(now),
+		Method:     enums.PaymentMethodCash,
+		Source:     enums.PaymentSourceManual,
+	})
+	if err != nil {
+		t.Fatalf("CreateBatch: %v", err)
+	}
+
+	// Before reversal, contribution is fully paid and hidden from checkout.
+	loaded, err := model.Query[models.Contribution]().With("payments").Find(ctx, contrib.ID)
+	if err != nil {
+		t.Fatalf("load paid contribution: %v", err)
+	}
+	if loaded.TotalPaid() != 5000 || loaded.RemainingAmount() != 0 {
+		t.Fatalf("before reversal: totalPaid=%d remaining=%d, want 5000/0", loaded.TotalPaid(), loaded.RemainingAmount())
+	}
+
+	// Record reversal against the batch.
+	rev := models.FinancialReversal{
+		FamilyID:       fam.ID,
+		ReversibleType: models.PaymentBatchMorphType,
+		ReversibleID:   batch.ID,
+		ReversedBy:     &admin.ID,
+		Reason:         "Reversed for testing",
+	}
+	if err := model.Create(ctx, &rev); err != nil {
+		t.Fatalf("create reversal: %v", err)
+	}
+
+	// After reversal, effective payments exclude the reversed batch.
+	reloaded, err := model.Query[models.Contribution]().With("payments").Find(ctx, contrib.ID)
+	if err != nil {
+		t.Fatalf("reload reversed contribution: %v", err)
+	}
+	if reloaded.TotalPaid() != 0 || reloaded.RemainingAmount() != 5000 {
+		t.Fatalf("after reversal: totalPaid=%d remaining=%d, want 0/5000", reloaded.TotalPaid(), reloaded.RemainingAmount())
+	}
+
+	// Checkout page (/pay) must list the contribution as pending/payable again.
+	client.ActingAs(&member).
+		Get("/f/" + fam.Slug + "/pay").
+		AssertOK().
+		AssertInertia("Pay/Index").
+		AssertInertiaMatches(func(props *webtest.JSON) {
+			props.Count("pending_contributions", 1).
+				First("pending_contributions", func(item *webtest.JSON) {
+					item.Equals("id", int(contrib.ID)).
+						Equals("total_paid", 0).
+						Equals("balance", 5000).
+						Etc()
+				}).
+				Etc()
+		})
+}
+
+func TestSuspendedFamilyMiddlewareBlocksNonSuperAdmins(t *testing.T) {
+	client := newDefaultClient(t)
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "Suspended Family", planID: &plan.ID, suspended: true})
+	member, _ := createUser(t, client, userOpts{role: enums.RoleAdmin, family: &fam})
+	superAdmin, _ := createUser(t, client, userOpts{role: enums.RoleAdmin, family: &fam, superAdmin: true})
+
+	client.ActingAs(&member).
+		Get("/f/" + fam.Slug + "/dashboard").
+		AssertForbidden()
+
+	client.ActingAs(&superAdmin).
+		Get("/f/" + fam.Slug + "/dashboard").
+		AssertOK()
+}
+
+func TestCreateBatchDispatchesPaymentReceiptJobs(t *testing.T) {
+	client := newDefaultClient(t)
+	queued := queuetest.New(client)
+	ctx := client.Context()
+
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "Receipt Dispatch Family", planID: &plan.ID})
+	admin, _ := createUser(t, client, userOpts{role: enums.RoleAdmin, family: &fam})
+
+	// Member WITHOUT verified WhatsApp: only mail job dispatched.
+	emailOnlyMember, _ := createUser(t, client, userOpts{name: "Mail Only", role: enums.RoleMember, family: &fam})
+	now := time.Now().UTC()
+	createContribution(t, client, fam, emailOnlyMember, now.Year(), int(now.Month()), 3000)
+
+	idemMail := "idem-receipt-mail-only"
+	mailBatch, err := finance.CreateBatch(ctx, finance.CreateBatchInput{
+		Member:         &emailOnlyMember,
+		Family:         &fam,
+		RecordedBy:     &admin,
+		Amount:         3000,
+		PaidAt:         date.Of(now),
+		Method:         enums.PaymentMethodCash,
+		Source:         enums.PaymentSourceManual,
+		IdempotencyKey: idemMail,
+	})
+	if err != nil {
+		t.Fatalf("CreateBatch mail-only: %v", err)
+	}
+	queued.AssertPushed(func(j queuetest.Job[jobs.SendPaymentReceipt]) bool {
+		return j.Job.PaymentBatchID == mailBatch.ID && j.Job.Channel == "mail"
+	})
+	queued.AssertNotPushed(func(j queuetest.Job[jobs.SendPaymentReceipt]) bool {
+		return j.Job.PaymentBatchID == mailBatch.ID && j.Job.Channel == "whatsapp"
+	})
+
+	// Idempotent replay must NOT dispatch duplicate jobs.
+	if _, err := finance.CreateBatch(ctx, finance.CreateBatchInput{
+		Member:         &emailOnlyMember,
+		Family:         &fam,
+		RecordedBy:     &admin,
+		Amount:         3000,
+		PaidAt:         date.Of(now),
+		Method:         enums.PaymentMethodCash,
+		Source:         enums.PaymentSourceManual,
+		IdempotencyKey: idemMail,
+	}); err != nil {
+		t.Fatalf("CreateBatch replay: %v", err)
+	}
+	queued.AssertPushedTimes[jobs.SendPaymentReceipt](1)
+
+	// Member WITH verified WhatsApp: both mail and whatsapp dispatched.
+	waMember, _ := createUser(t, client, userOpts{name: "WA Member", role: enums.RoleMember, family: &fam})
+	phone := "+2348012345678"
+	if err := model.Update(ctx, &waMember, db.Values{
+		"whatsapp_phone":       phone,
+		"whatsapp_verified_at": now,
+	}); err != nil {
+		t.Fatalf("update waMember: %v", err)
+	}
+	createContribution(t, client, fam, waMember, now.Year(), int(now.Month()), 4000)
+
+	waBatch, err := finance.CreateBatch(ctx, finance.CreateBatchInput{
+		Member:     &waMember,
+		Family:     &fam,
+		RecordedBy: &admin,
+		Amount:     4000,
+		PaidAt:     date.Of(now),
+		Method:     enums.PaymentMethodBankTransfer,
+		Source:     enums.PaymentSourceManual,
+	})
+	if err != nil {
+		t.Fatalf("CreateBatch waMember: %v", err)
+	}
+	queued.AssertPushed(func(j queuetest.Job[jobs.SendPaymentReceipt]) bool {
+		return j.Job.PaymentBatchID == waBatch.ID && j.Job.Channel == "mail"
+	})
+	queued.AssertPushed(func(j queuetest.Job[jobs.SendPaymentReceipt]) bool {
+		return j.Job.PaymentBatchID == waBatch.ID && j.Job.Channel == "whatsapp"
+	})
+	queued.AssertPushedTimes[jobs.SendPaymentReceipt](3)
+
+	// Backfill payment must NOT dispatch any receipt job.
+	backfillMember, _ := createUser(t, client, userOpts{name: "Backfill Member", role: enums.RoleMember, family: &fam})
+	createContribution(t, client, fam, backfillMember, now.Year(), int(now.Month()), 2000)
+	if _, err := finance.CreateBatch(ctx, finance.CreateBatchInput{
+		Member:     &backfillMember,
+		Family:     &fam,
+		RecordedBy: &admin,
+		Amount:     2000,
+		PaidAt:     date.Of(now),
+		Method:     enums.PaymentMethodCash,
+		Source:     enums.PaymentSourceBackfill,
+	}); err != nil {
+		t.Fatalf("CreateBatch backfill: %v", err)
+	}
+	queued.AssertPushedTimes[jobs.SendPaymentReceipt](3)
+}
+
+func TestTemporaryPasswordMiddlewareEnforcement(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "Temp Pass Family", planID: &plan.ID})
+	tempUser, _ := createUser(t, client, userOpts{
+		name:     "Temp Password User",
+		email:    "temppass@familyfund.test",
+		password: "TempPassword123!",
+		role:     enums.RoleMember,
+		family:   &fam,
+	})
+	now := time.Now().UTC()
+	if err := model.Update(ctx, &tempUser, db.Values{"must_change_password_at": now}); err != nil {
+		t.Fatalf("set must_change_password_at: %v", err)
+	}
+
+	browser := client.NewBrowser().WithoutRedirects()
+	browser.Post("/login", url.Values{
+		"email":    {tempUser.Email},
+		"password": {"TempPassword123!"},
+	}).AssertAuthenticatedAs(&tempUser)
+
+	// Dashboard is blocked until password is updated.
+	browser.Get("/f/" + fam.Slug + "/dashboard").
+		AssertStatus(http.StatusFound).
+		AssertRedirect("/settings/security")
+
+	// JSON requests receive HTTP 423 Locked.
+	client.ActingAs(&tempUser).
+		GetJSON("/f/" + fam.Slug + "/dashboard").
+		AssertStatus(http.StatusLocked)
+
+	// Password confirmation GET & POST are allowed so /settings/security is reachable.
+	browser.Get("/user/confirm-password").AssertOK()
+	browser.Post("/user/confirm-password", url.Values{
+		"password": {"TempPassword123!"},
+	}).AssertStatus(http.StatusFound)
+
+	browser.Get("/settings/security").AssertOK()
+
+	// Updating password clears must_change_password_at and unblocks dashboard.
+	browser.From("/settings/security").
+		Put("/settings/password", url.Values{
+			"current_password":      {"TempPassword123!"},
+			"password":              {"NewStrongPass123!@#"},
+			"password_confirmation": {"NewStrongPass123!@#"},
+		}).
+		AssertRedirectBackWithoutErrors()
+
+	reloaded, err := model.Find[models.User](ctx, tempUser.ID)
+	if err != nil {
+		t.Fatalf("reload user: %v", err)
+	}
+	if reloaded.MustChangePasswordAt != nil {
+		t.Fatalf("expected must_change_password_at cleared, got %v", reloaded.MustChangePasswordAt)
+	}
+
+	browser.Get("/f/" + fam.Slug + "/dashboard").AssertOK()
 }

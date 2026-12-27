@@ -125,10 +125,6 @@ func (EnsureFamilyIsNotSuspended) Handle(r *web.Request, next web.Next) *web.Res
 		})
 	}
 
-	if family != nil {
-		r = r.WithContext(WithCurrentFamily(r, family, CurrentMembership(r)))
-	}
-
 	return next(r)
 }
 
@@ -277,6 +273,7 @@ var tempPasswordAllowedRoutes = []string{
 	"logout",
 	"password.confirm",
 	"password.confirmation",
+	"platform.stop-impersonating",
 }
 
 // EnsurePasswordIsNotTemporary forces users with a temporary password to update it first.

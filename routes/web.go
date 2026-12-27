@@ -102,7 +102,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 		authed.Middleware(middleware.ThrottlePerMinute(6)).Post("/email/verification-notification", authhandlers.ResendVerification).Name("verification.send")
 
 		authed.Get("/user/confirm-password", authhandlers.ConfirmPasswordCreate).Name("password.confirm")
-		authed.Post("/user/confirm-password", authhandlers.ConfirmPasswordStore)
+		authed.Post("/user/confirm-password", authhandlers.ConfirmPasswordStore).Name("password.confirmation")
 
 		// Stop impersonating — accessible by the impersonated session without super admin middleware
 		authed.Post("/platform/stop-impersonating", platform.StopImpersonating).Name("platform.stop-impersonating")
@@ -199,7 +199,6 @@ func Web(route *routing.Router, cfg *config.Config) {
 		Middleware(
 			auth.Authenticate{},
 			auth.RequireVerifiedEmail{},
-			familymw.EnsureUserIsNotArchived{},
 			familymw.EnsureFamilyMember{},
 			familymw.EnsureFamilyActive{},
 		).

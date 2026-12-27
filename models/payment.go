@@ -58,6 +58,13 @@ func (p Payment) PeriodLabel() string {
 	return p.Contribution.PeriodLabel()
 }
 
+func (Payment) Effective(q *model.Builder[Payment]) *model.Builder[Payment] {
+	return q.WhereRaw(
+		"(payments.payment_batch_id IS NULL OR NOT EXISTS (SELECT 1 FROM financial_reversals WHERE reversible_type = ? AND reversible_id = payments.payment_batch_id))",
+		PaymentBatchMorphType,
+	)
+}
+
 func PaymentsRecordedBy(userID int64) func(*model.Builder[Payment]) *model.Builder[Payment] {
 	return func(q *model.Builder[Payment]) *model.Builder[Payment] {
 		return q.WhereEq("recorded_by", userID)

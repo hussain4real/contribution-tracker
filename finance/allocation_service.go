@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sort"
 	"time"
 	"uuid"
@@ -12,9 +13,11 @@ import (
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
+	"go.laravel.com/queue"
 
 	"app/audit"
 	"app/enums"
+	"app/jobs"
 	"app/models"
 	"app/reconciliation"
 )
@@ -61,7 +64,9 @@ func CreateBatch(ctx context.Context, input CreateBatchInput) (*models.PaymentBa
 	}
 
 	var result *models.PaymentBatch
+	var receiptChannels []string
 	err := db.Transaction(ctx, func(ctx context.Context) error {
+		receiptChannels = nil
 		lockedFamily, err := model.Query[models.Family]().
 			WhereEq("id", input.Family.ID).
 			LockForUpdate().
@@ -215,6 +220,10 @@ func CreateBatch(ctx context.Context, input CreateBatchInput) (*models.PaymentBa
 					return err
 				}
 			}
+			receiptChannels = append(receiptChannels, "mail")
+			if input.Member.HasVerifiedWhatsApp() {
+				receiptChannels = append(receiptChannels, "whatsapp")
+			}
 		}
 
 		result = &batch
@@ -223,6 +232,26 @@ func CreateBatch(ctx context.Context, input CreateBatchInput) (*models.PaymentBa
 	if err != nil {
 		return nil, err
 	}
+
+	for _, ch := range receiptChannels {
+		if _, dispatchErr := queue.Dispatch(ctx, jobs.SendPaymentReceipt{
+			PaymentBatchID: result.ID,
+			Channel:        ch,
+		}); dispatchErr != nil {
+			slog.WarnContext(ctx, "failed to dispatch payment receipt job", "payment_batch_id", result.ID, "channel", ch, "error", dispatchErr)
+			now := date.Now(ctx).UTC()
+			_, _ = db.Table("payment_receipt_deliveries").
+				WhereEq("payment_batch_id", result.ID).
+				WhereEq("channel", ch).
+				WhereEq("status", "queued").
+				Update(ctx, db.Values{
+					"status":     "failed",
+					"failed_at":  now,
+					"updated_at": now,
+				})
+		}
+	}
+
 	return result, nil
 }
 

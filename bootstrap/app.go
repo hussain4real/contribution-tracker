@@ -46,12 +46,17 @@ func Options() laravel.Options {
 			Health:   "/up",
 		},
 		Middleware: func(m *laravel.Middleware, cfg *config.Config) {
-			m.Web.Append(auth.Session[models.User]{})
-
-			m.Web.Append(inertia.Middleware{
-				Share:     familymw.ShareInertiaProps,
-				ErrorPage: "Error",
-			})
+			m.Web.Append(
+				auth.Session[models.User]{},
+				familymw.EnsureUserIsNotArchived{},
+				familymw.EnsureFamilyIsNotSuspended{},
+				familymw.SetFamilyContext{},
+				familymw.EnsurePasswordIsNotTemporary{},
+				inertia.Middleware{
+					Share:     familymw.ShareInertiaProps,
+					ErrorPage: "Error",
+				},
+			)
 		},
 		Views: resources.Views,
 		Users: []laravel.UserProvider{
