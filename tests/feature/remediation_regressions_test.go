@@ -3866,9 +3866,9 @@ func TestCampaignPaymentQueuesReceiptsAndSkipsBackfillAndReplays(t *testing.T) {
 }
 
 func TestHouseholdCampaignPaymentPrefersActivePrimaryPayerAndSkipsArchived(t *testing.T) {
-	client := newDefaultClient(t)
-	ctx := client.Context()
+	client, fakePDF := newClientWithFakePDF(t)
 	queuetest.New(client)
+	ctx := client.Context()
 
 	plan := createOrganizationPlan(t, client)
 	fam := createFamily(t, client, familyOpts{name: "Household Payer Family", planID: &plan.ID})
@@ -3948,6 +3948,9 @@ func TestHouseholdCampaignPaymentPrefersActivePrimaryPayerAndSkipsArchived(t *te
 	client.ActingAs(&primaryThird).
 		Get("/f/" + fam.Slug + "/payment-batches/" + int64ToStr(batch1.ID) + "/receipt").
 		AssertOK()
+	if len(fakePDF.Requests()) == 0 {
+		t.Fatal("expected FakeDriver to record receipt PDF render request")
+	}
 
 	// After primary payer is archived, fallback must pick the first ACTIVE member (secondActiveMem).
 	if err := model.Update(ctx, primaryThirdMem, db.Values{"archived_at": now}); err != nil {
