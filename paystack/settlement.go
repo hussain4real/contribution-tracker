@@ -13,6 +13,8 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 
+	"app/audit"
+	"app/campaigns"
 	"app/enums"
 	"app/expenses"
 	"app/models"
@@ -315,6 +317,9 @@ func recordContributionBatch(ctx context.Context, family *models.Family, member 
 	if err := model.Create(ctx, &batch); err != nil {
 		return 0, err
 	}
+	if _, err := audit.RecordPaymentBatchPosted(ctx, &batch); err != nil {
+		return 0, err
+	}
 
 	allContribs, err := model.Query[models.Contribution]().
 		WhereEq("family_id", family.ID).
@@ -494,9 +499,29 @@ func recordCampaignBatch(ctx context.Context, family *models.Family, member *mod
 	obligation, err := model.Query[models.CampaignObligation]().
 		WhereEq("family_id", family.ID).
 		WhereEq("id", obligationID).
+		LockForUpdate().
 		First(ctx)
 	if err != nil {
 		return 0, err
+	}
+
+	campaign, err := model.Query[models.Campaign]().
+		WhereEq("id", obligation.CampaignID).
+		LockForUpdate().
+		First(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if campaign.Status != enums.CampaignStatusActive {
+		return 0, errors.New("payments can only be recorded for active campaigns")
+	}
+
+	remaining, err := campaigns.ObligationRemainingAmount(ctx, &obligation)
+	if err != nil {
+		return 0, err
+	}
+	if txModel.Amount > remaining {
+		return 0, fmt.Errorf("payment amount cannot exceed the remaining balance (%d)", remaining)
 	}
 
 	receiptNum, err := nextReceiptNumber(ctx, family.ID)
@@ -534,6 +559,9 @@ func recordCampaignBatch(ctx context.Context, family *models.Family, member *mod
 		IdempotencyKey:     idempotencyKey,
 	}
 	if err := model.Create(ctx, &batch); err != nil {
+		return 0, err
+	}
+	if _, err := audit.RecordPaymentBatchPosted(ctx, &batch); err != nil {
 		return 0, err
 	}
 
@@ -589,6 +617,9 @@ func recordFeeShortfall(ctx context.Context, txModel *models.PaystackTransaction
 		IdempotencyKey:    &feeKey,
 	}
 	if err := model.Create(ctx, &expense); err != nil {
+		return nil, err
+	}
+	if _, err := audit.RecordExpensePosted(ctx, &expense); err != nil {
 		return nil, err
 	}
 

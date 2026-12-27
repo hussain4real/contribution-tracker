@@ -58,7 +58,7 @@ type Entry struct {
 // Record inserts an immutable AuditEvent row. If ActorID is nil, it falls back to the authenticated user in ctx.
 func Record(ctx context.Context, entry Entry) (*models.AuditEvent, error) {
 	actorID := entry.ActorID
-	if actorID == nil {
+	if actorID == nil && auth.ID(ctx) != "" {
 		if user := auth.User[models.User](ctx); user != nil {
 			id := user.ID
 			actorID = &id

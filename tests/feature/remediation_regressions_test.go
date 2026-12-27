@@ -1415,3 +1415,206 @@ func TestCorrectPaymentBatchRestoresReplacedBalance(t *testing.T) {
 		t.Fatalf("after correction: jan=%d feb=%d, want 2500/0", janReload.TotalPaid(), febReload.TotalPaid())
 	}
 }
+
+func TestPaystackCampaignSettlementRevalidatesStatusAndBalance(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "Campaign Settle Guard", planID: &plan.ID})
+	admin, _ := createUser(t, client, userOpts{role: enums.RoleAdmin, family: &fam})
+	member, memberMembership := createUser(t, client, userOpts{role: enums.RoleMember, family: &fam})
+
+	now := time.Now().UTC()
+	startsOn := date.Of(now)
+	dueDate := date.Of(now.AddDate(0, 1, 0))
+	camp := models.Campaign{
+		FamilyID:            fam.ID,
+		Name:                "Guard Campaign",
+		Status:              enums.CampaignStatusActive,
+		ScheduleType:        enums.CampaignScheduleTypeOneTime,
+		AssignmentScope:     enums.CampaignAssignmentScopeAllMembers,
+		AmountPerObligation: 3000,
+		StartsOn:            startsOn,
+		DueDate:             dueDate,
+		CreatedBy:           &admin.ID,
+		IdempotencyKey:      "camp-settle-guard-1",
+	}
+	if err := model.Create(ctx, &camp); err != nil {
+		t.Fatalf("create campaign: %v", err)
+	}
+	ob := models.CampaignObligation{
+		FamilyID:           fam.ID,
+		CampaignID:         camp.ID,
+		FamilyMembershipID: &memberMembership.ID,
+		SubjectType:        "family_membership",
+		SubjectName:        member.Name,
+		ExpectedAmount:     3000,
+		DueDate:            dueDate,
+		MaterializationKey: "camp-settle-guard-ob-1",
+	}
+	if err := model.Create(ctx, &ob); err != nil {
+		t.Fatalf("create obligation: %v", err)
+	}
+
+	// Waiver reduces remaining obligation balance from 3000 to 1000.
+	waiver := models.CampaignObligationWaiver{
+		FamilyID:             fam.ID,
+		CampaignObligationID: ob.ID,
+		Amount:               2000,
+		Reason:               "Partial waiver before callback",
+		WaivedBy:             &admin.ID,
+	}
+	if err := model.Create(ctx, &waiver); err != nil {
+		t.Fatalf("create waiver: %v", err)
+	}
+
+	svc := paystack.NewContributionSettlementService(nil)
+
+	// 1. Overpayment (3000 > remaining 1000) must fail and leave no batch.
+	overGross := int64(300000)
+	overTx := models.PaystackTransaction{
+		Reference:       "ps_camp_overpay",
+		UserID:          member.ID,
+		FamilyID:        fam.ID,
+		Type:            enums.TransactionTypeCampaign,
+		Amount:          3000,
+		Status:          enums.TransactionStatusInitiated,
+		GrossAmountKobo: &overGross,
+		Metadata: &db.JSON[map[string]any]{V: map[string]any{
+			"campaign_obligation_id": ob.ID,
+		}},
+	}
+	if err := model.Create(ctx, &overTx); err != nil {
+		t.Fatalf("create overTx: %v", err)
+	}
+	if _, err := svc.Settle(ctx, overTx.Reference, map[string]any{
+		"status":  "success",
+		"amount":  float64(overGross),
+		"fees":    float64(0),
+		"paid_at": now.Format(time.RFC3339),
+	}); err == nil {
+		t.Fatal("expected overpayment campaign settlement to fail")
+	}
+	client.AssertDatabaseMissing("payment_batches", db.Values{"idempotency_key": "paystack:" + overTx.Reference})
+
+	// 2. Closed/inactive campaign must reject settlement.
+	if err := model.Update(ctx, &camp, db.Values{"status": enums.CampaignStatusClosed}); err != nil {
+		t.Fatalf("close campaign: %v", err)
+	}
+	closedGross := int64(100000)
+	closedTx := models.PaystackTransaction{
+		Reference:       "ps_camp_closed",
+		UserID:          member.ID,
+		FamilyID:        fam.ID,
+		Type:            enums.TransactionTypeCampaign,
+		Amount:          1000,
+		Status:          enums.TransactionStatusInitiated,
+		GrossAmountKobo: &closedGross,
+		Metadata: &db.JSON[map[string]any]{V: map[string]any{
+			"campaign_obligation_id": ob.ID,
+		}},
+	}
+	if err := model.Create(ctx, &closedTx); err != nil {
+		t.Fatalf("create closedTx: %v", err)
+	}
+	if _, err := svc.Settle(ctx, closedTx.Reference, map[string]any{
+		"status":  "success",
+		"amount":  float64(closedGross),
+		"fees":    float64(0),
+		"paid_at": now.Format(time.RFC3339),
+	}); err == nil {
+		t.Fatal("expected closed campaign settlement to fail")
+	}
+	client.AssertDatabaseMissing("payment_batches", db.Values{"idempotency_key": "paystack:" + closedTx.Reference})
+
+	// 3. Reactivated campaign with valid remaining amount succeeds and records audit event.
+	if err := model.Update(ctx, &camp, db.Values{"status": enums.CampaignStatusActive}); err != nil {
+		t.Fatalf("reopen campaign: %v", err)
+	}
+	okTx := models.PaystackTransaction{
+		Reference:       "ps_camp_valid_ok",
+		UserID:          member.ID,
+		FamilyID:        fam.ID,
+		Type:            enums.TransactionTypeCampaign,
+		Amount:          1000,
+		Status:          enums.TransactionStatusInitiated,
+		GrossAmountKobo: &closedGross,
+		Metadata: &db.JSON[map[string]any]{V: map[string]any{
+			"campaign_obligation_id": ob.ID,
+		}},
+	}
+	if err := model.Create(ctx, &okTx); err != nil {
+		t.Fatalf("create okTx: %v", err)
+	}
+	settled, err := svc.Settle(ctx, okTx.Reference, map[string]any{
+		"status":  "success",
+		"amount":  float64(closedGross),
+		"fees":    float64(0),
+		"paid_at": now.Format(time.RFC3339),
+	})
+	if err != nil {
+		t.Fatalf("expected valid campaign settlement to succeed: %v", err)
+	}
+	if settled.PaymentBatchID == nil {
+		t.Fatal("expected payment_batch_id set on settled campaign tx")
+	}
+	client.AssertDatabaseHas("audit_events", db.Values{
+		"family_id":      fam.ID,
+		"action":         "payment.posted",
+		"auditable_type": models.PaymentBatchMorphType,
+		"auditable_id":   *settled.PaymentBatchID,
+	})
+}
+
+func TestPaystackContributionSettlementRecordsAuditEvents(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "Audit Settle Family", planID: &plan.ID})
+	member, _ := createUser(t, client, userOpts{role: enums.RoleMember, family: &fam})
+
+	now := time.Now().UTC()
+	createContribution(t, client, fam, member, now.Year(), int(now.Month()), 5000)
+
+	gross := int64(500000)
+	txModel := models.PaystackTransaction{
+		Reference:       "ps_contrib_audit_ok",
+		UserID:          member.ID,
+		FamilyID:        fam.ID,
+		Type:            enums.TransactionTypeContribution,
+		Amount:          5000,
+		Status:          enums.TransactionStatusInitiated,
+		GrossAmountKobo: &gross,
+	}
+	if err := model.Create(ctx, &txModel); err != nil {
+		t.Fatalf("create txModel: %v", err)
+	}
+
+	svc := paystack.NewContributionSettlementService(nil)
+	settled, err := svc.Settle(ctx, txModel.Reference, map[string]any{
+		"status":  "success",
+		"amount":  float64(gross),
+		"fees":    float64(15000), // fee shortfall creates Paystack fee expense
+		"paid_at": now.Format(time.RFC3339),
+	})
+	if err != nil {
+		t.Fatalf("Settle: %v", err)
+	}
+	if settled.PaymentBatchID == nil || settled.FeeExpenseID == nil {
+		t.Fatalf("expected batch and fee expense IDs, got batch=%v fee=%v", settled.PaymentBatchID, settled.FeeExpenseID)
+	}
+	client.AssertDatabaseHas("audit_events", db.Values{
+		"family_id":      fam.ID,
+		"action":         "payment.posted",
+		"auditable_type": models.PaymentBatchMorphType,
+		"auditable_id":   *settled.PaymentBatchID,
+	})
+	client.AssertDatabaseHas("audit_events", db.Values{
+		"family_id":      fam.ID,
+		"action":         "expense.posted",
+		"auditable_type": "expense",
+		"auditable_id":   *settled.FeeExpenseID,
+	})
+}
