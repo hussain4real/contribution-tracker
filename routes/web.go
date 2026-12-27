@@ -13,8 +13,11 @@ import (
 	"app/features"
 	"app/handlers/aichat"
 	authhandlers "app/handlers/auth"
+	"app/handlers/auth/registrations"
 	"app/handlers/autopay"
 	"app/handlers/branches"
+	branchactivation "app/handlers/branches/activation"
+	branchmembers "app/handlers/branches/members"
 	"app/handlers/campaigns"
 	"app/handlers/changelog"
 	"app/handlers/contributions"
@@ -77,8 +80,8 @@ func Web(route *routing.Router, cfg *config.Config) {
 		guest.Get("/login", authhandlers.Create).Name("login")
 		guest.Middleware(middleware.ThrottlePerMinute(5)).Post("/login", authhandlers.Store)
 
-		guest.Get("/register", authhandlers.RegisterCreate).Name("register")
-		guest.Post("/register", authhandlers.RegisterStore)
+		guest.Get("/register", registrations.Create).Name("register")
+		guest.Post("/register", registrations.Store)
 
 		guest.Get("/forgot-password", authhandlers.ShowForgotPassword).Name("password.request")
 		guest.Post("/forgot-password", authhandlers.SendResetLink).Name("password.email")
@@ -429,11 +432,11 @@ func Web(route *routing.Router, cfg *config.Config) {
 				Middleware(familymw.EnsureFamilySubscription{Feature: plans.Branches}).
 				Group(func(br *routing.Router) {
 					br.Get("/", branches.Index).Name("index")
-					br.Post("/enable", branches.Enable).Name("enable")
+					br.Post("/enable", branchactivation.Store).Name("enable")
 					br.Post("/", branches.Store).Name("store")
 					br.Put("/{branch}", branches.Update).Name("update")
-					br.Post("/{branch}/archive", branches.Archive).Name("archive")
-					br.Post("/{branch}/members", branches.SyncMembers).Name("members.sync")
+					br.Post("/{branch}/archive", branches.Destroy).Name("archive")
+					br.Post("/{branch}/members", branchmembers.Update).Name("members.sync")
 				})
 
 			// Custom Roles

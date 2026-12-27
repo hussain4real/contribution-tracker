@@ -428,6 +428,101 @@ func TestHouseholdMembersAreReplacedOnlyByTheirFamilyAdmin(t *testing.T) {
 	client.AssertDatabaseMissing("households", db.Values{"id": household.ID, "archived_at": nil})
 }
 
+func TestBranchMembershipReplacementRequiresAnExplicitList(t *testing.T) {
+	client := newDefaultClient(t)
+	plan := createOrganizationPlan(t, client)
+	family := createFamily(t, client, familyOpts{planID: &plan.ID})
+	admin, _ := createUser(t, client, userOpts{family: &family, role: enums.RoleAdmin})
+	member, membership := createUser(t, client, userOpts{family: &family})
+	index := "/f/" + family.Slug + "/branches"
+	client.ActingAs(&admin).From(index).Post(index, url.Values{"name": {"Lagos"}}).AssertRedirectBackWithoutErrors()
+	branch, err := model.Query[models.FamilyBranch]().WhereEq("family_id", family.ID).WhereEq("name", "Lagos").First(client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := index + "/" + strconv.FormatInt(branch.ID, 10)
+	members := path + "/members"
+	payload := map[string]any{
+		"member_user_ids":  []int64{member.ID},
+		"officer_user_ids": []int64{member.ID},
+		"make_primary":     false,
+	}
+	client.ActingAs(&member).PostJSON(members, payload).AssertForbidden()
+	client.ActingAs(&admin).From(index).PostJSON(members, payload).AssertRedirectBackWithoutErrors()
+	client.AssertDatabaseHas("branch_memberships", db.Values{
+		"branch_id": branch.ID, "family_membership_id": membership.ID, "is_branch_officer": true, "is_primary": false,
+	})
+
+	client.ActingAs(&admin).From(index).PostJSON(members, map[string]any{}).AssertInvalid("member_user_ids")
+	client.ActingAs(&admin).From(index).PostJSON(members, map[string]any{"member_user_ids": nil}).AssertInvalid("member_user_ids")
+	other := createFamily(t, client, familyOpts{planID: &plan.ID})
+	outsider, _ := createUser(t, client, userOpts{family: &other})
+	client.ActingAs(&admin).From(index).PostJSON(members, map[string]any{
+		"member_user_ids": []int64{outsider.ID},
+	}).AssertInvalid("member_user_ids")
+	client.ActingAs(&admin).From(index).PostJSON(members, map[string]any{
+		"member_user_ids":  []int64{},
+		"officer_user_ids": []int64{outsider.ID},
+	}).AssertInvalid("officer_user_ids")
+	client.AssertDatabaseHas("branch_memberships", db.Values{"branch_id": branch.ID, "family_membership_id": membership.ID})
+	client.ActingAs(&admin).From(index).PostJSON(members, map[string]any{
+		"member_user_ids": []int64{},
+	}).AssertRedirectBackWithoutErrors()
+	client.AssertDatabaseMissing("branch_memberships", db.Values{"branch_id": branch.ID})
+
+	payload["make_primary"] = true
+	client.ActingAs(&admin).From(index).PostJSON(members, payload).AssertRedirectBackWithoutErrors()
+	client.AssertDatabaseHas("family_members", db.Values{"id": membership.ID, "primary_branch_id": branch.ID})
+	client.AssertDatabaseHas("branch_memberships", db.Values{
+		"branch_id": branch.ID, "family_membership_id": membership.ID, "is_primary": true,
+	})
+	client.ActingAs(&admin).From(index).Post(path+"/archive", nil).AssertRedirectBackWithoutErrors()
+	client.ActingAs(&admin).From(index).PostJSON(members, payload).AssertInvalid("branch")
+}
+
+func TestSwitchingPrimaryBranchPreservesOfficerMembership(t *testing.T) {
+	client := newDefaultClient(t)
+	plan := createOrganizationPlan(t, client)
+	family := createFamily(t, client, familyOpts{planID: &plan.ID})
+	admin, _ := createUser(t, client, userOpts{family: &family, role: enums.RoleAdmin})
+	officer, membership := createUser(t, client, userOpts{family: &family, role: enums.RoleFinancialSecretary})
+	index := "/f/" + family.Slug + "/branches"
+	client.ActingAs(&admin).From(index).Post(index, url.Values{"name": {"Lagos"}}).AssertRedirectBackWithoutErrors()
+	branch, err := model.Query[models.FamilyBranch]().WhereEq("family_id", family.ID).WhereEq("name", "Lagos").First(client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	head, err := model.Query[models.FamilyBranch]().WhereEq("family_id", family.ID).WhereEq("is_head_office", true).First(client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.AssertDatabaseHas("branch_memberships", db.Values{
+		"branch_id": head.ID, "family_membership_id": membership.ID, "is_primary": true, "is_branch_officer": true,
+	})
+
+	path := index + "/" + strconv.FormatInt(branch.ID, 10) + "/members"
+	client.ActingAs(&admin).From(index).PostJSON(path, map[string]any{
+		"member_user_ids": []int64{officer.ID},
+		"make_primary":    true,
+	}).AssertRedirectBackWithoutErrors()
+	client.AssertDatabaseHas("branch_memberships", db.Values{
+		"branch_id": head.ID, "family_membership_id": membership.ID, "is_primary": false, "is_branch_officer": true,
+	})
+	client.AssertDatabaseHas("branch_memberships", db.Values{
+		"branch_id": branch.ID, "family_membership_id": membership.ID, "is_primary": true, "is_branch_officer": false,
+	})
+	client.AssertDatabaseHas("family_members", db.Values{"id": membership.ID, "primary_branch_id": branch.ID})
+
+	client.ActingAs(&admin).From(index).PostJSON(path, map[string]any{
+		"member_user_ids": []int64{},
+	}).AssertRedirectBackWithoutErrors()
+	client.AssertDatabaseMissing("branch_memberships", db.Values{"branch_id": branch.ID})
+	client.AssertDatabaseHas("family_members", db.Values{"id": membership.ID, "primary_branch_id": nil})
+	client.AssertDatabaseHas("branch_memberships", db.Values{
+		"branch_id": head.ID, "family_membership_id": membership.ID, "is_branch_officer": true,
+	})
+}
+
 func TestHouseholdsBranchesAndRoles(t *testing.T) {
 	client := newDefaultClient(t)
 	plan := createFamilyPlan(t, client)

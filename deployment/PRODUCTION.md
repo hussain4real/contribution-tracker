@@ -2,6 +2,10 @@
 
 Cloudflare proxies `familyfunds.app` to Nginx. The Go app listens on loopback. Changes reach production through a reviewed `staging` to `main` pull request. The [workflow](../.github/workflows/cloudflare.yml) tests the Cloudflare integrations and builds a Linux AMD64 release against temporary PostgreSQL and Nginx before it deploys. It never publishes the old Worker.
 
+Both hosts redirect legacy family page links from `/{family}/…` to `/f/{family}/…` for GET and HEAD requests. Payment callback query strings survive the redirect. Install the [link rules](nginx/legacy-family-links.conf) alongside the site configuration using the setup script. Deploying an app release alone leaves Nginx unchanged.
+
+The production workflow runs the full test suite on each main push. The [same tests](../.github/workflows/tests.yml) run daily at 03:00 UTC and on manual dispatch. GitHub retains the main branch Go coverage report for 30 days.
+
 | Resource | Production | Staging |
 | --- | --- | --- |
 | Linux account | `familyfund-production` | `familyfund-staging` |

@@ -19,12 +19,11 @@ ssh -o HostKeyAlgorithms=ssh-ed25519 "root@$SERVER_HOST" 'uname -m'
 ssh-keygen -t ed25519 -N '' -C github-familyfund-staging -f "$KEY"
 scp "$KEY.pub" "root@$SERVER_HOST:/root/github-staging.pub"
 git fetch origin dev
-git archive origin/dev deployment/setup-server.sh deployment/deploy.sh \
-	deployment/systemd deployment/nginx/staging.familyfunds.app.conf deployment/.env.staging.example |
+git archive origin/dev deployment |
 	ssh "root@$SERVER_HOST" 'install -d -m 0700 /root/ff-setup && tar -xf - -C /root/ff-setup'
 ```
 
-The server must report `x86_64`. Keep the private key on the workstation until you save it in GitHub. The deploy key accepts only the release command. Use your administrator key for server maintenance.
+The server must report `x86_64`. The archive includes the shared Nginx rules for legacy links. The installer selects staging by default. Keep the private key on the workstation until you save it in GitHub. The deploy key accepts only the release command. Use your administrator key for server maintenance.
 
 ## 2. Install TLS and provision staging
 

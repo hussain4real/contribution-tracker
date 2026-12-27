@@ -35,19 +35,6 @@ func (f *BranchForm) Rules() validation.Rules {
 	)
 }
 
-type SyncMembersForm struct {
-	MemberUserIDs  []int64 `json:"member_user_ids"`
-	OfficerUserIDs []int64 `json:"officer_user_ids"`
-	MakePrimary    *bool   `json:"make_primary"`
-}
-
-func (f *SyncMembersForm) Rules() validation.Rules {
-	return validation.For(f,
-		rule.Field(&f.MemberUserIDs, rule.Max(500)),
-		rule.Field(&f.OfficerUserIDs, rule.Max(500)),
-	)
-}
-
 type branchItem struct {
 	ID             int64   `json:"id"`
 	Name           string  `json:"name"`
@@ -71,7 +58,7 @@ type memberItem struct {
 
 // Index lists organization branches and member assignments.
 func Index(r *web.Request) *web.Response {
-	user, family, resp := authorizeManage(r)
+	user, family, resp := AuthorizeManage(r)
 	if resp != nil {
 		return resp
 	}
@@ -200,24 +187,9 @@ func Index(r *web.Request) *web.Response {
 	})
 }
 
-// Enable turns on multi-branch mode and creates/assigns Head Office.
-func Enable(r *web.Request) *web.Response {
-	_, family, resp := authorizeManage(r)
-	if resp != nil {
-		return resp
-	}
-
-	headOffice, err := enableFamilyBranches(r, family)
-	if err != nil {
-		return web.Fail(err)
-	}
-
-	return web.Back().With("success", fmt.Sprintf("Multi-branch mode enabled. %s is now Head Office.", headOffice.Name))
-}
-
 // Store creates a new branch (auto-enabling multi-branch mode if needed).
 func Store(r *web.Request) *web.Response {
-	_, family, resp := authorizeManage(r)
+	_, family, resp := AuthorizeManage(r)
 	if resp != nil {
 		return resp
 	}
@@ -228,7 +200,7 @@ func Store(r *web.Request) *web.Response {
 	}
 
 	if !family.BranchesEnabled {
-		if _, err := enableFamilyBranches(r, family); err != nil {
+		if _, err := EnableFamilyBranches(r, family); err != nil {
 			return web.Fail(err)
 		}
 		family.BranchesEnabled = true
@@ -284,7 +256,7 @@ func Store(r *web.Request) *web.Response {
 
 // Update updates a branch name and optional code.
 func Update(r *web.Request) *web.Response {
-	_, family, resp := authorizeManage(r)
+	_, family, resp := AuthorizeManage(r)
 	if resp != nil {
 		return resp
 	}
@@ -328,9 +300,9 @@ func Update(r *web.Request) *web.Response {
 	return web.Back().With("success", fmt.Sprintf("Branch %s updated.", name))
 }
 
-// Archive archives a non-head-office branch.
-func Archive(r *web.Request) *web.Response {
-	user, family, resp := authorizeManage(r)
+// Destroy archives a branch and retains its historical records.
+func Destroy(r *web.Request) *web.Response {
+	user, family, resp := AuthorizeManage(r)
 	if resp != nil {
 		return resp
 	}
@@ -362,42 +334,7 @@ func Archive(r *web.Request) *web.Response {
 	return web.Back().With("success", fmt.Sprintf("Branch %s archived.", branch.Name))
 }
 
-// SyncMembers assigns members and branch officers to an active branch.
-func SyncMembers(r *web.Request) *web.Response {
-	_, family, resp := authorizeManage(r)
-	if resp != nil {
-		return resp
-	}
-
-	branch, err := model.FromRoute[models.FamilyBranch](r, "branch")
-	if err != nil {
-		return web.Fail(err)
-	}
-	if branch.FamilyID != family.ID {
-		return web.Abort(http.StatusNotFound)
-	}
-	if branch.IsArchived() {
-		return web.Invalid("branch", "Archived branches cannot receive member assignments.")
-	}
-
-	form, err := r.Validate[SyncMembersForm]()
-	if err != nil {
-		return web.Fail(err)
-	}
-
-	makePrimary := true
-	if form.MakePrimary != nil {
-		makePrimary = *form.MakePrimary
-	}
-
-	if err := assignBranchMembers(r, &branch, uniquePositiveIDs(form.MemberUserIDs), uniquePositiveIDs(form.OfficerUserIDs), makePrimary); err != nil {
-		return web.Fail(err)
-	}
-
-	return web.Back().With("success", fmt.Sprintf("Members updated for %s.", branch.Name))
-}
-
-func enableFamilyBranches(ctx context.Context, family *models.Family) (models.FamilyBranch, error) {
+func EnableFamilyBranches(ctx context.Context, family *models.Family) (models.FamilyBranch, error) {
 	var headOffice models.FamilyBranch
 	err := db.Transaction(ctx, func(ctx context.Context) error {
 		locked, err := model.Query[models.Family]().WhereEq("id", family.ID).LockForUpdate().First(ctx)
@@ -465,6 +402,7 @@ func enableFamilyBranches(ctx context.Context, family *models.Family) (models.Fa
 					FamilyID:           locked.ID,
 					BranchID:           existing.ID,
 					FamilyMembershipID: m.ID,
+					IsPrimary:          m.PrimaryBranchID != nil && *m.PrimaryBranchID == existing.ID,
 					IsBranchOfficer:    m.Role == enums.RoleAdmin || m.Role == enums.RoleFinancialSecretary,
 				}
 				if err := model.Create(ctx, &bm); err != nil {
@@ -504,82 +442,7 @@ func enableFamilyBranches(ctx context.Context, family *models.Family) (models.Fa
 	return headOffice, err
 }
 
-func assignBranchMembers(ctx context.Context, branch *models.FamilyBranch, memberUserIDs, officerUserIDs []int64, makePrimary bool) error {
-	allUIDs := uniquePositiveIDs(append(slices.Clone(memberUserIDs), officerUserIDs...))
-	officerSet := make(map[int64]struct{}, len(officerUserIDs))
-	for _, uid := range officerUserIDs {
-		officerSet[uid] = struct{}{}
-	}
-
-	return db.Transaction(ctx, func(ctx context.Context) error {
-		var targetMembershipIDs []int64
-		membershipsByUID := make(map[int64]models.FamilyMembership, len(allUIDs))
-		if len(allUIDs) > 0 {
-			memberships, err := model.Query[models.FamilyMembership]().
-				WhereEq("family_id", branch.FamilyID).
-				WhereNull("archived_at").
-				WhereIn("user_id", allUIDs).
-				Get(ctx)
-			if err != nil {
-				return err
-			}
-			for _, m := range memberships {
-				membershipsByUID[m.UserID] = m
-				targetMembershipIDs = append(targetMembershipIDs, m.ID)
-			}
-		}
-
-		delQ := model.Query[models.BranchMembership]().WhereEq("branch_id", branch.ID)
-		if len(targetMembershipIDs) > 0 {
-			delQ = delQ.WhereNotIn("family_membership_id", targetMembershipIDs)
-		}
-		if _, err := delQ.Delete(ctx); err != nil {
-			return err
-		}
-
-		now := date.Now(ctx)
-		for uid, m := range membershipsByUID {
-			_, isOfficer := officerSet[uid]
-			existing, err := model.Query[models.BranchMembership]().
-				WhereEq("branch_id", branch.ID).
-				WhereEq("family_membership_id", m.ID).
-				First(ctx)
-			if errors.Is(err, sql.ErrNoRows) {
-				bm := models.BranchMembership{
-					FamilyID:           branch.FamilyID,
-					BranchID:           branch.ID,
-					FamilyMembershipID: m.ID,
-					IsBranchOfficer:    isOfficer,
-				}
-				if err := model.Create(ctx, &bm); err != nil {
-					return err
-				}
-			} else if err != nil {
-				return err
-			} else if existing.IsBranchOfficer != isOfficer {
-				if err := model.Update(ctx, &existing, db.Values{
-					"is_branch_officer": isOfficer,
-					"updated_at":        now,
-				}); err != nil {
-					return err
-				}
-			}
-
-			if makePrimary && (m.PrimaryBranchID == nil || *m.PrimaryBranchID != branch.ID) {
-				if err := model.Update(ctx, &m, db.Values{
-					"primary_branch_id": branch.ID,
-					"updated_at":        now,
-				}); err != nil {
-					return err
-				}
-			}
-		}
-
-		return nil
-	})
-}
-
-func authorizeManage(r *web.Request) (*models.User, *models.Family, *web.Response) {
+func AuthorizeManage(r *web.Request) (*models.User, *models.Family, *web.Response) {
 	user := models.CurrentUser(r)
 	if user == nil {
 		return nil, nil, web.Abort(http.StatusForbidden)
@@ -628,22 +491,6 @@ func normalizeCode(raw *string) *string {
 		return nil
 	}
 	return &trimmed
-}
-
-func uniquePositiveIDs(raw []int64) []int64 {
-	seen := make(map[int64]struct{}, len(raw))
-	out := make([]int64, 0, len(raw))
-	for _, id := range raw {
-		if id <= 0 {
-			continue
-		}
-		if _, ok := seen[id]; ok {
-			continue
-		}
-		seen[id] = struct{}{}
-		out = append(out, id)
-	}
-	return out
 }
 
 var nonSlugChars = regexp.MustCompile(`[^a-z0-9]+`)

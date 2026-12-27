@@ -2,6 +2,9 @@ name: tests
 
 on:
   workflow_call:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 3 * * *'
   pull_request:
     branches:
       - dev
@@ -71,4 +74,4 @@ jobs:
           name: go-coverage
           path: coverage.out
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: ${{ github.ref == 'refs/heads/main' && 30 || 14 }}
