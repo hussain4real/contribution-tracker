@@ -2,6 +2,7 @@ package familymw
 
 import (
 	"context"
+	"encoding/json/v2"
 	"math/rand/v2"
 	"strings"
 
@@ -164,10 +165,14 @@ func ShareInertiaProps(r *web.Request) (inertia.Props, error) {
 				}
 				out := make([]map[string]any, 0, len(items))
 				for _, n := range items {
+					var data map[string]any
+					if err := json.Unmarshal([]byte(n.Data), &data); err != nil || data == nil {
+						data = map[string]any{}
+					}
 					out = append(out, map[string]any{
 						"id":         n.ID,
 						"type":       n.Type,
-						"data":       n.Data,
+						"data":       data,
 						"read_at":    n.ReadAt,
 						"created_at": n.CreatedAt,
 					})

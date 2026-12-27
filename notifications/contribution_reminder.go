@@ -11,6 +11,7 @@ import (
 
 	"app/mails"
 	"app/models"
+	"app/plans"
 	"app/webpush"
 	"app/whatsapp"
 )
@@ -46,9 +47,33 @@ func (n ContributionReminderNotification) ResolveChannels(ctx context.Context, u
 	membership, err := model.Query[models.FamilyMembership]().
 		WhereEq("family_id", *n.Contribution.FamilyID).
 		WhereEq("user_id", user.ID).
+		WhereNull("archived_at").
 		First(ctx)
 	if err != nil {
 		return nil
+	}
+
+	preferenceType := "contribution_due"
+	if n.Type == "follow_up" {
+		preferenceType = "contribution_follow_up"
+	}
+
+	var prefs []string
+	if membershipAllowsReminderType(&membership, preferenceType) {
+		switch {
+		case membership.ReminderChannels != nil:
+			prefs = membership.ReminderChannels.V
+		case membership.NotificationPreferences != nil && membership.NotificationPreferences.V != nil:
+			if raw, exists := membership.NotificationPreferences.V["channels"]; exists {
+				if parsed, ok := parseStringSlice(raw); ok {
+					prefs = parsed
+				}
+			} else {
+				prefs = []string{"mail", "whatsapp", "webpush"}
+			}
+		default:
+			prefs = []string{"mail", "whatsapp", "webpush"}
+		}
 	}
 
 	settings, err := n.Family.ReminderSettingsForMonth(date.Now(ctx).UTC().Format("2006-01"))
@@ -56,29 +81,111 @@ func (n ContributionReminderNotification) ResolveChannels(ctx context.Context, u
 		settings = models.DefaultFamilyReminderSettings()
 	}
 
-	prefs := []string{"mail", "whatsapp", "webpush"}
-	if membership.ReminderChannels != nil && len(membership.ReminderChannels.V) > 0 {
-		prefs = membership.ReminderChannels.V
-	}
-
-	var allowed []string
+	var allowedExternal []string
 	for _, ch := range prefs {
-		if slices.Contains(settings.Channels, ch) {
-			allowed = append(allowed, ch)
+		if slices.Contains(settings.Channels, ch) && !slices.Contains(allowedExternal, ch) {
+			allowedExternal = append(allowedExternal, ch)
 		}
 	}
 
+	access, err := plans.ForFamily(ctx, &n.Family)
+	if err != nil {
+		allowedExternal = nil
+	} else if access.Configured {
+		if access.Inactive {
+			allowedExternal = nil
+		} else {
+			featureByChannel := map[string]string{
+				"mail":     plans.EmailReminders,
+				"whatsapp": plans.WhatsappReminders,
+				"webpush":  plans.WebPushReminders,
+			}
+			entitled := make([]string, 0, len(allowedExternal))
+			for _, ch := range allowedExternal {
+				if feat, ok := featureByChannel[ch]; ok && slices.Contains(access.Features, feat) {
+					entitled = append(entitled, ch)
+				}
+			}
+			allowedExternal = entitled
+		}
+	}
+
+	allowed := append([]string{"database"}, allowedExternal...)
 	if len(n.Channels) == 0 {
 		return allowed
 	}
 
 	var filtered []string
 	for _, ch := range n.Channels {
-		if slices.Contains(allowed, ch) {
+		if slices.Contains(allowed, ch) && !slices.Contains(filtered, ch) {
 			filtered = append(filtered, ch)
 		}
 	}
 	return filtered
+}
+
+func (n ContributionReminderNotification) DatabaseNotificationPayload(ctx context.Context) map[string]any {
+	_, total := n.outstandingBalances(ctx)
+	currency := n.Family.Currency
+	if currency == "" {
+		currency = "NGN"
+	}
+	periodLabel := n.Contribution.PeriodLabel()
+	due := n.Contribution.EffectiveDueDate()
+	dueFormatted := due.Format("Jan 2, 2006")
+	contribURL := fmt.Sprintf("/f/%s/contributions/%d", n.Family.Slug, n.Contribution.ID)
+
+	title := fmt.Sprintf("Payment Reminder: %s", periodLabel)
+	message := fmt.Sprintf("Your %s contribution (%s %d) for %s is due on %s.", periodLabel, currency, total, n.Family.Name, dueFormatted)
+	if n.Type == "follow_up" {
+		title = fmt.Sprintf("Payment Follow-up: %s", periodLabel)
+		message = fmt.Sprintf("Follow-up: your %s contribution (%s %d) for %s is due on %s.", periodLabel, currency, total, n.Family.Name, dueFormatted)
+	}
+
+	return map[string]any{
+		"title":             title,
+		"message":           message,
+		"url":               contribURL,
+		"contribution_id":   n.Contribution.ID,
+		"family_name":       n.Family.Name,
+		"period_label":      periodLabel,
+		"amount_owed":       total,
+		"total_outstanding": total,
+		"due_date":          due.String(),
+		"type":              n.Type,
+	}
+}
+
+func membershipAllowsReminderType(m *models.FamilyMembership, reminderType string) bool {
+	if m == nil || m.NotificationPreferences == nil || m.NotificationPreferences.V == nil {
+		return true
+	}
+	raw, exists := m.NotificationPreferences.V["reminder_types"]
+	if !exists {
+		return true
+	}
+	types, ok := parseStringSlice(raw)
+	if !ok {
+		return false
+	}
+	return slices.Contains(types, reminderType)
+}
+
+func parseStringSlice(v any) ([]string, bool) {
+	switch s := v.(type) {
+	case []string:
+		return s, true
+	case []any:
+		out := make([]string, 0, len(s))
+		for _, item := range s {
+			if str, ok := item.(string); ok {
+				out = append(out, str)
+			}
+		}
+		return out, true
+	default:
+		return nil, false
+	}
 }
 
 func (n ContributionReminderNotification) Messages(ctx context.Context, user *models.User) (notification.Messages, error) {

@@ -2,7 +2,10 @@ package notifications
 
 import (
 	"context"
+	"encoding/json"
+	"uuid"
 
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/queue"
@@ -30,6 +33,38 @@ func (q *QueueContributionReminder) Queue(ctx context.Context, member *models.Us
 
 		channels := n.ResolveChannels(ctx, member)
 		for _, ch := range channels {
+			if ch == "database" {
+				payload, err := json.Marshal(n.DatabaseNotificationPayload(ctx))
+				if err != nil {
+					return err
+				}
+				now := date.Now(ctx).UTC()
+				dbNotif := models.Notification{
+					ID:             uuid.New(),
+					Type:           "App\\Notifications\\ContributionReminderNotification",
+					NotifiableType: model.MorphName[models.User](),
+					NotifiableID:   member.ID,
+					Data:           string(payload),
+					CreatedAt:      now,
+					UpdatedAt:      now,
+				}
+				if err := model.Create(ctx, &dbNotif); err != nil {
+					return err
+				}
+				delivery := models.ContributionReminderDelivery{
+					ContributionID: n.Contribution.ID,
+					ReminderType:   n.Type,
+					Channel:        "database",
+					Status:         "accepted",
+					AttemptedAt:    &now,
+					AcceptedAt:     &now,
+				}
+				if err := model.Create(ctx, &delivery); err != nil {
+					return err
+				}
+				continue
+			}
+
 			delivery := models.ContributionReminderDelivery{
 				ContributionID: n.Contribution.ID,
 				ReminderType:   n.Type,

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -43,6 +44,7 @@ import (
 	"app/models"
 	"app/notifications"
 	"app/paystack"
+	"app/plans"
 	"app/services"
 	"app/whatsapp"
 )
@@ -2442,5 +2444,225 @@ func TestFundAdjustmentPeriodGuardRunsInsideTransactionAndOfflineSync(t *testing
 		AssertOK().
 		AssertJSONMatches(func(j *webtest.JSON) {
 			j.Equals("status", "completed").Equals("duplicate", true).Etc()
+		})
+}
+
+func TestContributionReminderPreservesEmptyChannelsAndTypePreferences(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+	mailtest.New(client)
+
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "Reminder Prefs Family", planID: &plan.ID})
+	member, memRow := createUser(t, client, userOpts{role: enums.RoleMember, family: &fam})
+
+	now := time.Now().UTC()
+	contrib := createContribution(t, client, fam, member, now.Year(), int(now.Month()), 5000)
+
+	// Explicitly disable all external reminder channels.
+	client.ActingAs(&member).
+		From("/f/"+fam.Slug+"/notifications").
+		PutJSON("/f/"+fam.Slug+"/notifications/reminder-preferences", map[string]any{
+			"channels": []string{},
+		}).
+		AssertRedirectBackWithoutErrors()
+
+	unrestricted := notifications.NewContributionReminderNotification(contrib, fam, "reminder")
+	got := unrestricted.ResolveChannels(ctx, &member)
+	if !slices.Equal(got, []string{"database"}) {
+		t.Fatalf("empty channels ResolveChannels = %v, want [database]", got)
+	}
+	if mailOnly := unrestricted.OnlyChannels("mail").ResolveChannels(ctx, &member); len(mailOnly) != 0 {
+		t.Fatalf("empty channels OnlyChannels(mail) = %v, want []", mailOnly)
+	}
+
+	client.ActingAs(&member).
+		Get("/f/" + fam.Slug + "/notifications").
+		AssertOK().
+		AssertInertia("Notifications/Index").
+		AssertInertiaMatches(func(j *webtest.JSON) {
+			j.Count("reminderChannels", 0).Etc()
+		})
+
+	// Enable mail+whatsapp channels, but disable contribution_due (keep only contribution_follow_up).
+	client.ActingAs(&member).
+		From("/f/"+fam.Slug+"/notifications").
+		PutJSON("/f/"+fam.Slug+"/notifications/reminder-preferences", map[string]any{
+			"channels":       []string{"mail", "whatsapp"},
+			"reminder_types": []string{"contribution_follow_up"},
+		}).
+		AssertRedirectBackWithoutErrors()
+
+	dueNotif := notifications.NewContributionReminderNotification(contrib, fam, "reminder")
+	if dueCh := dueNotif.ResolveChannels(ctx, &member); !slices.Equal(dueCh, []string{"database"}) {
+		t.Fatalf("disabled contribution_due ResolveChannels = %v, want [database]", dueCh)
+	}
+	if dueMail := dueNotif.OnlyChannels("mail").ResolveChannels(ctx, &member); len(dueMail) != 0 {
+		t.Fatalf("disabled contribution_due OnlyChannels(mail) = %v, want []", dueMail)
+	}
+
+	followUpNotif := notifications.NewContributionReminderNotification(contrib, fam, "follow_up")
+	fuCh := followUpNotif.ResolveChannels(ctx, &member)
+	for _, want := range []string{"database", "mail", "whatsapp"} {
+		if !slices.Contains(fuCh, want) {
+			t.Fatalf("enabled contribution_follow_up ResolveChannels = %v, missing %q", fuCh, want)
+		}
+	}
+
+	// Verify queued mail delivery whose reminder type is now disabled becomes "unavailable".
+	del := models.ContributionReminderDelivery{
+		ContributionID: contrib.ID,
+		ReminderType:   "reminder",
+		Channel:        "mail",
+		Status:         "queued",
+	}
+	if err := model.Create(ctx, &del); err != nil {
+		t.Fatalf("create delivery: %v", err)
+	}
+	if err := (notifications.SendContributionReminder{DeliveryID: del.ID}).Handle(ctx); err != nil {
+		t.Fatalf("SendContributionReminder.Handle: %v", err)
+	}
+	reloadedDel, err := model.Find[models.ContributionReminderDelivery](ctx, del.ID)
+	if err != nil {
+		t.Fatalf("reload delivery: %v", err)
+	}
+	if reloadedDel.Status != "unavailable" {
+		t.Fatalf("delivery status = %q, want unavailable", reloadedDel.Status)
+	}
+	_ = memRow
+}
+
+func TestContributionReminderFiltersByPlanEntitlements(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+
+	freeFeatures := db.JSON[[]string]{V: plans.FreeFeatures()}
+	freeLimit := plans.FreeMemberLimit
+	isActive := true
+	freePlan := models.PlatformPlan{
+		Slug:       "free-rem-test-" + uuid.New().String()[:8],
+		Name:       "Free",
+		IsActive:   &isActive,
+		MaxMembers: &freeLimit,
+		Features:   &freeFeatures,
+		Price:      0,
+	}
+	if err := model.Create(ctx, &freePlan); err != nil {
+		t.Fatalf("create free plan: %v", err)
+	}
+
+	now := time.Now().UTC()
+	past := now.Add(-48 * time.Hour)
+
+	// 1. Free plan family with expired trial: only "database" allowed.
+	freeFam := createFamily(t, client, familyOpts{name: "Free Reminder Family", planID: &freePlan.ID})
+	if err := model.Update(ctx, &freeFam, db.Values{"trial_ends_at": past}); err != nil {
+		t.Fatalf("expire freeFam trial: %v", err)
+	}
+	freeFam.TrialEndsAt = &past
+	freeMember, _ := createUser(t, client, userOpts{role: enums.RoleMember, family: &freeFam})
+	freeContrib := createContribution(t, client, freeFam, freeMember, now.Year(), int(now.Month()), 5000)
+
+	freeNotif := notifications.NewContributionReminderNotification(freeContrib, freeFam, "reminder")
+	if got := freeNotif.ResolveChannels(ctx, &freeMember); !slices.Equal(got, []string{"database"}) {
+		t.Fatalf("free plan ResolveChannels = %v, want [database]", got)
+	}
+	for _, ch := range []string{"mail", "whatsapp", "webpush"} {
+		if got := freeNotif.OnlyChannels(ch).ResolveChannels(ctx, &freeMember); len(got) != 0 {
+			t.Fatalf("free plan OnlyChannels(%s) = %v, want []", ch, got)
+		}
+	}
+
+	// 2. Paid plan family whose subscription is inactive and trial expired: only "database" allowed.
+	paidPlan := createOrganizationPlan(t, client)
+	inactiveFam := createFamily(t, client, familyOpts{name: "Inactive Reminder Family", planID: &paidPlan.ID})
+	if err := model.Update(ctx, &inactiveFam, db.Values{
+		"trial_ends_at":       past,
+		"subscription_status": "past_due",
+	}); err != nil {
+		t.Fatalf("set inactiveFam status: %v", err)
+	}
+	inactiveFam.TrialEndsAt = &past
+	inactiveFam.SubscriptionStatus = "past_due"
+	inactiveMember, _ := createUser(t, client, userOpts{role: enums.RoleMember, family: &inactiveFam})
+	inactiveContrib := createContribution(t, client, inactiveFam, inactiveMember, now.Year(), int(now.Month()), 5000)
+
+	inactiveNotif := notifications.NewContributionReminderNotification(inactiveContrib, inactiveFam, "reminder")
+	if got := inactiveNotif.ResolveChannels(ctx, &inactiveMember); !slices.Equal(got, []string{"database"}) {
+		t.Fatalf("inactive paid plan ResolveChannels = %v, want [database]", got)
+	}
+
+	// 3. Active paid plan family: all external channels + database allowed.
+	activeFam := createFamily(t, client, familyOpts{name: "Active Reminder Family", planID: &paidPlan.ID})
+	activeMember, _ := createUser(t, client, userOpts{role: enums.RoleMember, family: &activeFam})
+	activeContrib := createContribution(t, client, activeFam, activeMember, now.Year(), int(now.Month()), 5000)
+
+	activeCh := notifications.NewContributionReminderNotification(activeContrib, activeFam, "reminder").
+		ResolveChannels(ctx, &activeMember)
+	for _, want := range []string{"database", "mail", "whatsapp", "webpush"} {
+		if !slices.Contains(activeCh, want) {
+			t.Fatalf("active paid plan ResolveChannels = %v, missing %q", activeCh, want)
+		}
+	}
+}
+
+func TestQueueContributionReminderCreatesDatabaseNotification(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+	queued := queuetest.New(client)
+
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "DB Notif Family", planID: &plan.ID})
+	member, _ := createUser(t, client, userOpts{role: enums.RoleMember, family: &fam})
+
+	now := time.Now().UTC()
+	contrib := createContribution(t, client, fam, member, now.Year(), int(now.Month()), 5000)
+
+	notif := notifications.NewContributionReminderNotification(contrib, fam, "reminder")
+	if err := notifications.NewQueueContributionReminder(nil).Queue(ctx, &member, notif); err != nil {
+		t.Fatalf("Queue: %v", err)
+	}
+
+	client.AssertDatabaseHas("notifications", db.Values{
+		"notifiable_type": model.MorphName[models.User](),
+		"notifiable_id":   member.ID,
+		"type":            "App\\Notifications\\ContributionReminderNotification",
+	})
+	client.AssertDatabaseHas("contribution_reminder_deliveries", db.Values{
+		"contribution_id": contrib.ID,
+		"reminder_type":   "reminder",
+		"channel":         "database",
+		"status":          "accepted",
+	})
+	queued.AssertPushed(func(j queuetest.Job[notifications.SendContributionReminder]) bool {
+		return j.Job.DeliveryID > 0
+	})
+
+	client.ActingAs(&member).
+		Get("/f/" + fam.Slug + "/notifications").
+		AssertOK().
+		AssertInertia("Notifications/Index").
+		AssertInertiaMatches(func(j *webtest.JSON) {
+			j.Scope("notificationSummary", func(s *webtest.JSON) {
+				s.Equals("total", 1).
+					Equals("unread", 1).
+					Equals("reminders", 1).
+					Etc()
+			}).
+				Scope("notificationFeed", func(f *webtest.JSON) {
+					f.Count("data", 1).
+						First("data", func(item *webtest.JSON) {
+							item.Scope("data", func(d *webtest.JSON) {
+								d.Equals("type", "reminder").
+									Equals("contribution_id", contrib.ID).
+									Has("title").
+									Has("message").
+									Has("url").
+									Etc()
+							}).Etc()
+						}).
+						Etc()
+				}).
+				Etc()
 		})
 }

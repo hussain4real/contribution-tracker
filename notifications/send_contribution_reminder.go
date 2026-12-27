@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"go.laravel.com/date"
@@ -44,7 +45,17 @@ func (j SendContributionReminder) Handle(ctx context.Context) error {
 		return nil
 	}
 
+	notif := NewContributionReminderNotification(contrib, *contrib.Family, delivery.ReminderType).
+		OnlyChannels(delivery.Channel)
 	now := date.Now(ctx).UTC()
+	if !slices.Contains(notif.ResolveChannels(ctx, contrib.User), delivery.Channel) {
+		_, err = db.Table("contribution_reminder_deliveries").WhereEq("id", delivery.ID).Update(ctx, db.Values{
+			"status":     "unavailable",
+			"updated_at": now,
+		})
+		return err
+	}
+
 	if _, err := db.Table("contribution_reminder_deliveries").WhereEq("id", delivery.ID).Update(ctx, db.Values{
 		"attempted_at": now,
 		"updated_at":   now,
@@ -52,8 +63,6 @@ func (j SendContributionReminder) Handle(ctx context.Context) error {
 		return err
 	}
 
-	notif := NewContributionReminderNotification(contrib, *contrib.Family, delivery.ReminderType).
-		OnlyChannels(delivery.Channel)
 	msgs, err := notif.Messages(ctx, contrib.User)
 	if err != nil {
 		return err

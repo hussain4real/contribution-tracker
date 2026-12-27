@@ -130,8 +130,11 @@ func Index(r *web.Request) *web.Response {
 
 	prefs := preferencesFromMembership(membership)
 	reminderChannels := allChannels
-	if membership.ReminderChannels != nil && len(membership.ReminderChannels.V) > 0 {
+	if membership.ReminderChannels != nil {
 		reminderChannels = membership.ReminderChannels.V
+		if reminderChannels == nil {
+			reminderChannels = []string{}
+		}
 	}
 
 	from := 0
