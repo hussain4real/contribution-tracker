@@ -141,9 +141,10 @@ func BuildContributionReview(ctx context.Context, family *models.Family, filters
 			}
 		} else {
 			snap := m.ContributionCategorySnapshot(ctx, int(filters.Year), int(filters.Month))
-			if snap.CategoryAmount != nil {
-				expected = *snap.CategoryAmount
+			if snap.CategoryAmount == nil || *snap.CategoryAmount <= 0 {
+				continue
 			}
+			expected = *snap.CategoryAmount
 			if snap.CategorySlug != nil && *snap.CategorySlug != "" {
 				catSlug = *snap.CategorySlug
 			}

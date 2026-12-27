@@ -5315,3 +5315,45 @@ func TestContributionRegisterCSVExportRespectsSearchAndMinOutstandingFilters(t *
 		t.Fatalf("expected min_outstanding CSV to include only Adaeze High, got:\n%s", minRes.Body)
 	}
 }
+
+func TestContributionReviewExcludesUncategorizedAndZeroObligationMembers(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "Review Eligibility Family", planID: &plan.ID})
+
+	employedCat := models.FamilyCategory{FamilyID: fam.ID, Name: "Employed Review", Slug: "employed-review", MonthlyAmount: 5000, SortOrder: 10}
+	exemptCat := models.FamilyCategory{FamilyID: fam.ID, Name: "Exempt Review", Slug: "exempt-review", MonthlyAmount: 0, SortOrder: 20}
+	if err := model.Create(ctx, &employedCat); err != nil {
+		t.Fatalf("create employedCat: %v", err)
+	}
+	if err := model.Create(ctx, &exemptCat); err != nil {
+		t.Fatalf("create exemptCat: %v", err)
+	}
+
+	contributing, contributingMem := createUser(t, client, userOpts{name: "Contributing Member", role: enums.RoleMember, family: &fam})
+	_, uncategorizedMem := createUser(t, client, userOpts{name: "Uncategorized Member", role: enums.RoleMember, family: &fam})
+	_, exemptMem := createUser(t, client, userOpts{name: "Exempt Member", role: enums.RoleMember, family: &fam})
+
+	if err := model.Update(ctx, contributingMem, db.Values{"family_category_id": employedCat.ID, "category": nil}); err != nil {
+		t.Fatalf("assign contributing category: %v", err)
+	}
+	if err := model.Update(ctx, uncategorizedMem, db.Values{"family_category_id": nil, "category": nil}); err != nil {
+		t.Fatalf("clear uncategorized category: %v", err)
+	}
+	if err := model.Update(ctx, exemptMem, db.Values{"family_category_id": exemptCat.ID, "category": nil}); err != nil {
+		t.Fatalf("assign exempt category: %v", err)
+	}
+
+	res, err := finance.BuildContributionReview(ctx, &fam, finance.ContributionReviewFilters{Year: 2026, Month: 3})
+	if err != nil {
+		t.Fatalf("BuildContributionReview: %v", err)
+	}
+	if len(res.Rows) != 1 || res.Rows[0].UserID != contributing.ID || res.Rows[0].ExpectedAmount != 5000 {
+		t.Fatalf("expected only contributing member (5000), got %+v", res.Rows)
+	}
+	if res.Summary.MemberCount != 1 || res.Summary.TotalExpected != 5000 || res.Summary.StatusCounts["unpaid"] != 1 {
+		t.Fatalf("unexpected review summary: %+v", res.Summary)
+	}
+}
