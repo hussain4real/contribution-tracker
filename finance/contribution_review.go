@@ -117,10 +117,10 @@ func BuildContributionReview(ctx context.Context, family *models.Family, filters
 			}
 			if paid >= expected && expected > 0 {
 				status = enums.PaymentStatusPaid
+			} else if cPtr.EffectiveDueDate().String() < today {
+				status = enums.PaymentStatusOverdue
 			} else if paid > 0 {
 				status = enums.PaymentStatusPartial
-			} else if cPtr.DueDate != nil && cPtr.DueDate.String() < today {
-				status = enums.PaymentStatusOverdue
 			}
 		} else if amt := m.MonthlyAmount(); amt != nil {
 			expected = *amt

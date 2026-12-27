@@ -3,6 +3,7 @@ package finance_test
 import (
 	"strings"
 	"testing"
+	"time"
 	"uuid"
 
 	"go.laravel.com/date"
@@ -227,15 +228,26 @@ func TestBuildReportCoversAllTypesAppliesFiltersAndExcludesReversals(t *testing.
 	}
 
 	// 4. branch_ids, year, month, status, category_id filters.
+	// Alice's 2026-01 contribution (due 2026-01-28, paid 6000/10000) is past due, so overdue takes precedence over partial.
 	filteredReg, err := finance.BuildReport(ctx, &family, enums.ReportTypeContributionRegister, map[string]any{
+		"branch_ids":  []int64{branchA.ID},
+		"year":        2026,
+		"month":       1,
+		"status":      "overdue",
+		"category_id": catSenior.ID,
+	})
+	if err != nil || len(filteredReg.Rows) != 1 || filteredReg.Rows[0]["status_label"] != "Overdue" || filteredReg.Rows[0]["outstanding_amount"] != int64(4000) {
+		t.Fatalf("filtered register (overdue): rows=%+v err=%v", filteredReg.Rows, err)
+	}
+	filteredPartial, err := finance.BuildReport(ctx, &family, enums.ReportTypeContributionRegister, map[string]any{
 		"branch_ids":  []int64{branchA.ID},
 		"year":        2026,
 		"month":       1,
 		"status":      "partial",
 		"category_id": catSenior.ID,
 	})
-	if err != nil || len(filteredReg.Rows) != 1 {
-		t.Fatalf("filtered register: rows=%d err=%v", len(filteredReg.Rows), err)
+	if err != nil || len(filteredPartial.Rows) != 0 {
+		t.Fatalf("expected 0 partial rows for past-due contribution, got rows=%+v err=%v", filteredPartial.Rows, err)
 	}
 	emptyBranch, err := finance.BuildReport(ctx, &family, enums.ReportTypeContributionRegister, map[string]any{
 		"branch_ids": []int64{},
@@ -295,5 +307,31 @@ func TestBuildReportCoversAllTypesAppliesFiltersAndExcludesReversals(t *testing.
 	})
 	if err != nil || len(auditRep.Rows) != 1 {
 		t.Fatalf("audit activity report: rows=%d err=%v", len(auditRep.Rows), err)
+	}
+
+	// 9. A future-due partially-paid contribution must still be classified as partial.
+	futureDue := time.Now().UTC().AddDate(0, 2, 0)
+	mustInsert("contributions", db.Values{
+		"family_id": family.ID, "branch_id": branchA.ID, "family_category_id": catSenior.ID,
+		"category_name": "Senior", "category_slug": "senior", "category_amount": 10000,
+		"user_id": alice.ID, "year": futureDue.Year(), "month": int(futureDue.Month()), "expected_amount": 10000,
+		"due_date": futureDue.Format("2006-01-02"), "created_at": now, "updated_at": now,
+	})
+	cFuture, _ := model.Query[models.Contribution]().
+		WhereEq("user_id", alice.ID).
+		WhereEq("year", futureDue.Year()).
+		WhereEq("month", int(futureDue.Month())).
+		First(ctx)
+	mustInsert("payments", db.Values{
+		"contribution_id": cFuture.ID, "payment_batch_id": bAlice.ID, "amount": 2500, "paid_at": now.Format("2006-01-02"),
+		"created_at": now, "updated_at": now,
+	})
+	futurePartial, err := finance.BuildReport(ctx, &family, enums.ReportTypeContributionRegister, map[string]any{
+		"year":   futureDue.Year(),
+		"month":  int(futureDue.Month()),
+		"status": "partial",
+	})
+	if err != nil || len(futurePartial.Rows) != 1 || futurePartial.Rows[0]["status_label"] != "Partial" {
+		t.Fatalf("expected future-due partial contribution to remain partial, got rows=%+v err=%v", futurePartial.Rows, err)
 	}
 }

@@ -162,10 +162,10 @@ func buildRegisterRows(ctx context.Context, family *models.Family, filters map[s
 		status := enums.PaymentStatusUnpaid
 		if paid >= c.ExpectedAmount && c.ExpectedAmount > 0 {
 			status = enums.PaymentStatusPaid
-		} else if paid > 0 {
-			status = enums.PaymentStatusPartial
 		} else if dueStr < todayStr {
 			status = enums.PaymentStatusOverdue
+		} else if paid > 0 {
+			status = enums.PaymentStatusPartial
 		}
 
 		if statusFilter != "" && statusFilter != "all" && string(status) != statusFilter {
