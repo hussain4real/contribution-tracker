@@ -118,7 +118,7 @@ export default function ReportsMonthly({ year, month, month_name, summary, by_ca
                         </Button>
                         <a
                             href={routes.withQuery(routes.family.reports.export(slug), {
-                                type: 'monthly_summary',
+                                type: 'contribution_register',
                                 format: 'csv',
                                 year,
                                 month,

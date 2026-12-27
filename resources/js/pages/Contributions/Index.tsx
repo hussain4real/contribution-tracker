@@ -184,7 +184,7 @@ export default function ContributionsIndex({
     };
 
     const exportUrl = routes.withQuery(routes.family.reports.export(slug), {
-        type: 'contributions',
+        type: 'contribution_register',
         format: 'csv',
         date_from: filters.date_from,
         date_to: filters.date_to,

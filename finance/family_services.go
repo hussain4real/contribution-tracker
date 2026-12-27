@@ -123,30 +123,50 @@ func ListGoalProgress(ctx context.Context, family *models.Family) ([]GoalProgres
 		return nil, err
 	}
 
+	today := date.Of(date.Now(ctx).UTC())
 	out := make([]GoalProgressRow, 0, len(goals))
 	for _, g := range goals {
+		endDate := g.Deadline
+		if today.Before(endDate) {
+			endDate = today
+		}
+
 		var current int64
-		if g.Measure == enums.GoalMeasureNetSavings {
-			current, err = EffectiveBalance(ctx, family.ID, nil)
-		} else {
+		if !g.StartsOn.After(endDate) {
 			from := g.StartsOn.String()
-			p, errP := effectivePaymentsSum(ctx, family.ID, nil, from, "")
+			before := time.Date(endDate.Year, endDate.Month, endDate.Day, 0, 0, 0, 0, time.UTC).
+				AddDate(0, 0, 1).
+				Format("2006-01-02")
+
+			p, errP := effectivePaymentsSum(ctx, family.ID, nil, from, before)
 			if errP != nil {
 				return nil, errP
 			}
-			c, errC := effectiveCampaignAllocationsSum(ctx, family.ID, nil, from, "")
+			c, errC := effectiveCampaignAllocationsSum(ctx, family.ID, nil, from, before)
 			if errC != nil {
 				return nil, errC
 			}
-			current = p + c
+			if g.Measure == enums.GoalMeasureNetSavings {
+				a, errA := effectiveAdjustmentsSum(ctx, family.ID, nil, from, before)
+				if errA != nil {
+					return nil, errA
+				}
+				e, errE := effectiveExpensesSum(ctx, family.ID, nil, from, before)
+				if errE != nil {
+					return nil, errE
+				}
+				current = p + c + a - e
+			} else {
+				current = p + c
+			}
 		}
-		if err != nil {
-			return nil, err
-		}
+
 		pct := 0.0
 		if g.TargetAmount > 0 {
 			pct = (float64(current) / float64(g.TargetAmount)) * 100
-			if pct > 100 {
+			if pct < 0 {
+				pct = 0
+			} else if pct > 100 {
 				pct = 100
 			}
 		}

@@ -94,7 +94,7 @@ export default function ReportsAnnual({ year, monthly_breakdown, total, by_categ
                         </Button>
                         <a
                             href={routes.withQuery(routes.family.reports.export(slug), {
-                                type: 'annual_summary',
+                                type: 'contribution_register',
                                 format: 'csv',
                                 year,
                             })}

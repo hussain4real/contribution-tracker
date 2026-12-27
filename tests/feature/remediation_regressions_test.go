@@ -3166,3 +3166,156 @@ func TestMonthlyContributionReviewAndReportPreserveHistoricalCategories(t *testi
 		t.Fatal("member missing from Mar review")
 	}
 }
+
+func TestReportExportLinksDownloadValidCSV(t *testing.T) {
+	client := newDefaultClient(t)
+
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "CSV Export Links Family", planID: &plan.ID})
+	admin, _ := createUser(t, client, userOpts{role: enums.RoleAdmin, family: &fam})
+	member, _ := createUser(t, client, userOpts{name: "Ada Export", role: enums.RoleMember, family: &fam})
+
+	createContribution(t, client, fam, member, 2026, 3, 5000)
+
+	monthlyRes := client.ActingAs(&admin).
+		Get("/f/" + fam.Slug + "/reports/export?type=contribution_register&format=csv&year=2026&month=3").
+		AssertOK()
+	if ct := monthlyRes.Header.Get("Content-Type"); !strings.Contains(ct, "text/csv") {
+		t.Fatalf("monthly CSV Content-Type = %q, want text/csv", ct)
+	}
+	if !strings.Contains(monthlyRes.Body, "Ada Export") {
+		t.Fatalf("monthly CSV missing member name, body=%q", monthlyRes.Body)
+	}
+
+	annualRes := client.ActingAs(&admin).
+		Get("/f/" + fam.Slug + "/reports/export?type=contribution_register&format=csv&year=2026").
+		AssertOK()
+	if ct := annualRes.Header.Get("Content-Type"); !strings.Contains(ct, "text/csv") {
+		t.Fatalf("annual CSV Content-Type = %q, want text/csv", ct)
+	}
+}
+
+func TestGoalProgressRespectsGoalReportingWindow(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "Goal Window Family", planID: &plan.ID})
+	admin, _ := createUser(t, client, userOpts{role: enums.RoleAdmin, family: &fam})
+	member, _ := createUser(t, client, userOpts{role: enums.RoleMember, family: &fam})
+
+	now := time.Now().UTC()
+	today := date.Of(now)
+	addDays := func(d int) date.Date {
+		return date.Of(time.Date(today.Year, today.Month, today.Day, 0, 0, 0, 0, time.UTC).AddDate(0, 0, d))
+	}
+
+	contrib := createContribution(t, client, fam, member, now.Year(), int(now.Month()), 30000)
+	addPayment := func(amount int64, paidAt date.Date) {
+		p := models.Payment{
+			ContributionID: contrib.ID,
+			Amount:         amount,
+			PaidAt:         paidAt,
+			RecordedBy:     &admin.ID,
+		}
+		if err := model.Create(ctx, &p); err != nil {
+			t.Fatalf("create payment %d on %s: %v", amount, paidAt, err)
+		}
+	}
+	fid := fam.ID
+	addExpense := func(amount int64, spentAt date.Date, desc string) {
+		e := models.Expense{
+			FamilyID:    &fid,
+			Amount:      amount,
+			Description: desc,
+			SpentAt:     spentAt,
+			RecordedBy:  &admin.ID,
+		}
+		if err := model.Create(ctx, &e); err != nil {
+			t.Fatalf("create expense %d on %s: %v", amount, spentAt, err)
+		}
+	}
+	addAdjustment := func(amount int64, recordedAt date.Date, desc string) {
+		a := models.FundAdjustment{
+			FamilyID:    &fid,
+			Amount:      amount,
+			Description: desc,
+			RecordedAt:  recordedAt,
+			RecordedBy:  &admin.ID,
+		}
+		if err := model.Create(ctx, &a); err != nil {
+			t.Fatalf("create adjustment %d on %s: %v", amount, recordedAt, err)
+		}
+	}
+
+	// Before goal start (today - 40d)
+	addPayment(1000, addDays(-40))
+	addExpense(200, addDays(-40), "Old expense")
+	addAdjustment(300, addDays(-40), "Old adjustment")
+
+	// Inside both goals (today - 10d)
+	addPayment(4000, addDays(-10))
+	addExpense(500, addDays(-10), "Window expense")
+	addAdjustment(200, addDays(-10), "Window adjustment")
+
+	// After overdue goal deadline (-5d) but still <= today (today - 2d)
+	addPayment(6000, addDays(-2))
+
+	// Future-dated (today + 5d)
+	addPayment(7000, addDays(5))
+
+	netGoal := models.FamilyGoal{
+		FamilyID:       fam.ID,
+		CreatedBy:      &admin.ID,
+		Name:           "Active Net Savings",
+		Measure:        enums.GoalMeasureNetSavings,
+		TargetAmount:   10000,
+		StartsOn:       addDays(-20),
+		Deadline:       addDays(20),
+		IdempotencyKey: uuid.New(),
+	}
+	overdueGoal := models.FamilyGoal{
+		FamilyID:       fam.ID,
+		CreatedBy:      &admin.ID,
+		Name:           "Overdue Contributions",
+		Measure:        enums.GoalMeasureContributions,
+		TargetAmount:   10000,
+		StartsOn:       addDays(-20),
+		Deadline:       addDays(-5),
+		IdempotencyKey: uuid.New(),
+	}
+	upcomingGoal := models.FamilyGoal{
+		FamilyID:       fam.ID,
+		CreatedBy:      &admin.ID,
+		Name:           "Upcoming Net Savings",
+		Measure:        enums.GoalMeasureNetSavings,
+		TargetAmount:   5000,
+		StartsOn:       addDays(10),
+		Deadline:       addDays(40),
+		IdempotencyKey: uuid.New(),
+	}
+	for _, g := range []*models.FamilyGoal{&netGoal, &overdueGoal, &upcomingGoal} {
+		if err := model.Create(ctx, g); err != nil {
+			t.Fatalf("create goal %q: %v", g.Name, err)
+		}
+	}
+
+	rows, err := finance.ListGoalProgress(ctx, &fam)
+	if err != nil {
+		t.Fatalf("ListGoalProgress: %v", err)
+	}
+	byName := make(map[string]finance.GoalProgressRow, len(rows))
+	for _, r := range rows {
+		byName[r.Goal.Name] = r
+	}
+
+	if got := byName["Active Net Savings"].CurrentAmount; got != 9700 {
+		t.Fatalf("Active Net Savings current = %d, want 9700", got)
+	}
+	if got := byName["Overdue Contributions"].CurrentAmount; got != 4000 {
+		t.Fatalf("Overdue Contributions current = %d, want 4000", got)
+	}
+	if got := byName["Upcoming Net Savings"]; got.CurrentAmount != 0 || got.ProgressPct != 0 {
+		t.Fatalf("Upcoming Net Savings = (%d, %.1f%%), want (0, 0.0%%)", got.CurrentAmount, got.ProgressPct)
+	}
+}
