@@ -143,3 +143,18 @@ func (j SendPaymentReceipt) Handle(ctx context.Context) error {
 	})
 	return err
 }
+
+func (j SendPaymentReceipt) Failed(ctx context.Context, _ error) error {
+	now := date.Now(ctx).UTC()
+	_, err := db.Table("payment_receipt_deliveries").
+		WhereEq("payment_batch_id", j.PaymentBatchID).
+		WhereEq("channel", j.Channel).
+		WhereNe("status", "accepted").
+		Update(ctx, db.Values{
+			"status":      "failed",
+			"accepted_at": nil,
+			"failed_at":   now,
+			"updated_at":  now,
+		})
+	return err
+}

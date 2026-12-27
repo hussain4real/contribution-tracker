@@ -350,8 +350,8 @@ func recordContributionBatch(ctx context.Context, family *models.Family, member 
 		if membership == nil {
 			return nil, errors.New("unable to create future contribution without an active family membership")
 		}
-		expectedPtr := membership.MonthlyAmount()
-		if expectedPtr == nil || *expectedPtr < 1 {
+		snap := membership.ContributionCategorySnapshot(ctx, int(year), int(month))
+		if snap.CategoryAmount == nil || *snap.CategoryAmount < 1 {
 			return nil, errors.New("unable to determine monthly contribution amount for future allocation")
 		}
 		dueDay := int(family.DueDay)
@@ -363,11 +363,14 @@ func recordContributionBatch(ctx context.Context, family *models.Family, member 
 		c := models.Contribution{
 			FamilyID:         &fid,
 			BranchID:         branchID,
-			FamilyCategoryID: membership.FamilyCategoryID,
+			FamilyCategoryID: snap.FamilyCategoryID,
+			CategoryName:     snap.CategoryName,
+			CategorySlug:     snap.CategorySlug,
+			CategoryAmount:   snap.CategoryAmount,
 			UserID:           member.ID,
 			Year:             year,
 			Month:            month,
-			ExpectedAmount:   *expectedPtr,
+			ExpectedAmount:   *snap.CategoryAmount,
 			DueDate:          &due,
 		}
 		if err := model.Create(ctx, &c); err != nil {

@@ -24,6 +24,7 @@ import (
 	"go.laravel.com/mail"
 	"go.laravel.com/mailtest"
 	"go.laravel.com/model"
+	"go.laravel.com/queue"
 	"go.laravel.com/queuetest"
 	"go.laravel.com/webtest"
 
@@ -1156,4 +1157,261 @@ func TestFactorManagementRoutesRequirePasswordConfirmation(t *testing.T) {
 		"password": {"Password123!@#"},
 	})
 	browser.PostJSON("/settings/two-factor", map[string]any{}).AssertOK()
+}
+
+func TestContributionGenerationUsesHistoricalCategoryAssignment(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "History Category Family", planID: &plan.ID})
+	admin, _ := createUser(t, client, userOpts{role: enums.RoleAdmin, family: &fam})
+	oldCat := createCategory(t, client, fam, "OldCat", 1000)
+	newCat := createCategory(t, client, fam, "NewCat", 2500)
+	member, membership := createUser(t, client, userOpts{role: enums.RoleMember, family: &fam, category: &oldCat})
+
+	// Schedule category change effective next month (updates family_category_id immediately).
+	if _, err := finance.AssignFamilyCategory(ctx, membership, &newCat, &admin, false); err != nil {
+		t.Fatalf("AssignFamilyCategory: %v", err)
+	}
+
+	now := time.Now().UTC()
+	client.ActingAs(&admin).
+		From("/f/"+fam.Slug+"/contributions").
+		Post("/f/"+fam.Slug+"/contributions/generate", url.Values{
+			"year":  {int64ToStr(int64(now.Year()))},
+			"month": {int64ToStr(int64(now.Month()))},
+		}).
+		AssertRedirectBackWithoutErrors()
+
+	c, err := model.Query[models.Contribution]().
+		WhereEq("family_id", fam.ID).
+		WhereEq("user_id", member.ID).
+		WhereEq("year", now.Year()).
+		WhereEq("month", int(now.Month())).
+		First(ctx)
+	if err != nil {
+		t.Fatalf("generated contribution missing: %v", err)
+	}
+	if c.ExpectedAmount != 1000 {
+		t.Errorf("ExpectedAmount = %d, want 1000 (historical OldCat)", c.ExpectedAmount)
+	}
+	if c.FamilyCategoryID == nil || *c.FamilyCategoryID != oldCat.ID {
+		t.Errorf("FamilyCategoryID = %v, want %d", c.FamilyCategoryID, oldCat.ID)
+	}
+	if c.CategoryName == nil || *c.CategoryName != "OldCat" {
+		t.Errorf("CategoryName = %v, want OldCat", c.CategoryName)
+	}
+}
+
+func TestScheduledReportSendsSignedDeliveryLink(t *testing.T) {
+	client, _ := newClientWithFakePDF(t)
+	ctx := client.Context()
+
+	var capturedBody string
+	waServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		capturedBody = string(body)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"messages":[{"id":"wamid.report.1"}]}`))
+	}))
+	defer waServer.Close()
+
+	services.From(ctx).WhatsApp = whatsapp.NewClient(whatsapp.Config{
+		AccessToken:   "test_token",
+		PhoneNumberID: "12345",
+		BaseURL:       waServer.URL,
+	})
+
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "Signed Report Family", planID: &plan.ID})
+	admin, _ := createUser(t, client, userOpts{role: enums.RoleAdmin, family: &fam})
+	member, _ := createUser(t, client, userOpts{role: enums.RoleMember, family: &fam})
+	now := time.Now().UTC()
+	createContribution(t, client, fam, member, now.Year(), int(now.Month()), 5000)
+
+	periodStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC).Format("2006-01-02")
+	periodEnd := time.Date(now.Year(), now.Month()+1, 0, 0, 0, 0, 0, time.UTC).Format("2006-01-02")
+
+	sched := models.ReportSchedule{
+		FamilyID:   fam.ID,
+		CreatedBy:  &admin.ID,
+		Name:       "WA Signed Report",
+		ReportType: enums.ReportTypeContributionRegister,
+		Format:     enums.ReportFormatCsv,
+		Filters:    db.JSON[map[string]any]{V: map[string]any{}},
+		Channels:   db.JSON[[]string]{V: []string{"whatsapp"}},
+		Recipients: db.JSON[[]string]{V: []string{"+2348011112222"}},
+		Frequency:  enums.ReportScheduleFrequencyMonthly,
+		Timezone:   "UTC",
+		NextRunAt:  now,
+		IsActive:   true,
+	}
+	if err := model.Create(ctx, &sched); err != nil {
+		t.Fatalf("create schedule: %v", err)
+	}
+
+	client.Attempt(jobs.GenerateScheduledReport{
+		ScheduleID:  sched.ID,
+		PeriodStart: periodStart,
+		PeriodEnd:   periodEnd,
+	}).AssertSucceeded()
+
+	urlRe := regexp.MustCompile(`https?://[^\s"]+/report-deliveries/[^\s"]+`)
+	signedURL := urlRe.FindString(capturedBody)
+	if signedURL == "" {
+		t.Fatalf("expected signed /report-deliveries/ URL in WhatsApp message, got: %s", capturedBody)
+	}
+	parsed, err := url.Parse(signedURL)
+	if err != nil {
+		t.Fatalf("parse signed URL %q: %v", signedURL, err)
+	}
+	if parsed.Query().Get("expires") == "" || parsed.Query().Get("signature") == "" {
+		t.Fatalf("signed URL missing expires/signature: %s", signedURL)
+	}
+
+	// Unauthenticated recipient can download via the signed URL.
+	guest := client.NewBrowser()
+	guest.Get(signedURL).AssertOK()
+
+	// Tampering with the signature is rejected.
+	q := parsed.Query()
+	q.Set("signature", "tampered")
+	parsed.RawQuery = q.Encode()
+	guest.Get(parsed.String()).AssertForbidden()
+}
+
+func TestSendPaymentReceiptMarksFailedAfterExhaustedAttempts(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+
+	waServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+		_, _ = w.Write([]byte(`{"error":{"message":"upstream down"}}`))
+	}))
+	defer waServer.Close()
+
+	services.From(ctx).WhatsApp = whatsapp.NewClient(whatsapp.Config{
+		AccessToken:   "test_token",
+		PhoneNumberID: "12345",
+		BaseURL:       waServer.URL,
+	})
+
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "Receipt Failure Family", planID: &plan.ID})
+	admin, _ := createUser(t, client, userOpts{role: enums.RoleAdmin, family: &fam})
+	member, membership := createUser(t, client, userOpts{role: enums.RoleMember, family: &fam})
+	now := time.Now().UTC()
+	phone := "+2348012345679"
+	if err := model.Update(ctx, &member, db.Values{
+		"whatsapp_phone":       phone,
+		"whatsapp_verified_at": now,
+	}); err != nil {
+		t.Fatalf("update member whatsapp: %v", err)
+	}
+
+	batch := models.PaymentBatch{
+		FamilyID:           fam.ID,
+		FamilyMembershipID: &membership.ID,
+		MemberName:         member.Name,
+		TotalAmount:        2000,
+		PaidAt:             date.Of(now),
+		Method:             enums.PaymentMethodCash,
+		Source:             enums.PaymentSourceManual,
+		RecordedBy:         &admin.ID,
+		ReceiptNumber:      1,
+		IdempotencyKey:     "receipt-fail-test-batch",
+	}
+	if err := model.Create(ctx, &batch); err != nil {
+		t.Fatalf("create batch: %v", err)
+	}
+
+	waDel := models.PaymentReceiptDelivery{
+		PaymentBatchID: batch.ID,
+		Channel:        "whatsapp",
+		Status:         "queued",
+	}
+	if err := model.Create(ctx, &waDel); err != nil {
+		t.Fatalf("create whatsapp delivery: %v", err)
+	}
+
+	if err := queue.DispatchSync(ctx, jobs.SendPaymentReceipt{
+		PaymentBatchID: batch.ID,
+		Channel:        "whatsapp",
+	}); err == nil {
+		t.Fatal("expected WhatsApp receipt job to fail")
+	}
+
+	reloadedWA, err := model.Find[models.PaymentReceiptDelivery](ctx, waDel.ID)
+	if err != nil {
+		t.Fatalf("reload whatsapp delivery: %v", err)
+	}
+	if reloadedWA.Status != "failed" || reloadedWA.FailedAt == nil {
+		t.Fatalf("whatsapp delivery status=%q failed_at=%v, want failed with timestamp", reloadedWA.Status, reloadedWA.FailedAt)
+	}
+
+	// Mail delivery marked failed if Failed hook runs (e.g., PDF attachment failure exhausted retries).
+	mailDel := models.PaymentReceiptDelivery{
+		PaymentBatchID: batch.ID,
+		Channel:        "mail",
+		Status:         "queued",
+	}
+	if err := model.Create(ctx, &mailDel); err != nil {
+		t.Fatalf("create mail delivery: %v", err)
+	}
+	if err := (jobs.SendPaymentReceipt{PaymentBatchID: batch.ID, Channel: "mail"}).Failed(ctx, errors.New("pdf failed")); err != nil {
+		t.Fatalf("Failed hook: %v", err)
+	}
+	reloadedMail, err := model.Find[models.PaymentReceiptDelivery](ctx, mailDel.ID)
+	if err != nil {
+		t.Fatalf("reload mail delivery: %v", err)
+	}
+	if reloadedMail.Status != "failed" || reloadedMail.FailedAt == nil {
+		t.Fatalf("mail delivery status=%q failed_at=%v, want failed with timestamp", reloadedMail.Status, reloadedMail.FailedAt)
+	}
+}
+
+func TestCorrectPaymentBatchRestoresReplacedBalance(t *testing.T) {
+	client := newDefaultClient(t)
+	_ = queuetest.New(client)
+	ctx := client.Context()
+
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "Correction Family", planID: &plan.ID})
+	admin, _ := createUser(t, client, userOpts{role: enums.RoleAdmin, family: &fam})
+	member, _ := createUser(t, client, userOpts{role: enums.RoleMember, family: &fam})
+
+	jan := createContribution(t, client, fam, member, 2026, 1, 3000)
+	feb := createContribution(t, client, fam, member, 2026, 2, 3000)
+	paidAt := date.Date{Year: 2026, Month: time.January, Day: 15}
+
+	orig, err := finance.CreateBatch(ctx, finance.CreateBatchInput{
+		Member:         &member,
+		Family:         &fam,
+		RecordedBy:     &admin,
+		Amount:         3000,
+		PaidAt:         paidAt,
+		Method:         enums.PaymentMethodCash,
+		Source:         enums.PaymentSourceManual,
+		IdempotencyKey: "orig-jan-batch",
+	})
+	if err != nil {
+		t.Fatalf("CreateBatch original: %v", err)
+	}
+
+	if _, err := finance.CorrectPaymentBatch(ctx, orig, &admin, "Fix payment amount", 2500, paidAt, enums.PaymentMethodCash, nil, nil, nil, nil, "corr-jan-batch"); err != nil {
+		t.Fatalf("CorrectPaymentBatch: %v", err)
+	}
+
+	janReload, err := model.Query[models.Contribution]().With("payments").Find(ctx, jan.ID)
+	if err != nil {
+		t.Fatalf("reload jan: %v", err)
+	}
+	febReload, err := model.Query[models.Contribution]().With("payments").Find(ctx, feb.ID)
+	if err != nil {
+		t.Fatalf("reload feb: %v", err)
+	}
+	if janReload.TotalPaid() != 2500 || febReload.TotalPaid() != 0 {
+		t.Fatalf("after correction: jan=%d feb=%d, want 2500/0", janReload.TotalPaid(), febReload.TotalPaid())
+	}
 }

@@ -524,8 +524,8 @@ func generateForFamily(ctx context.Context, family *models.Family, year, month i
 		if m.User == nil {
 			continue
 		}
-		amountPtr := m.MonthlyAmount()
-		if amountPtr == nil || *amountPtr < 1 {
+		snap := m.ContributionCategorySnapshot(ctx, year, month)
+		if snap.CategoryAmount == nil || *snap.CategoryAmount < 1 {
 			continue
 		}
 		var branchID *int64
@@ -537,24 +537,23 @@ func generateForFamily(ctx context.Context, family *models.Family, year, month i
 		}
 
 		attrs := db.Values{
-			"expected_amount": *amountPtr,
+			"expected_amount": *snap.CategoryAmount,
 			"due_date":        dueDate.String(),
 		}
 		if branchID != nil {
 			attrs["branch_id"] = *branchID
 		}
-		if m.FamilyCategoryID != nil {
-			attrs["family_category_id"] = *m.FamilyCategoryID
+		if snap.FamilyCategoryID != nil {
+			attrs["family_category_id"] = *snap.FamilyCategoryID
 		}
-		if lbl := m.CategoryLabel(); lbl != nil {
-			attrs["category_name"] = *lbl
+		if snap.CategoryName != nil {
+			attrs["category_name"] = *snap.CategoryName
 		}
-		if m.FamilyCategory != nil {
-			attrs["category_slug"] = m.FamilyCategory.Slug
-			attrs["category_amount"] = m.FamilyCategory.MonthlyAmount
-		} else if m.Category != nil {
-			attrs["category_slug"] = string(*m.Category)
-			attrs["category_amount"] = *amountPtr
+		if snap.CategorySlug != nil {
+			attrs["category_slug"] = *snap.CategorySlug
+		}
+		if snap.CategoryAmount != nil {
+			attrs["category_amount"] = *snap.CategoryAmount
 		}
 
 		_, _, err := model.FirstOrCreate[models.Contribution](ctx, db.Values{

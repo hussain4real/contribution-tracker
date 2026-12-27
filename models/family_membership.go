@@ -1,13 +1,23 @@
 package models
 
 import (
+	"context"
 	"time"
 
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 
 	"app/enums"
 )
+
+// ContributionCategorySnapshot captures the category pricing effective for a contribution period.
+type ContributionCategorySnapshot struct {
+	FamilyCategoryID *int64
+	CategoryName     *string
+	CategorySlug     *string
+	CategoryAmount   *int64
+}
 
 type FamilyMembership struct {
 	model.Model
@@ -72,6 +82,68 @@ func (m FamilyMembership) MonthlyAmount() *int64 {
 	}
 
 	return nil
+}
+
+// ContributionCategorySnapshot resolves the category snapshot effective for year/month,
+// honoring historical assignments before falling back to the membership's current category.
+func (m FamilyMembership) ContributionCategorySnapshot(ctx context.Context, year, month int) ContributionCategorySnapshot {
+	period := date.Date{Year: year, Month: time.Month(month), Day: 1}
+	if assign, err := model.Query[FamilyMembershipCategoryAssignment]().
+		WhereEq("family_membership_id", m.ID).
+		Scope(CategoryAssignmentEffectiveOn(period)).
+		OrderByDesc("effective_from").
+		OrderByDesc("id").
+		First(ctx); err == nil {
+		catID := assign.FamilyCategoryID
+		name := assign.CategoryName
+		slug := assign.CategorySlug
+		amt := assign.MonthlyAmount
+		return ContributionCategorySnapshot{
+			FamilyCategoryID: &catID,
+			CategoryName:     &name,
+			CategorySlug:     &slug,
+			CategoryAmount:   &amt,
+		}
+	}
+
+	if m.FamilyCategory != nil {
+		catID := m.FamilyCategory.ID
+		name := m.FamilyCategory.Name
+		slug := m.FamilyCategory.Slug
+		amt := m.FamilyCategory.MonthlyAmount
+		return ContributionCategorySnapshot{
+			FamilyCategoryID: &catID,
+			CategoryName:     &name,
+			CategorySlug:     &slug,
+			CategoryAmount:   &amt,
+		}
+	}
+	if m.FamilyCategoryID != nil {
+		if cat, err := model.Query[FamilyCategory]().WhereEq("id", *m.FamilyCategoryID).First(ctx); err == nil {
+			catID := cat.ID
+			name := cat.Name
+			slug := cat.Slug
+			amt := cat.MonthlyAmount
+			return ContributionCategorySnapshot{
+				FamilyCategoryID: &catID,
+				CategoryName:     &name,
+				CategorySlug:     &slug,
+				CategoryAmount:   &amt,
+			}
+		}
+	}
+	if m.Category != nil {
+		name := m.Category.Label()
+		slug := string(*m.Category)
+		amt := int64(m.Category.MonthlyAmount())
+		return ContributionCategorySnapshot{
+			CategoryName:   &name,
+			CategorySlug:   &slug,
+			CategoryAmount: &amt,
+		}
+	}
+
+	return ContributionCategorySnapshot{}
 }
 
 func (m FamilyMembership) CategoryLabel() *string {

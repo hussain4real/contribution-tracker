@@ -211,13 +211,12 @@ func deliverScheduledReport(ctx context.Context, family *models.Family, delivery
 		"updated_at":   now,
 	})
 
-	downloadURL := urls.To(ctx, fmt.Sprintf("/f/%s/reports/artifacts/%s", family.Slug, artifact.UUID.String()))
-	if downloadURL == "" {
-		downloadURL = fmt.Sprintf("/f/%s/reports/artifacts/%s", family.Slug, artifact.UUID.String())
-	}
+	downloadURL, signErr := urls.TemporarySignedRoute(ctx, "reports.deliveries.download", 7*24*time.Hour, "reportDelivery", delivery.UUID.String())
 
 	var sendErr error
-	if channel == "email" {
+	if signErr != nil || downloadURL == "" {
+		sendErr = fmt.Errorf("sign scheduled report delivery url: %w", signErr)
+	} else if channel == "email" {
 		sendErr = mail.To(mail.Addr(recipient)).Send(ctx, mails.ScheduledReportMail{
 			Artifact:    *artifact,
 			ReportLabel: artifact.Type.Label(),

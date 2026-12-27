@@ -295,6 +295,10 @@ func allocateToContributions(
 		}
 		for _, op := range oldPayments {
 			replacedSet[op.ContributionID] = true
+			paidByContrib[op.ContributionID] -= op.Amount
+			if paidByContrib[op.ContributionID] < 0 {
+				paidByContrib[op.ContributionID] = 0
+			}
 		}
 		for i := range allContribs {
 			c := &allContribs[i]
@@ -332,10 +336,14 @@ func allocateToContributions(
 		}
 		due := date.Date{Year: int(year), Month: time.Month(month), Day: dueDay}
 		fid := family.ID
+		snap := membership.ContributionCategorySnapshot(ctx, int(year), int(month))
 		c := models.Contribution{
 			FamilyID:         &fid,
 			BranchID:         batch.BranchID,
-			FamilyCategoryID: membership.FamilyCategoryID,
+			FamilyCategoryID: snap.FamilyCategoryID,
+			CategoryName:     snap.CategoryName,
+			CategorySlug:     snap.CategorySlug,
+			CategoryAmount:   snap.CategoryAmount,
 			UserID:           input.Member.ID,
 			Year:             year,
 			Month:            month,
