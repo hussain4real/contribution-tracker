@@ -33,6 +33,7 @@ import (
 
 	"app/authflow"
 	"app/bootstrap"
+	"app/campaigns"
 	"app/commands"
 	"app/enums"
 	"app/expenses"
@@ -3751,4 +3752,218 @@ func TestAutopayAndPayIndexUseCustomFamilyCategoryMonthlyAmount(t *testing.T) {
 		AssertOK().
 		AssertInertia("Pay/Index").
 		AssertProp("formatted_amount", fam.Currency+" 7500.00")
+}
+
+func TestCampaignPaymentQueuesReceiptsAndSkipsBackfillAndReplays(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+	queued := queuetest.New(client)
+
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "Campaign Receipt Family", planID: &plan.ID})
+	admin, _ := createUser(t, client, userOpts{role: enums.RoleAdmin, family: &fam})
+	member, mem := createUser(t, client, userOpts{name: "WA Campaign Member", role: enums.RoleMember, family: &fam})
+	now := time.Now().UTC()
+	phone := "+2348033334444"
+	if err := model.Update(ctx, &member, db.Values{
+		"whatsapp_phone":       phone,
+		"whatsapp_verified_at": now,
+	}); err != nil {
+		t.Fatalf("update member whatsapp: %v", err)
+	}
+
+	due := date.Of(now.AddDate(0, 1, 0))
+	camp := models.Campaign{
+		FamilyID:       fam.ID,
+		Name:           "Roof Repair",
+		Status:         enums.CampaignStatusActive,
+		StartsOn:       date.Of(now),
+		DueDate:        due,
+		IdempotencyKey: uuid.New().String(),
+		CreatedBy:      &admin.ID,
+	}
+	if err := model.Create(ctx, &camp); err != nil {
+		t.Fatalf("create campaign: %v", err)
+	}
+	ob := models.CampaignObligation{
+		FamilyID:           fam.ID,
+		CampaignID:         camp.ID,
+		SubjectType:        "member",
+		SubjectName:        member.Name,
+		FamilyMembershipID: &mem.ID,
+		ExpectedAmount:     10000,
+		DueDate:            due,
+		MaterializationKey: "camp-rec-" + uuid.New().String()[:8],
+	}
+	if err := model.Create(ctx, &ob); err != nil {
+		t.Fatalf("create obligation: %v", err)
+	}
+
+	idemKey := uuid.New()
+	batch, err := campaigns.RecordPayment(ctx, campaigns.RecordPaymentInput{
+		Obligation:     &ob,
+		Amount:         4000,
+		PaidAt:         date.Of(now),
+		RecordedBy:     &admin,
+		Method:         enums.PaymentMethodCash,
+		Source:         enums.PaymentSourceManual,
+		IdempotencyKey: &idemKey,
+	})
+	if err != nil {
+		t.Fatalf("RecordPayment manual: %v", err)
+	}
+	client.AssertDatabaseHas("payment_receipt_deliveries", db.Values{
+		"payment_batch_id": batch.ID,
+		"channel":          "mail",
+		"status":           "queued",
+	})
+	client.AssertDatabaseHas("payment_receipt_deliveries", db.Values{
+		"payment_batch_id": batch.ID,
+		"channel":          "whatsapp",
+		"status":           "queued",
+	})
+	queued.AssertPushed(func(j queuetest.Job[jobs.SendPaymentReceipt]) bool {
+		return j.Job.PaymentBatchID == batch.ID && j.Job.Channel == "mail"
+	})
+	queued.AssertPushed(func(j queuetest.Job[jobs.SendPaymentReceipt]) bool {
+		return j.Job.PaymentBatchID == batch.ID && j.Job.Channel == "whatsapp"
+	})
+	queued.AssertPushedTimes[jobs.SendPaymentReceipt](2)
+
+	// Idempotent replay must NOT push duplicate receipt jobs.
+	if _, err := campaigns.RecordPayment(ctx, campaigns.RecordPaymentInput{
+		Obligation:     &ob,
+		Amount:         4000,
+		PaidAt:         date.Of(now),
+		RecordedBy:     &admin,
+		Method:         enums.PaymentMethodCash,
+		Source:         enums.PaymentSourceManual,
+		IdempotencyKey: &idemKey,
+	}); err != nil {
+		t.Fatalf("RecordPayment replay: %v", err)
+	}
+	queued.AssertPushedTimes[jobs.SendPaymentReceipt](2)
+
+	// Backfill payment must NOT create delivery rows or dispatch jobs.
+	backfillKey := uuid.New()
+	backfillBatch, err := campaigns.RecordPayment(ctx, campaigns.RecordPaymentInput{
+		Obligation:     &ob,
+		Amount:         2000,
+		PaidAt:         date.Of(now),
+		RecordedBy:     &admin,
+		Method:         enums.PaymentMethodCash,
+		Source:         enums.PaymentSourceBackfill,
+		IdempotencyKey: &backfillKey,
+	})
+	if err != nil {
+		t.Fatalf("RecordPayment backfill: %v", err)
+	}
+	client.AssertDatabaseMissing("payment_receipt_deliveries", db.Values{
+		"payment_batch_id": backfillBatch.ID,
+	})
+	queued.AssertPushedTimes[jobs.SendPaymentReceipt](2)
+}
+
+func TestHouseholdCampaignPaymentPrefersActivePrimaryPayerAndSkipsArchived(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+	queuetest.New(client)
+
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "Household Payer Family", planID: &plan.ID})
+	admin, _ := createUser(t, client, userOpts{role: enums.RoleAdmin, family: &fam})
+
+	_, archivedFirstMem := createUser(t, client, userOpts{name: "Archived First", role: enums.RoleMember, family: &fam})
+	_, secondActiveMem := createUser(t, client, userOpts{name: "Second Active", role: enums.RoleMember, family: &fam})
+	primaryThird, primaryThirdMem := createUser(t, client, userOpts{name: "Primary Third", role: enums.RoleMember, family: &fam})
+
+	now := time.Now().UTC()
+	if err := model.Update(ctx, archivedFirstMem, db.Values{"archived_at": now}); err != nil {
+		t.Fatalf("archive first member: %v", err)
+	}
+
+	household := models.Household{
+		FamilyID:                 fam.ID,
+		Name:                     "Test Household",
+		PrimaryPayerMembershipID: &primaryThirdMem.ID,
+		CreatedBy:                &admin.ID,
+	}
+	if err := model.Create(ctx, &household); err != nil {
+		t.Fatalf("create household: %v", err)
+	}
+	for _, memID := range []int64{archivedFirstMem.ID, secondActiveMem.ID, primaryThirdMem.ID} {
+		hm := models.HouseholdMembership{
+			FamilyID:           fam.ID,
+			HouseholdID:        household.ID,
+			FamilyMembershipID: memID,
+		}
+		if err := model.Create(ctx, &hm); err != nil {
+			t.Fatalf("create household membership %d: %v", memID, err)
+		}
+	}
+
+	due := date.Of(now.AddDate(0, 1, 0))
+	camp := models.Campaign{
+		FamilyID:       fam.ID,
+		Name:           "Household Levy",
+		Status:         enums.CampaignStatusActive,
+		StartsOn:       date.Of(now),
+		DueDate:        due,
+		IdempotencyKey: uuid.New().String(),
+		CreatedBy:      &admin.ID,
+	}
+	if err := model.Create(ctx, &camp); err != nil {
+		t.Fatalf("create campaign: %v", err)
+	}
+	ob := models.CampaignObligation{
+		FamilyID:           fam.ID,
+		CampaignID:         camp.ID,
+		SubjectType:        "household",
+		SubjectName:        household.Name,
+		HouseholdID:        &household.ID,
+		ExpectedAmount:     10000,
+		DueDate:            due,
+		MaterializationKey: "hh-ob-" + uuid.New().String()[:8],
+	}
+	if err := model.Create(ctx, &ob); err != nil {
+		t.Fatalf("create household obligation: %v", err)
+	}
+
+	// First payment must assign ownership to active primary payer (primaryThirdMem).
+	batch1, err := campaigns.RecordPayment(ctx, campaigns.RecordPaymentInput{
+		Obligation: &ob,
+		Amount:     4000,
+		PaidAt:     date.Of(now),
+		RecordedBy: &admin,
+		Method:     enums.PaymentMethodCash,
+		Source:     enums.PaymentSourceManual,
+	})
+	if err != nil {
+		t.Fatalf("RecordPayment 1: %v", err)
+	}
+	if batch1.FamilyMembershipID == nil || *batch1.FamilyMembershipID != primaryThirdMem.ID {
+		t.Fatalf("batch1 membership = %v, want primary payer %d", batch1.FamilyMembershipID, primaryThirdMem.ID)
+	}
+	client.ActingAs(&primaryThird).
+		Get("/f/" + fam.Slug + "/payment-batches/" + int64ToStr(batch1.ID) + "/receipt").
+		AssertOK()
+
+	// After primary payer is archived, fallback must pick the first ACTIVE member (secondActiveMem).
+	if err := model.Update(ctx, primaryThirdMem, db.Values{"archived_at": now}); err != nil {
+		t.Fatalf("archive primary payer: %v", err)
+	}
+	batch2, err := campaigns.RecordPayment(ctx, campaigns.RecordPaymentInput{
+		Obligation: &ob,
+		Amount:     3000,
+		PaidAt:     date.Of(now),
+		RecordedBy: &admin,
+		Method:     enums.PaymentMethodCash,
+		Source:     enums.PaymentSourceManual,
+	})
+	if err != nil {
+		t.Fatalf("RecordPayment 2: %v", err)
+	}
+	if batch2.FamilyMembershipID == nil || *batch2.FamilyMembershipID != secondActiveMem.ID {
+		t.Fatalf("batch2 membership = %v, want active fallback %d", batch2.FamilyMembershipID, secondActiveMem.ID)
+	}
 }

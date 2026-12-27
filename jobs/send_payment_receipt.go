@@ -12,6 +12,7 @@ import (
 	"go.laravel.com/queue"
 	"go.laravel.com/urls"
 
+	"app/campaigns"
 	"app/mails"
 	"app/models"
 	"app/paystack"
@@ -21,13 +22,15 @@ import (
 )
 
 func init() {
-	paystack.RegisterPaymentReceiptDispatcher(func(ctx context.Context, paymentBatchID int64, channel string) error {
+	dispatch := func(ctx context.Context, paymentBatchID int64, channel string) error {
 		_, err := queue.Dispatch(ctx, SendPaymentReceipt{
 			PaymentBatchID: paymentBatchID,
 			Channel:        channel,
 		})
 		return err
-	})
+	}
+	paystack.RegisterPaymentReceiptDispatcher(dispatch)
+	campaigns.RegisterPaymentReceiptDispatcher(dispatch)
 }
 
 type SendPaymentReceipt struct {

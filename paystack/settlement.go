@@ -195,27 +195,27 @@ func (s *ContributionSettlementService) Settle(ctx context.Context, reference st
 		paidDate := parsePaidDate(providerData["paid_at"], now)
 
 		var batchID int64
+		var created bool
 		if txModel.Type == enums.TransactionTypeCampaign {
 			obligationID, err := requiredInt64(metadata["campaign_obligation_id"])
 			if err != nil {
 				return err
 			}
-			batchID, err = recordCampaignBatch(ctx, &family, &member, obligationID, &txModel, paidDate)
+			batchID, created, err = recordCampaignBatch(ctx, &family, &member, obligationID, &txModel, paidDate)
 			if err != nil {
 				return err
 			}
 		} else {
-			var created bool
 			batchID, created, err = recordContributionBatch(ctx, &family, &member, &txModel, paidDate, optionalInt64(metadata["target_year"]), optionalInt64(metadata["target_month"]))
 			if err != nil {
 				return err
 			}
-			if created {
-				receiptBatchID = batchID
-				receiptChannels = []string{"mail"}
-				if member.HasVerifiedWhatsApp() {
-					receiptChannels = append(receiptChannels, "whatsapp")
-				}
+		}
+		if created {
+			receiptBatchID = batchID
+			receiptChannels = []string{"mail"}
+			if member.HasVerifiedWhatsApp() {
+				receiptChannels = append(receiptChannels, "whatsapp")
 			}
 		}
 
@@ -545,15 +545,15 @@ func recordContributionBatch(ctx context.Context, family *models.Family, member 
 	return batch.ID, true, nil
 }
 
-func recordCampaignBatch(ctx context.Context, family *models.Family, member *models.User, obligationID int64, txModel *models.PaystackTransaction, paidDate date.Date) (int64, error) {
+func recordCampaignBatch(ctx context.Context, family *models.Family, member *models.User, obligationID int64, txModel *models.PaystackTransaction, paidDate date.Date) (int64, bool, error) {
 	idempotencyKey := "paystack:" + txModel.Reference
 	existing, err := model.Query[models.PaymentBatch]().WhereEq("idempotency_key", idempotencyKey).First(ctx)
 	if err == nil && existing.ID != 0 {
-		return existing.ID, nil
+		return existing.ID, false, nil
 	}
 
 	if err := reconciliation.EnsureDateIsWritable(ctx, family.ID, paidDate); err != nil {
-		return 0, err
+		return 0, false, err
 	}
 
 	obligation, err := model.Query[models.CampaignObligation]().
@@ -562,7 +562,7 @@ func recordCampaignBatch(ctx context.Context, family *models.Family, member *mod
 		LockForUpdate().
 		First(ctx)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 
 	campaign, err := model.Query[models.Campaign]().
@@ -570,23 +570,23 @@ func recordCampaignBatch(ctx context.Context, family *models.Family, member *mod
 		LockForUpdate().
 		First(ctx)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	if campaign.Status != enums.CampaignStatusActive {
-		return 0, errors.New("payments can only be recorded for active campaigns")
+		return 0, false, errors.New("payments can only be recorded for active campaigns")
 	}
 
 	remaining, err := campaigns.ObligationRemainingAmount(ctx, &obligation)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	if txModel.Amount > remaining {
-		return 0, fmt.Errorf("payment amount cannot exceed the remaining balance (%d)", remaining)
+		return 0, false, fmt.Errorf("payment amount cannot exceed the remaining balance (%d)", remaining)
 	}
 
 	receiptNum, err := nextReceiptNumber(ctx, family.ID)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	membership, _ := findMembership(ctx, family.ID, member.ID)
 	var membershipID, branchID *int64
@@ -619,10 +619,10 @@ func recordCampaignBatch(ctx context.Context, family *models.Family, member *mod
 		IdempotencyKey:     idempotencyKey,
 	}
 	if err := model.Create(ctx, &batch); err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	if _, err := audit.RecordPaymentBatchPosted(ctx, &batch); err != nil {
-		return 0, err
+		return 0, false, err
 	}
 
 	alloc := models.CampaignPaymentAllocation{
@@ -636,10 +636,31 @@ func recordCampaignBatch(ctx context.Context, family *models.Family, member *mod
 		Notes:                &notes,
 	}
 	if err := model.Create(ctx, &alloc); err != nil {
-		return 0, err
+		return 0, false, err
 	}
 
-	return batch.ID, nil
+	waStatus := "unavailable"
+	if member.HasVerifiedWhatsApp() {
+		waStatus = "queued"
+	}
+	for _, ch := range []struct {
+		channel string
+		status  string
+	}{
+		{"mail", "queued"},
+		{"whatsapp", waStatus},
+	} {
+		del := models.PaymentReceiptDelivery{
+			PaymentBatchID: batch.ID,
+			Channel:        ch.channel,
+			Status:         ch.status,
+		}
+		if err := model.Create(ctx, &del); err != nil {
+			return 0, false, err
+		}
+	}
+
+	return batch.ID, true, nil
 }
 
 func recordFeeShortfall(ctx context.Context, txModel *models.PaystackTransaction, paidDate date.Date) (*int64, error) {

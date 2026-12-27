@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"uuid"
 
 	"go.laravel.com/date"
@@ -16,6 +17,16 @@ import (
 	"app/models"
 	"app/reconciliation"
 )
+
+// PaymentReceiptDispatcher queues a payment receipt delivery job after a campaign payment commits.
+type PaymentReceiptDispatcher func(ctx context.Context, paymentBatchID int64, channel string) error
+
+var paymentReceiptDispatcher PaymentReceiptDispatcher
+
+// RegisterPaymentReceiptDispatcher registers the queue dispatcher used after campaign payment recording.
+func RegisterPaymentReceiptDispatcher(fn PaymentReceiptDispatcher) {
+	paymentReceiptDispatcher = fn
+}
 
 // RecordPaymentInput holds parameters for recording a campaign obligation payment.
 type RecordPaymentInput struct {
@@ -48,6 +59,8 @@ func RecordPayment(ctx context.Context, input RecordPaymentInput) (*models.Payme
 	}
 
 	var result *models.PaymentBatch
+	var receiptBatchID int64
+	var receiptChannels []string
 	err := db.Transaction(ctx, func(ctx context.Context) error {
 		family, err := model.Query[models.Family]().WhereEq("id", input.Obligation.FamilyID).LockForUpdate().First(ctx)
 		if err != nil {
@@ -56,7 +69,7 @@ func RecordPayment(ctx context.Context, input RecordPaymentInput) (*models.Payme
 
 		existing, err := model.Query[models.PaymentBatch]().
 			WhereEq("family_id", family.ID).
-			WhereEq("idempotency_key", idemKey).
+			WhereEq("idempotency_key", idemKey.String()).
 			LockForUpdate().
 			First(ctx)
 		if err == nil {
@@ -90,21 +103,11 @@ func RecordPayment(ctx context.Context, input RecordPaymentInput) (*models.Payme
 			return fmt.Errorf("payment amount cannot exceed the remaining balance (%d)", remaining)
 		}
 
+		resolvedMembership := resolvePayerMembership(ctx, &lockedOb, input.PayingMembership)
 		var payerMembershipID *int64
-		if input.PayingMembership != nil && input.PayingMembership.FamilyID == family.ID {
-			id := input.PayingMembership.ID
+		if resolvedMembership != nil {
+			id := resolvedMembership.ID
 			payerMembershipID = &id
-		} else if lockedOb.FamilyMembershipID != nil {
-			payerMembershipID = lockedOb.FamilyMembershipID
-		} else if lockedOb.HouseholdID != nil {
-			hm, err := model.Query[models.HouseholdMembership]().
-				WhereEq("household_id", *lockedOb.HouseholdID).
-				OrderBy("id").
-				First(ctx)
-			if err == nil {
-				id := hm.FamilyMembershipID
-				payerMembershipID = &id
-			}
 		}
 
 		var maxReceipt int64
@@ -155,6 +158,34 @@ func RecordPayment(ctx context.Context, input RecordPaymentInput) (*models.Payme
 			return err
 		}
 
+		if resolvedMembership != nil && resolvedMembership.User != nil && input.Source != enums.PaymentSourceBackfill {
+			waStatus := "unavailable"
+			if resolvedMembership.User.HasVerifiedWhatsApp() {
+				waStatus = "queued"
+			}
+			for _, ch := range []struct {
+				channel string
+				status  string
+			}{
+				{"mail", "queued"},
+				{"whatsapp", waStatus},
+			} {
+				del := models.PaymentReceiptDelivery{
+					PaymentBatchID: batch.ID,
+					Channel:        ch.channel,
+					Status:         ch.status,
+				}
+				if err := model.Create(ctx, &del); err != nil {
+					return err
+				}
+			}
+			receiptBatchID = batch.ID
+			receiptChannels = []string{"mail"}
+			if resolvedMembership.User.HasVerifiedWhatsApp() {
+				receiptChannels = append(receiptChannels, "whatsapp")
+			}
+		}
+
 		fid := family.ID
 		if _, err := audit.Record(ctx, audit.Entry{
 			FamilyID:      &fid,
@@ -178,7 +209,78 @@ func RecordPayment(ctx context.Context, input RecordPaymentInput) (*models.Payme
 	if err != nil {
 		return nil, err
 	}
+
+	if receiptBatchID > 0 && paymentReceiptDispatcher != nil {
+		for _, ch := range receiptChannels {
+			if dispatchErr := paymentReceiptDispatcher(ctx, receiptBatchID, ch); dispatchErr != nil {
+				slog.WarnContext(ctx, "failed to dispatch campaign payment receipt job", "payment_batch_id", receiptBatchID, "channel", ch, "error", dispatchErr)
+				now := date.Now(ctx).UTC()
+				_, _ = db.Table("payment_receipt_deliveries").
+					WhereEq("payment_batch_id", receiptBatchID).
+					WhereEq("channel", ch).
+					WhereEq("status", "queued").
+					Update(ctx, db.Values{
+						"status":     "failed",
+						"failed_at":  now,
+						"updated_at": now,
+					})
+			}
+		}
+	}
+
 	return result, nil
+}
+
+func resolvePayerMembership(ctx context.Context, ob *models.CampaignObligation, paying *models.FamilyMembership) *models.FamilyMembership {
+	if ob.FamilyMembershipID != nil {
+		if m, err := model.Query[models.FamilyMembership]().
+			WhereEq("family_id", ob.FamilyID).
+			WhereEq("id", *ob.FamilyMembershipID).
+			With("user").
+			First(ctx); err == nil {
+			return &m
+		}
+	}
+	if paying != nil && paying.FamilyID == ob.FamilyID {
+		_ = model.LoadMissing(ctx, paying, "user")
+		return paying
+	}
+	if ob.HouseholdID != nil {
+		household, err := model.Query[models.Household]().
+			WhereEq("family_id", ob.FamilyID).
+			WhereEq("id", *ob.HouseholdID).
+			First(ctx)
+		if err != nil {
+			return nil
+		}
+		if household.PrimaryPayerMembershipID != nil {
+			if primary, err := model.Query[models.FamilyMembership]().
+				WhereEq("family_id", ob.FamilyID).
+				WhereEq("id", *household.PrimaryPayerMembershipID).
+				WhereNull("archived_at").
+				With("user").
+				First(ctx); err == nil {
+				return &primary
+			}
+		}
+		links, err := model.Query[models.HouseholdMembership]().
+			WhereEq("household_id", household.ID).
+			OrderBy("id").
+			Get(ctx)
+		if err == nil {
+			for _, hm := range links {
+				if m, err := model.Query[models.FamilyMembership]().
+					WhereEq("family_id", ob.FamilyID).
+					WhereEq("id", hm.FamilyMembershipID).
+					WhereNull("archived_at").
+					With("user").
+					First(ctx); err == nil {
+					return &m
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // ObligationRemainingAmount returns expected - effective paid - waived (clamped >= 0).
