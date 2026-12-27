@@ -28,6 +28,7 @@ import (
 	"app/finance"
 	"app/jobs"
 	"app/listeners"
+	"app/mails"
 	"app/models"
 	"app/resources"
 	"app/routes"
@@ -41,10 +42,16 @@ func Options() laravel.Options {
 
 	return laravel.Options{
 		Configure: func(cfg *config.Config, env *config.Env) {
-			if cfg.App.Env == config.Staging && cfg.Filesystems.Default == "s3" {
+			if (cfg.App.Env == config.Staging || cfg.App.Env == config.Production) && cfg.Filesystems.Default == "s3" {
 				// Private uploads and their database rows still refer to the "local" disk.
 				env.Require("AWS_BUCKET")
 				cfg.Filesystems.Disks["local"] = cfg.Filesystems.Disks["s3"]
+				if cfg.App.Env == config.Production {
+					if disk, ok := cfg.Filesystems.Disks["s3"].(config.S3Disk); ok {
+						disk.Bucket = env.Require("AWS_BACKUP_BUCKET")
+						cfg.Filesystems.Disks["backups"] = disk
+					}
+				}
 			}
 		},
 		Register: func(app *laravel.Registrar) error {
@@ -54,7 +61,20 @@ func Options() laravel.Options {
 					m.TrustedHeaders = []string{"X-Forwarded-For", "X-Forwarded-Proto"}
 				})
 			}
-			app.Packages(backups(app.Config().App.Env))
+			cfg := app.Config()
+			if cfg.Mail.Mailer == "cloudflare" {
+				app.Mailer("cloudflare", mails.Cloudflare{
+					AccountID: app.Env().Require("CLOUDFLARE_MAIL_ACCOUNT_ID"),
+					Token:     app.Env().Require("CLOUDFLARE_MAIL_TOKEN"),
+				})
+			}
+			if cfg.App.Env == config.Production && cfg.Filesystems.Default == "s3" {
+				backupBucket := strings.TrimSpace(app.Env().String("AWS_BACKUP_BUCKET"))
+				if backupBucket == "" || backupBucket == app.Env().String("AWS_BUCKET") {
+					return fmt.Errorf("production requires a separate AWS_BACKUP_BUCKET")
+				}
+			}
+			app.Packages(backups(cfg.App.Env, cfg.Filesystems.Default))
 			return nil
 		},
 		Routes: laravel.Routes{
@@ -111,13 +131,17 @@ func Options() laravel.Options {
 	}
 }
 
-func backups(env config.Environment) laravel.Package {
+func backups(env config.Environment, disk string) laravel.Package {
 	return backup.New(func(cfg *backup.Config) {
 		if cfg.Name == "" {
 			cfg.Name = "familyfund"
 		}
 		if env == config.Staging {
 			cfg.Disks = []string{"s3"}
+			cfg.Files.Include = []string{}
+		}
+		if env == config.Production && disk == "s3" {
+			cfg.Disks = []string{"backups"}
 			cfg.Files.Include = []string{}
 		}
 		cfg.ResolveDisk = func(ctx context.Context, name string) (backup.Disk, error) {

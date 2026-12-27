@@ -320,7 +320,7 @@ func TestApproveResumesPausedConversation(t *testing.T) {
 
 func TestTranscribeReturnsText(t *testing.T) {
 	fx := setupFixture(t, true)
-	aitest.FakeTranscriptions(fx.client).Respond("How much is in the fund?")
+	aitest.FakeTranscriptions(fx.client).Respond("Family Fund, how much is in the family fund? Family Funds")
 
 	var body bytes.Buffer
 	mw := multipart.NewWriter(&body)
@@ -352,8 +352,8 @@ func TestTranscribeReturnsText(t *testing.T) {
 	if err := json.Unmarshal([]byte(res.Body), &payload); err != nil {
 		t.Fatalf("unmarshal transcription response: %v (body=%s)", err, res.Body)
 	}
-	if payload.Text != "How much is in the fund?" {
-		t.Fatalf("text = %q, want %q", payload.Text, "How much is in the fund?")
+	if want := "FamilyFund, how much is in the family fund? Family Funds"; payload.Text != want {
+		t.Fatalf("text = %q, want %q", payload.Text, want)
 	}
 }
 

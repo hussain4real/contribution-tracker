@@ -53,8 +53,27 @@ func TestPaystackWebhookSignatureCheck(t *testing.T) {
 
 	client.WithHeader("X-Paystack-Signature", sig).
 		PostBody("/webhooks/paystack", "application/json", payload).
-		AssertAccepted()
+		AssertOK()
 
+	queued.AssertPushed(func(job queuetest.Job[jobs.ProcessPaystackWebhook]) bool {
+		return job.Job.Payload["event"] == "charge.success"
+	})
+}
+
+func TestPaystackAcknowledgesTimestampedWebhookAfterQueuing(t *testing.T) {
+	const secret = "whsec_test_only"
+	client := newDefaultClient(t)
+	services.From(client.Context()).Paystack = paystack.NewClient(paystack.Config{WebhookSigningSecret: secret})
+	queued := queuetest.New(client)
+	payload := []byte(`{"event":"charge.success","data":{"reference":"test"}}`)
+	timestamp := strconv.FormatInt(time.Now().Unix(), 10)
+	mac := hmac.New(sha512.New, []byte(secret))
+	mac.Write([]byte(timestamp + "."))
+	mac.Write(payload)
+	signature := "t=" + timestamp + ",v1=whk_test:" + hex.EncodeToString(mac.Sum(nil))
+	client.WithHeader("Paystack-Signature", signature).
+		PostBody("/webhooks/paystack", "application/json", payload).
+		AssertOK()
 	queued.AssertPushed(func(job queuetest.Job[jobs.ProcessPaystackWebhook]) bool {
 		return job.Job.Payload["event"] == "charge.success"
 	})

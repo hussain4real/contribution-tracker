@@ -5,11 +5,15 @@ import (
 	"log/slog"
 	"net/http"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
 	"go.laravel.com/ai"
+	"go.laravel.com/config"
 )
+
+var spokenBrand = regexp.MustCompile(`\bFamily Fund\b`)
 
 const (
 	MinTranscriptionAudioBytes  = 4096
@@ -156,13 +160,21 @@ func TranscribeAudio(ctx context.Context, data []byte, filename, mimeType string
 	if cfg.model != "" {
 		req = req.Model(cfg.model)
 	}
+	model := cfg.model
+	if model == "" {
+		model = config.From(ctx).AI.OpenAI.TranscriptionModel
+	}
+	if strings.HasPrefix(model, "gpt-transcribe") {
+		req = req.ProviderOption("openai", "prompt", "A voice message for FamilyFund, an app for tracking family contributions and expenses.").
+			ProviderOption("openai", "keywords[]", "FamilyFund")
+	}
 
 	res, err := req.Run(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	text := strings.TrimSpace(res.Text)
+	text := spokenBrand.ReplaceAllString(strings.TrimSpace(res.Text), "FamilyFund")
 	slog.InfoContext(ctx, "AI Transcription completed",
 		"provider", res.Provider,
 		"model", res.Model,
