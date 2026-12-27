@@ -5158,7 +5158,7 @@ func TestScheduleStoreRejectsEmptyAuthorizedBranchScope(t *testing.T) {
 			"format":      "csv",
 			"frequency":   "monthly",
 			"timezone":    "UTC",
-			"next_run_at": "2026-04-01T08:00",
+			"next_run_at": time.Now().UTC().Add(24 * time.Hour).Format("2006-01-02T15:04"),
 			"channels":    []string{"email"},
 			"recipients":  []string{"ops@familyfund.test"},
 			"filters":     filters,
@@ -5240,7 +5240,7 @@ func TestScheduleStoreRequiresOwnedMemberForMemberStatement(t *testing.T) {
 			"format":      "csv",
 			"frequency":   "monthly",
 			"timezone":    "UTC",
-			"next_run_at": "2026-04-01T08:00",
+			"next_run_at": time.Now().UTC().Add(24 * time.Hour).Format("2006-01-02T15:04"),
 			"channels":    []string{"email"},
 			"recipients":  []string{"member@familyfund.test"},
 			"filters":     filters,
@@ -5356,4 +5356,86 @@ func TestContributionReviewExcludesUncategorizedAndZeroObligationMembers(t *test
 	if res.Summary.MemberCount != 1 || res.Summary.TotalExpected != 5000 || res.Summary.StatusCounts["unpaid"] != 1 {
 		t.Fatalf("unexpected review summary: %+v", res.Summary)
 	}
+}
+
+func TestScheduleStoreRequiresSchedulesManageAndFutureRunTime(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "Schedule Auth Family", planID: &plan.ID})
+	admin, _ := createUser(t, client, userOpts{name: "Sched Auth Admin", role: enums.RoleAdmin, family: &fam})
+
+	readOnlyRole := models.FamilyRole{
+		FamilyID:    fam.ID,
+		Name:        "Read Only Reporter",
+		Slug:        "read-only-reporter",
+		IsSystem:    false,
+		AllBranches: boolPtr(true),
+		Permissions: db.JSON[[]string]{V: []string{string(enums.FamilyPermissionReportsView)}},
+	}
+	if err := model.Create(ctx, &readOnlyRole); err != nil {
+		t.Fatalf("create readOnlyRole: %v", err)
+	}
+	readOnly, readOnlyMem := createUser(t, client, userOpts{name: "Read Only User", role: enums.RoleFinancialSecretary, family: &fam})
+	if err := model.Update(ctx, readOnlyMem, db.Values{"family_role_id": readOnlyRole.ID}); err != nil {
+		t.Fatalf("assign readOnlyRole: %v", err)
+	}
+
+	futureRun := time.Now().UTC().Add(24 * time.Hour).Format("2006-01-02T15:04")
+	pastRun := time.Now().UTC().Add(-24 * time.Hour).Format("2006-01-02T15:04")
+	schedURL := "/f/" + fam.Slug + "/reports/schedules"
+	fromURL := "/f/" + fam.Slug + "/reports"
+	payload := func(name, nextRun string) map[string]any {
+		return map[string]any{
+			"name":        name,
+			"report_type": "contribution_register",
+			"format":      "csv",
+			"frequency":   "monthly",
+			"timezone":    "UTC",
+			"next_run_at": nextRun,
+			"channels":    []string{"email"},
+			"recipients":  []string{"ops@familyfund.test"},
+			"filters":     map[string]any{},
+		}
+	}
+
+	// Read-only reports.view role without schedules.manage cannot create a schedule.
+	client.ActingAs(&readOnly).
+		From(fromURL).
+		PostJSON(schedURL, payload("Unauthorized Schedule", futureRun)).
+		AssertForbidden()
+
+	// Past next_run_at is rejected.
+	pastRes := client.ActingAs(&admin).
+		From(fromURL).
+		PostJSON(schedURL, payload("Past Schedule", pastRun)).
+		AssertStatus(http.StatusUnprocessableEntity)
+	if !strings.Contains(pastRes.Body, `"next_run_at"`) {
+		t.Fatalf("expected next_run_at validation error for past timestamp, got: %s", pastRes.Body)
+	}
+
+	cnt, err := model.Query[models.ReportSchedule]().WhereEq("family_id", fam.ID).Count(ctx)
+	if err != nil || cnt != 0 {
+		t.Fatalf("expected 0 schedules after rejected requests, got %d (err=%v)", cnt, err)
+	}
+
+	// Authorized admin with a future run time succeeds.
+	client.ActingAs(&admin).
+		From(fromURL).
+		PostJSON(schedURL, payload("Valid Future Schedule", futureRun)).
+		AssertRedirectBackWithoutErrors()
+
+	saved, err := model.Query[models.ReportSchedule]().
+		WhereEq("family_id", fam.ID).
+		WhereEq("name", "Valid Future Schedule").
+		First(ctx)
+	if err != nil {
+		t.Fatalf("find saved schedule: %v", err)
+	}
+
+	// Read-only reports.view role cannot delete the schedule either.
+	client.ActingAs(&readOnly).
+		Delete(schedURL + "/" + strconv.FormatInt(saved.ID, 10)).
+		AssertForbidden()
 }

@@ -62,6 +62,7 @@ interface ReportsIndexProps {
     frequencies: OptionItem[];
     members: MemberOption[];
     schedules: ScheduleItem[];
+    can_manage_schedules?: boolean;
 }
 
 const MONTHS = [
@@ -79,6 +80,15 @@ const MONTHS = [
     { value: 12, label: 'December' },
 ];
 
+function defaultNextRunAt(): string {
+    const d = new Date();
+    d.setDate(d.getDate() + 1);
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}T09:00`;
+}
+
 export default function ReportsIndex({
     years,
     current_year,
@@ -89,6 +99,7 @@ export default function ReportsIndex({
     frequencies,
     members,
     schedules,
+    can_manage_schedules = true,
 }: ReportsIndexProps) {
     const { family, branches } = useAppProps();
     const slug = family?.slug ?? '';
@@ -106,7 +117,7 @@ export default function ReportsIndex({
         format: formats[0]?.value ?? 'pdf',
         frequency: frequencies[0]?.value ?? 'monthly',
         timezone: 'Africa/Lagos',
-        next_run_at: `${current_year}-${String(current_month).padStart(2, '0')}-01T09:00`,
+        next_run_at: defaultNextRunAt(),
         channels: ['email'] as string[],
         recipients_text: '',
         member_id: '',
@@ -150,6 +161,7 @@ export default function ReportsIndex({
             onSuccess: () => {
                 setShowSchedule(false);
                 scheduleForm.reset();
+                scheduleForm.setData('next_run_at', defaultNextRunAt());
             },
         });
     };
@@ -169,15 +181,18 @@ export default function ReportsIndex({
                 title="Reports & exports"
                 description="Review monthly and annual contribution summaries, download audit-ready exports, or automate recurring report delivery."
                 actions={
-                    <Button
-                        onClick={() => {
-                            scheduleForm.clearErrors();
-                            setShowSchedule(true);
-                        }}
-                        leftIcon={<Plus className="h-4 w-4" aria-hidden="true" />}
-                    >
-                        New schedule
-                    </Button>
+                    can_manage_schedules && (
+                        <Button
+                            onClick={() => {
+                                scheduleForm.clearErrors();
+                                scheduleForm.setData('next_run_at', defaultNextRunAt());
+                                setShowSchedule(true);
+                            }}
+                            leftIcon={<Plus className="h-4 w-4" aria-hidden="true" />}
+                        >
+                            New schedule
+                        </Button>
+                    )
                 }
             />
 
@@ -391,18 +406,23 @@ export default function ReportsIndex({
                                             </Badge>
                                         </TableCell>
                                         <TableCell className="text-right">
-                                            <Button
-                                                variant="ghost"
-                                                size="sm"
-                                                aria-label={`Delete ${s.name}`}
-                                                onClick={() =>
-                                                    router.delete(routes.family.reports.scheduleDestroy(slug, s.id), {
-                                                        preserveScroll: true,
-                                                    })
-                                                }
-                                            >
-                                                <Trash2 className="h-4 w-4 text-destructive" aria-hidden="true" />
-                                            </Button>
+                                            {can_manage_schedules && (
+                                                <Button
+                                                    variant="ghost"
+                                                    size="sm"
+                                                    aria-label={`Delete ${s.name}`}
+                                                    onClick={() =>
+                                                        router.delete(
+                                                            routes.family.reports.scheduleDestroy(slug, s.id),
+                                                            {
+                                                                preserveScroll: true,
+                                                            },
+                                                        )
+                                                    }
+                                                >
+                                                    <Trash2 className="h-4 w-4 text-destructive" aria-hidden="true" />
+                                                </Button>
+                                            )}
                                         </TableCell>
                                     </TableRow>
                                 ))}

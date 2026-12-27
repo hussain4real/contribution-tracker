@@ -171,15 +171,16 @@ func Index(r *web.Request) *web.Response {
 	}
 
 	return inertia.Render("Reports/Index", inertia.Props{
-		"years":              years,
-		"current_year":       currentYear,
-		"current_month":      int(now.Month()),
-		"selected_branch_id": query.BranchID,
-		"report_types":       reportTypes,
-		"formats":            formats,
-		"frequencies":        frequencies,
-		"members":            members,
-		"schedules":          schedules,
+		"years":                years,
+		"current_year":         currentYear,
+		"current_month":        int(now.Month()),
+		"selected_branch_id":   query.BranchID,
+		"report_types":         reportTypes,
+		"formats":              formats,
+		"frequencies":          frequencies,
+		"members":              members,
+		"schedules":            schedules,
+		"can_manage_schedules": user.HasFamilyPermission(enums.FamilyPermissionSchedulesManage, family),
 	})
 }
 
@@ -585,6 +586,9 @@ func ScheduleStore(r *web.Request) *web.Response {
 	if resp != nil {
 		return resp
 	}
+	if !user.HasFamilyPermission(enums.FamilyPermissionSchedulesManage, family) {
+		return web.Abort(http.StatusForbidden)
+	}
 
 	form, err := r.Validate[StoreScheduleForm]()
 	if err != nil {
@@ -602,6 +606,11 @@ func ScheduleStore(r *web.Request) *web.Response {
 	if !freq.Valid() {
 		return web.Invalid("frequency", "Select a valid schedule frequency.")
 	}
+	for _, ch := range form.Channels {
+		if ch != "email" && ch != "whatsapp" {
+			return web.Invalid("channels", "Select valid delivery channels.")
+		}
+	}
 	loc, err := time.LoadLocation(form.Timezone)
 	if err != nil {
 		return web.Invalid("timezone", "Enter a valid timezone.")
@@ -612,6 +621,9 @@ func ScheduleStore(r *web.Request) *web.Response {
 		if err != nil {
 			return web.Invalid("next_run_at", "Enter a valid next run date and time.")
 		}
+	}
+	if nextRunLocal.UTC().Before(date.Now(r).UTC()) {
+		return web.Invalid("next_run_at", "The next run at field must be a date after or equal to now.")
 	}
 
 	filters := form.Filters

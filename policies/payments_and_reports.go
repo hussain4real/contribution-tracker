@@ -76,7 +76,14 @@ func ViewAnyReportSchedule() auth.Ability[models.User] {
 }
 
 func CreateReportSchedule() auth.Ability[models.User] {
-	return ViewAnyReportSchedule()
+	return func(ctx context.Context, user *models.User) error {
+		fid, ok := activeFamilyID(user)
+		if !ok {
+			return auth.Allow(user.Role.CanGenerateReports())
+		}
+		m, err := membershipForFamily(ctx, user, fid)
+		return allowOrErr(m != nil && membershipHasPermission(m, enums.FamilyPermissionSchedulesManage), err)
+	}
 }
 
 func DeleteReportSchedule(schedule *models.ReportSchedule) auth.Ability[models.User] {
@@ -86,7 +93,7 @@ func DeleteReportSchedule(schedule *models.ReportSchedule) auth.Ability[models.U
 			return auth.Allow(false)
 		}
 		m, err := membershipForFamily(ctx, user, schedule.FamilyID)
-		return allowOrErr(m != nil && m.Role.CanGenerateReports(), err)
+		return allowOrErr(m != nil && membershipHasPermission(m, enums.FamilyPermissionSchedulesManage), err)
 	}
 }
 
