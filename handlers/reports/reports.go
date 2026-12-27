@@ -242,12 +242,13 @@ func Monthly(r *web.Request) *web.Response {
 
 	monthDate := time.Date(year, time.Month(month), 1, 0, 0, 0, 0, time.UTC)
 	return inertia.Render("Reports/Monthly", inertia.Props{
-		"year":        year,
-		"month":       month,
-		"month_name":  monthDate.Format("January"),
-		"summary":     review.Summary,
-		"by_category": byCategory,
-		"members":     review.Rows,
+		"year":               year,
+		"month":              month,
+		"month_name":         monthDate.Format("January"),
+		"selected_branch_id": query.BranchID,
+		"summary":            review.Summary,
+		"by_category":        byCategory,
+		"members":            review.Rows,
 	})
 }
 
@@ -371,8 +372,9 @@ func Annual(r *web.Request) *web.Response {
 	}
 
 	return inertia.Render("Reports/Annual", inertia.Props{
-		"year":              year,
-		"monthly_breakdown": monthly,
+		"year":               year,
+		"selected_branch_id": query.BranchID,
+		"monthly_breakdown":  monthly,
 		"total": map[string]any{
 			"expected":        totalExpected,
 			"collected":       totalCollected,

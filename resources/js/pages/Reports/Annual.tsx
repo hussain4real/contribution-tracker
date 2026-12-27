@@ -50,18 +50,28 @@ interface CategoryBreakdown {
 
 interface AnnualReportProps {
     year: number;
+    selected_branch_id?: number | null;
     monthly_breakdown: MonthlyRow[];
     total: AnnualTotal;
     by_category: Record<string, CategoryBreakdown>;
 }
 
-export default function ReportsAnnual({ year, monthly_breakdown, total, by_category }: AnnualReportProps) {
+export default function ReportsAnnual({
+    year,
+    selected_branch_id,
+    monthly_breakdown,
+    total,
+    by_category,
+}: AnnualReportProps) {
     const { family } = useAppProps();
     const slug = family?.slug ?? '';
     const currency = family?.currency ?? 'NGN';
 
     const goYear = (nextYear: number) => {
-        router.get(routes.family.reports.annual(slug), { year: nextYear });
+        router.get(routes.family.reports.annual(slug), {
+            year: nextYear,
+            ...(selected_branch_id ? { branch_id: selected_branch_id } : {}),
+        });
     };
 
     const categories = Object.entries(by_category ?? {});
@@ -72,7 +82,9 @@ export default function ReportsAnnual({ year, monthly_breakdown, total, by_categ
             <PageHeader
                 title={`Annual report — ${year}`}
                 description="Twelve-month contribution performance, collection rates, and category totals."
-                backHref={routes.family.reports.index(slug)}
+                backHref={routes.withQuery(routes.family.reports.index(slug), {
+                    branch_id: selected_branch_id ?? undefined,
+                })}
                 backLabel="Back to reports"
                 actions={
                     <div className="flex flex-wrap items-center gap-2">
@@ -97,6 +109,7 @@ export default function ReportsAnnual({ year, monthly_breakdown, total, by_categ
                                 type: 'contribution_register',
                                 format: 'csv',
                                 year,
+                                branch_id: selected_branch_id ?? undefined,
                             })}
                             className={buttonClasses({ variant: 'primary', size: 'sm' })}
                         >
@@ -133,6 +146,7 @@ export default function ReportsAnnual({ year, monthly_breakdown, total, by_categ
                                     href={routes.withQuery(routes.family.reports.monthly(slug), {
                                         year,
                                         month: m.month,
+                                        branch_id: selected_branch_id ?? undefined,
                                     })}
                                     className="group flex flex-col items-center gap-1.5"
                                     title={`${m.month_name}: ${formatCurrency(m.collected, currency)} / ${formatCurrency(m.expected, currency)}`}
@@ -189,6 +203,7 @@ export default function ReportsAnnual({ year, monthly_breakdown, total, by_categ
                                             href={routes.withQuery(routes.family.reports.monthly(slug), {
                                                 year,
                                                 month: m.month,
+                                                branch_id: selected_branch_id ?? undefined,
                                             })}
                                             className="text-primary hover:underline"
                                         >

@@ -58,6 +58,7 @@ interface MonthlyReportProps {
     year: number;
     month: number;
     month_name: string;
+    selected_branch_id?: number | null;
     summary: ReviewSummary;
     by_category: Record<string, CategoryBreakdown>;
     members: ReviewMemberRow[];
@@ -76,7 +77,15 @@ function paymentBadgeVariant(status: string): BadgeVariant {
     }
 }
 
-export default function ReportsMonthly({ year, month, month_name, summary, by_category, members }: MonthlyReportProps) {
+export default function ReportsMonthly({
+    year,
+    month,
+    month_name,
+    selected_branch_id,
+    summary,
+    by_category,
+    members,
+}: MonthlyReportProps) {
     const { family } = useAppProps();
     const slug = family?.slug ?? '';
     const currency = family?.currency ?? 'NGN';
@@ -86,6 +95,7 @@ export default function ReportsMonthly({ year, month, month_name, summary, by_ca
         router.get(routes.family.reports.monthly(slug), {
             year: d.getUTCFullYear(),
             month: d.getUTCMonth() + 1,
+            ...(selected_branch_id ? { branch_id: selected_branch_id } : {}),
         });
     };
 
@@ -96,7 +106,9 @@ export default function ReportsMonthly({ year, month, month_name, summary, by_ca
             <PageHeader
                 title={`${month_name} ${year}`}
                 description="Monthly contribution collection summary broken down by category and member."
-                backHref={routes.family.reports.index(slug)}
+                backHref={routes.withQuery(routes.family.reports.index(slug), {
+                    branch_id: selected_branch_id ?? undefined,
+                })}
                 backLabel="Back to reports"
                 actions={
                     <div className="flex flex-wrap items-center gap-2">
@@ -122,6 +134,7 @@ export default function ReportsMonthly({ year, month, month_name, summary, by_ca
                                 format: 'csv',
                                 year,
                                 month,
+                                branch_id: selected_branch_id ?? undefined,
                             })}
                             className={buttonClasses({ variant: 'primary', size: 'sm' })}
                         >

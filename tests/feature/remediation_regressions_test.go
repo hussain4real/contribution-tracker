@@ -4699,3 +4699,74 @@ func TestApprovePaymentProofRejectsUnreadyDocument(t *testing.T) {
 		t.Fatalf("expected 1 payment batch after approving ready proof, got %d (err=%v)", batchCount, err)
 	}
 }
+
+func TestMonthlyAndAnnualReportsExposeSelectedBranchIDForExports(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "Branch Reports Family", planID: &plan.ID})
+	if err := model.Update(ctx, &fam, db.Values{"branches_enabled": true}); err != nil {
+		t.Fatalf("enable branches: %v", err)
+	}
+
+	branchA := models.FamilyBranch{FamilyID: fam.ID, Name: "Head Office", Slug: "head-office", IsHeadOffice: true}
+	branchB := models.FamilyBranch{FamilyID: fam.ID, Name: "Lekki Branch", Slug: "lekki-branch", IsHeadOffice: false}
+	if err := model.Create(ctx, &branchA); err != nil {
+		t.Fatalf("create branchA: %v", err)
+	}
+	if err := model.Create(ctx, &branchB); err != nil {
+		t.Fatalf("create branchB: %v", err)
+	}
+
+	admin, _ := createUser(t, client, userOpts{name: "Branch Report Admin", role: enums.RoleAdmin, family: &fam})
+	memberA, memA := createUser(t, client, userOpts{name: "Alpha Branch Member", role: enums.RoleMember, family: &fam})
+	memberB, memB := createUser(t, client, userOpts{name: "Beta Branch Member", role: enums.RoleMember, family: &fam})
+	if err := model.Update(ctx, memA, db.Values{"primary_branch_id": branchA.ID}); err != nil {
+		t.Fatalf("assign memA branch: %v", err)
+	}
+	if err := model.Update(ctx, memB, db.Values{"primary_branch_id": branchB.ID}); err != nil {
+		t.Fatalf("assign memB branch: %v", err)
+	}
+
+	cA := createContribution(t, client, fam, memberA, 2026, 3, 4000)
+	cB := createContribution(t, client, fam, memberB, 2026, 3, 9000)
+	if err := model.Update(ctx, &cA, db.Values{"branch_id": branchA.ID}); err != nil {
+		t.Fatalf("set cA branch: %v", err)
+	}
+	if err := model.Update(ctx, &cB, db.Values{"branch_id": branchB.ID}); err != nil {
+		t.Fatalf("set cB branch: %v", err)
+	}
+
+	bIDStr := strconv.FormatInt(branchB.ID, 10)
+	client.ActingAs(&admin).
+		Get("/f/" + fam.Slug + "/reports/monthly?year=2026&month=3&branch_id=" + bIDStr).
+		AssertOK().
+		AssertInertia("Reports/Monthly").
+		AssertInertiaMatches(func(props *webtest.JSON) {
+			props.Equals("selected_branch_id", float64(branchB.ID)).
+				Scope("summary", func(s *webtest.JSON) {
+					s.Equals("total_expected", float64(9000)).Etc()
+				}).
+				Etc()
+		})
+
+	client.ActingAs(&admin).
+		Get("/f/" + fam.Slug + "/reports/annual?year=2026&branch_id=" + bIDStr).
+		AssertOK().
+		AssertInertia("Reports/Annual").
+		AssertInertiaMatches(func(props *webtest.JSON) {
+			props.Equals("selected_branch_id", float64(branchB.ID)).
+				Scope("total", func(tot *webtest.JSON) {
+					tot.Equals("expected", float64(9000)).Etc()
+				}).
+				Etc()
+		})
+
+	exportRes := client.ActingAs(&admin).
+		Get("/f/" + fam.Slug + "/reports/export?type=contribution_register&format=csv&year=2026&month=3&branch_id=" + bIDStr).
+		AssertOK()
+	if !strings.Contains(exportRes.Body, "Beta Branch Member") || strings.Contains(exportRes.Body, "Alpha Branch Member") {
+		t.Fatalf("expected branch-scoped CSV to include only Beta Branch Member, got:\n%s", exportRes.Body)
+	}
+}
