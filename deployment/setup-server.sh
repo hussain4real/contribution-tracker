@@ -12,7 +12,6 @@ base=/srv/familyfund-staging
 config=/etc/familyfund-staging
 site=staging.familyfunds.app
 tls=/etc/nginx/tls
-htpasswd=/etc/nginx/.htpasswd-familyfund-staging
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
@@ -23,7 +22,7 @@ read -r keytype keydata _ < "$1"
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-apt-get install -y ca-certificates curl openssl nginx apache2-utils postgresql postgresql-client \
+apt-get install -y ca-certificates curl openssl nginx postgresql postgresql-client \
     sudo snapd dbus-user-session fonts-liberation fonts-noto-core python3.12 python3.12-venv
 systemctl enable --now postgresql nginx snapd.socket
 snap wait system seed.loaded
@@ -111,11 +110,6 @@ install -o root -g root -m 0440 "$tmp/sudoers" /etc/sudoers.d/familyfund-staging
 systemctl daemon-reload
 systemctl enable familyfund-staging-web.service familyfund-staging-queue.service familyfund-staging-schedule.timer
 
-if [[ ! -s $htpasswd ]]; then
-    htpasswd -cB "$htpasswd" staging
-fi
-chown root:www-data "$htpasswd"
-chmod 0640 "$htpasswd"
 chmod 0600 "$tls/$site.key"
 if [[ ! -s $tls/cloudflare-origin-rsa.pem ]]; then
     curl -fsS --retry 3 https://developers.cloudflare.com/ssl/static/origin_ca_rsa_root.pem -o "$tmp/ca"
