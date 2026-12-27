@@ -183,7 +183,7 @@ func createUserViaInvitation(ctx context.Context, form RegisterForm, hashedPassw
 	now := date.Now(ctx).UTC()
 	token := strings.TrimSpace(form.InvitationToken)
 
-	invitation, err := model.Query[models.FamilyInvitation]().
+	initialInv, err := model.Query[models.FamilyInvitation]().
 		WhereEq("token", token).
 		WhereNull("accepted_at").
 		WhereGt("expires_at", now).
@@ -196,7 +196,8 @@ func createUserViaInvitation(ctx context.Context, form RegisterForm, hashedPassw
 	}
 
 	family, err := model.Query[models.Family]().
-		WhereEq("id", invitation.FamilyID).
+		WhereEq("id", initialInv.FamilyID).
+		LockForUpdate().
 		First(ctx)
 	if _, missing := errors.AsType[*db.NotFoundError](err); missing {
 		return models.User{}, &web.Error{Status: http.StatusForbidden, Message: "This family is unavailable."}
@@ -206,6 +207,19 @@ func createUserViaInvitation(ctx context.Context, form RegisterForm, hashedPassw
 	}
 	if family.IsArchived() || family.IsSuspended() {
 		return models.User{}, &web.Error{Status: http.StatusForbidden, Message: "This family is unavailable."}
+	}
+
+	invitation, err := model.Query[models.FamilyInvitation]().
+		WhereEq("id", initialInv.ID).
+		WhereNull("accepted_at").
+		WhereGt("expires_at", now).
+		LockForUpdate().
+		First(ctx)
+	if _, missing := errors.AsType[*db.NotFoundError](err); missing {
+		return models.User{}, inputError("invitation_token", "This invitation link is invalid or has expired.")
+	}
+	if err != nil {
+		return models.User{}, err
 	}
 
 	access, err := familymw.ResolveFamilyAccess(ctx, &family)

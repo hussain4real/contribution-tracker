@@ -3319,3 +3319,189 @@ func TestGoalProgressRespectsGoalReportingWindow(t *testing.T) {
 		t.Fatalf("Upcoming Net Savings = (%d, %.1f%%), want (0, 0.0%%)", got.CurrentAmount, got.ProgressPct)
 	}
 }
+
+func TestInvitationAcceptanceRejectsArchivedAndSuspendedFamilies(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+
+	plan := createOrganizationPlan(t, client)
+	homeFam := createFamily(t, client, familyOpts{name: "Home Inv Family", planID: &plan.ID})
+	invitee, _ := createUser(t, client, userOpts{name: "Invitee User", email: "invitee@familyfund.test", role: enums.RoleMember, family: &homeFam})
+
+	archivedFam := createFamily(t, client, familyOpts{name: "Archived Inv Family", planID: &plan.ID, archived: true})
+	suspendedFam := createFamily(t, client, familyOpts{name: "Suspended Inv Family", planID: &plan.ID, suspended: true})
+
+	expires := time.Now().UTC().Add(48 * time.Hour)
+	email := invitee.Email
+	archInv := models.FamilyInvitation{
+		FamilyID:       archivedFam.ID,
+		Email:          &email,
+		DeliveryMethod: enums.InvitationDeliveryMethodEmail,
+		Role:           enums.RoleMember,
+		Token:          "tok-archived-" + uuid.New().String()[:8],
+		ExpiresAt:      expires,
+	}
+	if err := model.Create(ctx, &archInv); err != nil {
+		t.Fatalf("create archInv: %v", err)
+	}
+	suspInv := models.FamilyInvitation{
+		FamilyID:       suspendedFam.ID,
+		Email:          &email,
+		DeliveryMethod: enums.InvitationDeliveryMethodEmail,
+		Role:           enums.RoleMember,
+		Token:          "tok-suspended-" + uuid.New().String()[:8],
+		ExpiresAt:      expires,
+	}
+	if err := model.Create(ctx, &suspInv); err != nil {
+		t.Fatalf("create suspInv: %v", err)
+	}
+
+	// Authenticated matching user cannot accept invitations for archived or suspended families.
+	for _, tc := range []struct {
+		name string
+		fam  models.Family
+		inv  models.FamilyInvitation
+	}{
+		{"archived", archivedFam, archInv},
+		{"suspended", suspendedFam, suspInv},
+	} {
+		client.WithoutRedirects().ActingAs(&invitee).
+			Get("/invitations/" + tc.inv.Token + "/accept").
+			AssertStatus(http.StatusFound).
+			AssertRedirect("/")
+		client.AssertDatabaseMissing("family_members", db.Values{
+			"family_id": tc.fam.ID,
+			"user_id":   invitee.ID,
+		})
+		reloadedInv, err := model.Find[models.FamilyInvitation](ctx, tc.inv.ID)
+		if err != nil {
+			t.Fatalf("reload %s inv: %v", tc.name, err)
+		}
+		if reloadedInv.AcceptedAt != nil {
+			t.Fatalf("%s invitation should remain unaccepted, got %v", tc.name, reloadedInv.AcceptedAt)
+		}
+	}
+
+	reloadedInvitee, err := model.Find[models.User](ctx, invitee.ID)
+	if err != nil {
+		t.Fatalf("reload invitee: %v", err)
+	}
+	if reloadedInvitee.CurrentFamilyID == nil || *reloadedInvitee.CurrentFamilyID != homeFam.ID {
+		t.Fatalf("invitee current_family_id = %v, want %d", reloadedInvitee.CurrentFamilyID, homeFam.ID)
+	}
+
+	// Unauthenticated visitor also redirects instead of seeing AcceptInvitation for archived family.
+	client.WithoutRedirects().Get("/invitations/" + archInv.Token + "/accept").
+		AssertStatus(http.StatusFound).
+		AssertRedirect("/")
+}
+
+func TestInvitationRegistrationLocksAndRejectsReusedWhatsAppInvite(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+	mailtest.New(client)
+
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "WA Invite Family", planID: &plan.ID})
+	_, _ = createUser(t, client, userOpts{role: enums.RoleAdmin, family: &fam})
+
+	phone := "+2348099998888"
+	expires := time.Now().UTC().Add(48 * time.Hour)
+	waInv := models.FamilyInvitation{
+		FamilyID:       fam.ID,
+		DeliveryMethod: enums.InvitationDeliveryMethodWhatsApp,
+		WhatsappPhone:  &phone,
+		Role:           enums.RoleMember,
+		Token:          "tok-wa-lock-" + uuid.New().String()[:8],
+		ExpiresAt:      expires,
+	}
+	if err := model.Create(ctx, &waInv); err != nil {
+		t.Fatalf("create waInv: %v", err)
+	}
+
+	browser1 := client.NewBrowser().WithoutRedirects()
+	browser1.From("/register").
+		Post("/register", url.Values{
+			"name":                  {"First Invitee"},
+			"email":                 {"first.wa@familyfund.test"},
+			"password":              {"StrongPass123!@#"},
+			"password_confirmation": {"StrongPass123!@#"},
+			"invitation_token":      {waInv.Token},
+		}).
+		AssertStatus(http.StatusFound)
+
+	reloadedInv, err := model.Find[models.FamilyInvitation](ctx, waInv.ID)
+	if err != nil {
+		t.Fatalf("reload waInv: %v", err)
+	}
+	if reloadedInv.AcceptedAt == nil {
+		t.Fatal("expected waInv to be marked accepted after first registration")
+	}
+
+	// Second registration with a different email reusing the same WhatsApp token must be rejected.
+	browser2 := client.NewBrowser().WithoutRedirects()
+	browser2.From("/register").
+		Post("/register", url.Values{
+			"name":                  {"Second Invitee"},
+			"email":                 {"second.wa@familyfund.test"},
+			"password":              {"StrongPass123!@#"},
+			"password_confirmation": {"StrongPass123!@#"},
+			"invitation_token":      {waInv.Token},
+		}).
+		AssertRedirectBackWithErrors("invitation_token")
+	client.AssertDatabaseMissing("users", db.Values{"email": "second.wa@familyfund.test"})
+
+	// Registration against a family already at its member limit must fail and leave invite pending.
+	isActive := true
+	maxOne := int64(1)
+	feats := db.JSON[[]string]{V: plans.FreeFeatures()}
+	oneMemberPlan := models.PlatformPlan{
+		Slug:       "one-member-" + uuid.New().String()[:8],
+		Name:       "One Member",
+		IsActive:   &isActive,
+		MaxMembers: &maxOne,
+		Features:   &feats,
+		Price:      0,
+	}
+	if err := model.Create(ctx, &oneMemberPlan); err != nil {
+		t.Fatalf("create oneMemberPlan: %v", err)
+	}
+	fullFam := createFamily(t, client, familyOpts{name: "Full Cap Family", planID: &oneMemberPlan.ID})
+	past := time.Now().UTC().Add(-48 * time.Hour)
+	if err := model.Update(ctx, &fullFam, db.Values{"trial_ends_at": past}); err != nil {
+		t.Fatalf("expire fullFam trial: %v", err)
+	}
+	_, _ = createUser(t, client, userOpts{role: enums.RoleAdmin, family: &fullFam})
+
+	capEmail := "overflow@familyfund.test"
+	capInv := models.FamilyInvitation{
+		FamilyID:       fullFam.ID,
+		Email:          &capEmail,
+		DeliveryMethod: enums.InvitationDeliveryMethodEmail,
+		Role:           enums.RoleMember,
+		Token:          "tok-cap-" + uuid.New().String()[:8],
+		ExpiresAt:      expires,
+	}
+	if err := model.Create(ctx, &capInv); err != nil {
+		t.Fatalf("create capInv: %v", err)
+	}
+
+	browser3 := client.NewBrowser().WithoutRedirects()
+	browser3.From("/register").
+		Post("/register", url.Values{
+			"name":                  {"Overflow Member"},
+			"email":                 {capEmail},
+			"password":              {"StrongPass123!@#"},
+			"password_confirmation": {"StrongPass123!@#"},
+			"invitation_token":      {capInv.Token},
+		}).
+		AssertRedirectBackWithErrors("invitation")
+	client.AssertDatabaseMissing("users", db.Values{"email": capEmail})
+	reloadedCapInv, err := model.Find[models.FamilyInvitation](ctx, capInv.ID)
+	if err != nil {
+		t.Fatalf("reload capInv: %v", err)
+	}
+	if reloadedCapInv.AcceptedAt != nil {
+		t.Fatal("expected capInv to remain unaccepted")
+	}
+}

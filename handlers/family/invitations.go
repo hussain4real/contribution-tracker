@@ -275,6 +275,9 @@ func Accept(r *web.Request) *web.Response {
 		return web.Abort(http.StatusNotFound)
 	}
 	fam := inv.Family
+	if fam.IsArchived() || fam.IsSuspended() {
+		return redirectHome(r).With("error", "This family is currently unavailable.")
+	}
 	user := models.CurrentUser(r)
 
 	if user != nil && invitationMatchesUser(&inv, user) {
@@ -284,13 +287,22 @@ func Accept(r *web.Request) *web.Response {
 			if err != nil {
 				return err
 			}
+			if lockedFam.IsArchived() || lockedFam.IsSuspended() {
+				return errFamilyUnavailable
+			}
 			lockedInv, err := model.Query[models.FamilyInvitation]().
 				WhereEq("id", inv.ID).
 				WhereNull("accepted_at").
 				LockForUpdate().
 				First(ctx)
+			if errors.Is(err, sql.ErrNoRows) {
+				return errInvitationInvalid
+			}
 			if err != nil {
 				return err
+			}
+			if lockedInv.IsExpired(now) {
+				return errInvitationInvalid
 			}
 
 			existing, err := model.Query[models.FamilyMembership]().
@@ -316,6 +328,12 @@ func Accept(r *web.Request) *web.Response {
 			} else if err != nil {
 				return err
 			} else if existing.IsArchived() {
+				if msg, err := plans.MemberLimitError(ctx, &lockedFam); err != nil {
+					return err
+				} else if msg != nil {
+					limitMsg = *msg
+					return errMemberLimit
+				}
 				if err := model.Update(ctx, &existing, db.Values{
 					"archived_at": nil,
 					"updated_at":  now,
@@ -336,6 +354,12 @@ func Accept(r *web.Request) *web.Response {
 				"updated_at":  now,
 			})
 		})
+		if errors.Is(err, errFamilyUnavailable) {
+			return redirectHome(r).With("error", "This family is currently unavailable.")
+		}
+		if errors.Is(err, errInvitationInvalid) {
+			return redirectHome(r).With("error", "This invitation is no longer valid.")
+		}
 		if errors.Is(err, errMemberLimit) {
 			return redirectHome(r).With("error", limitMsg)
 		}
@@ -385,4 +409,8 @@ func redirectHome(r *web.Request) *web.Response {
 	return web.Redirect("/")
 }
 
-var errMemberLimit = errors.New("member limit reached")
+var (
+	errMemberLimit       = errors.New("member limit reached")
+	errFamilyUnavailable = errors.New("family unavailable")
+	errInvitationInvalid = errors.New("invitation no longer valid")
+)
