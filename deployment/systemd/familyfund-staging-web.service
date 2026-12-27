@@ -1,0 +1,23 @@
+[Unit]
+Description=FamilyFund staging HTTP
+After=network.target postgresql.service
+Wants=postgresql.service
+ConditionFileIsExecutable=/srv/familyfund-staging/current/app
+
+[Service]
+Type=exec
+User=familyfund-staging
+Group=familyfund-staging
+WorkingDirectory=/srv/familyfund-staging/current
+ExecStart=/srv/familyfund-staging/current/app
+MemoryMax=640M
+Environment=GOMEMLIMIT=320MiB
+UMask=0077
+KillSignal=SIGTERM
+KillMode=mixed
+TimeoutStopSec=35s
+Restart=on-failure
+RestartSec=3s
+
+[Install]
+WantedBy=multi-user.target

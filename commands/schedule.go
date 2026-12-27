@@ -54,6 +54,20 @@ func Schedule(ctx context.Context, s *schedule.Schedule) {
 		WithoutOverlapping().
 		OnOneRunner()
 
+	s.Command("backup:run --only-db --only-to-disk=s3 --isolated").
+		Name("backup-run-staging").
+		DailyAt("02:10").
+		Environments("staging").
+		WithoutOverlapping().
+		OnOneRunner()
+
+	s.Command("backup:clean --isolated").
+		Name("backup-clean-staging").
+		DailyAt("03:10").
+		Environments("staging").
+		WithoutOverlapping().
+		OnOneRunner()
+
 	// Asia/Qatar (UTC+3, no DST) production backup schedule.
 	qatar, err := time.LoadLocation("Asia/Qatar")
 	if err != nil {
