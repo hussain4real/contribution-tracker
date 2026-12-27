@@ -57,6 +57,8 @@ func TestPasskeyWellKnownEndpoint(t *testing.T) {
 func TestRegisterCreatesFamilyTrialAndThreeDefaultCategories(t *testing.T) {
 	client := newDefaultClient(t)
 	emails := mailtest.New(client)
+	start := time.Date(2026, time.August, 31, 9, 15, 0, 0, time.UTC)
+	client.TravelTo(start)
 
 	res := client.Post("/register", url.Values{
 		"name":                  {"Adaeze Okafor"},
@@ -88,9 +90,9 @@ func TestRegisterCreatesFamilyTrialAndThreeDefaultCategories(t *testing.T) {
 	if family.TrialStartedAt == nil || family.TrialEndsAt == nil {
 		t.Fatal("expected 6-month trial timestamps to be set on registration")
 	}
-	trialMonths := (family.TrialEndsAt.Year()-family.TrialStartedAt.Year())*12 + int(family.TrialEndsAt.Month()-family.TrialStartedAt.Month())
-	if trialMonths != 6 {
-		t.Errorf("trial length = %d months, want 6", trialMonths)
+	end := time.Date(2027, time.February, 28, 9, 15, 0, 0, time.UTC)
+	if !family.TrialStartedAt.Equal(start) || !family.TrialEndsAt.Equal(end) {
+		t.Errorf("got trial %v through %v, want %v through %v", family.TrialStartedAt, family.TrialEndsAt, start, end)
 	}
 
 	client.AssertDatabaseCount("family_categories", 3)

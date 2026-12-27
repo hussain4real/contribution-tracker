@@ -1,4 +1,4 @@
-package auth
+package registrations
 
 import (
 	"context"
@@ -25,9 +25,10 @@ import (
 	"app/enums"
 	"app/familymw"
 	"app/models"
+	"app/plans"
 )
 
-type RegisterForm struct {
+type StoreInput struct {
 	Name            string `json:"name"`
 	Email           string `json:"email" transform:"lowercase"`
 	Password        string `json:"password"`
@@ -35,7 +36,7 @@ type RegisterForm struct {
 	InvitationToken string `json:"invitation_token"`
 }
 
-func (f *RegisterForm) Rules() validation.Rules {
+func (f *StoreInput) Rules() validation.Rules {
 	return validation.For(f,
 		rule.Field(&f.Name, rule.Required, rule.Max(255)),
 		rule.Field(&f.Email, rule.Required, rule.Email, rule.Max(255), model.Unique[models.User]()),
@@ -45,7 +46,7 @@ func (f *RegisterForm) Rules() validation.Rules {
 	)
 }
 
-func RegisterCreate(r *web.Request) *web.Response {
+func Create(r *web.Request) *web.Response {
 	if !authflow.AllowRegistration() {
 		return web.Abort(http.StatusNotFound)
 	}
@@ -53,12 +54,12 @@ func RegisterCreate(r *web.Request) *web.Response {
 	return inertia.Render("auth/Register")
 }
 
-func RegisterStore(r *web.Request) *web.Response {
+func Store(r *web.Request) *web.Response {
 	if !authflow.AllowRegistration() {
 		return web.Abort(http.StatusNotFound)
 	}
 
-	form, err := r.Validate[RegisterForm]()
+	form, err := r.Validate[StoreInput]()
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -97,9 +98,8 @@ func RegisterStore(r *web.Request) *web.Response {
 	return authflow.RedirectHome(r, &user)
 }
 
-func createUserWithNewFamily(ctx context.Context, form RegisterForm, hashedPassword string) (models.User, error) {
-	now := date.Now(ctx).UTC()
-	trialEnds := now.AddDate(0, 6, 0)
+func createUserWithNewFamily(ctx context.Context, form StoreInput, hashedPassword string) (models.User, error) {
+	trial := plans.NewTrial(ctx)
 	familyName := strings.TrimSpace(form.FamilyName)
 	if familyName == "" {
 		familyName = "Family"
@@ -121,8 +121,8 @@ func createUserWithNewFamily(ctx context.Context, form RegisterForm, hashedPassw
 		DueDay:                    28,
 		SubscriptionStatus:        "free",
 		MemberFinancialVisibility: "summary",
-		TrialStartedAt:            &now,
-		TrialEndsAt:               &trialEnds,
+		TrialStartedAt:            &trial.TrialStartedAt,
+		TrialEndsAt:               &trial.TrialEndsAt,
 	}
 	if err := model.Create(ctx, &family); err != nil {
 		return models.User{}, err
@@ -179,7 +179,7 @@ func createUserWithNewFamily(ctx context.Context, form RegisterForm, hashedPassw
 	return user, nil
 }
 
-func createUserViaInvitation(ctx context.Context, form RegisterForm, hashedPassword string) (models.User, error) {
+func createUserViaInvitation(ctx context.Context, form StoreInput, hashedPassword string) (models.User, error) {
 	now := date.Now(ctx).UTC()
 	token := strings.TrimSpace(form.InvitationToken)
 
