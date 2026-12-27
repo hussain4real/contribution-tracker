@@ -1,0 +1,10 @@
+[Unit]
+ConditionPathExists=/etc/familyfund-production.live
+Description=Run the FamilyFund production scheduler every minute
+
+[Timer]
+OnCalendar=*-*-* *:*:00
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

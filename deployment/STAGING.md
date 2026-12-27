@@ -2,7 +2,7 @@
 
 Complete steps 1 to 4 **before merging `dev` into `staging`**. The merge starts the deployment. Keep the existing Cloudflare redirect until the new origin passes step 5.
 
-This setup starts with an empty PostgreSQL database. It does not import D1 records or copy existing R2 objects. Use synthetic staging data. Leave `main`, the apex, `www`, `cloudflare-staging`, the D1 services, and the existing GitHub environments unchanged.
+This setup starts with an empty PostgreSQL database. It does not import D1 records or copy existing R2 objects. For an existing installation, restore verified staging data separately. Leave `main`, the apex, `www`, `cloudflare-staging`, the D1 services, and the existing GitHub environments unchanged.
 
 ## 1. Prepare the CX23 and deploy key
 
@@ -19,7 +19,7 @@ ssh -o HostKeyAlgorithms=ssh-ed25519 "root@$SERVER_HOST" 'uname -m'
 ssh-keygen -t ed25519 -N '' -C github-familyfund-staging -f "$KEY"
 scp "$KEY.pub" "root@$SERVER_HOST:/root/github-staging.pub"
 git fetch origin dev
-git archive origin/dev deployment/setup-server.sh deployment/deploy-staging.sh \
+git archive origin/dev deployment/setup-server.sh deployment/deploy.sh \
 	deployment/systemd deployment/nginx/staging.familyfunds.app.conf deployment/.env.staging.example |
 	ssh "root@$SERVER_HOST" 'install -d -m 0700 /root/ff-setup && tar -xf - -C /root/ff-setup'
 ```
@@ -132,6 +132,6 @@ gh variable set STAGING_PRE_CUTOVER --repo "$REPO" --env hetzner-staging --body 
 
 ## Keep capacity separate on the shared CX23
 
-Only `familyfund-staging` is provisioned. The user slice caps the services, SSH deployment, and Chromium together at 1152 MiB and one CPU. The web and queue processes each have a 640 MiB ceiling. The scheduler has a 384 MiB ceiling.
+The default installer target is `familyfund-staging`. The user slice caps the services, SSH deployment, and Chromium together at 1152 MiB and one CPU. The web and queue processes each have a 640 MiB ceiling. The scheduler has a 384 MiB ceiling.
 
-Before a later production migration, measure peak use with `systemctl show "user-$(id -u familyfund-staging).slice" -p MemoryCurrent -p MemoryPeak -p MemoryMax`. Reserve memory for PostgreSQL, Nginx, and the OS. Use a separate production Linux user and slice, SSH key, release and environment directories, loopback port, database and owner, TLS certificate, and R2 bucket with independent credentials. Revoke public database access for each application. This installer creates no production resources.
+Check peak use with `systemctl show "user-$(id -u familyfund-staging).slice" -p MemoryCurrent -p MemoryPeak -p MemoryMax`. [Production](PRODUCTION.md) has a separate account, slice, database, keys, origin certificate and storage. The staging workflow cannot activate production.

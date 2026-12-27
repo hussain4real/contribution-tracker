@@ -1,0 +1,10 @@
+[Unit]
+Description=Verify FamilyFund offsite backups after the production database backup
+ConditionPathExists=/etc/familyfund-production.live
+
+[Timer]
+OnCalendar=*-*-* 00:30:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

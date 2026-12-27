@@ -1,0 +1,73 @@
+# FamilyFund production on Hetzner
+
+Cloudflare proxies `familyfunds.app` to Nginx. The Go app listens on loopback. Changes reach production through a reviewed `staging` to `main` pull request. The [workflow](../.github/workflows/cloudflare.yml) tests the Cloudflare integrations and builds a Linux AMD64 release against temporary PostgreSQL and Nginx before it deploys. It never publishes the old Worker.
+
+| Resource | Production | Staging |
+| --- | --- | --- |
+| Linux account | `familyfund-production` | `familyfund-staging` |
+| Releases | `/srv/familyfund-production` | `/srv/familyfund-staging` |
+| Environment | `/etc/familyfund-production/.env` | `/etc/familyfund-staging/.env` |
+| HTTP port | 8000 | 8001 |
+| Database and owner | `familyfund_production` | `familyfund_staging` |
+| R2 files | `familyfunds-go-production` | `familyfunds-go-staging` |
+| R2 backups | `familyfunds-go-production-backups` | `familyfunds-go-staging` |
+| Aggregate memory cap | 1792 MiB | 1152 MiB |
+
+## Prepare a closed origin
+
+1. On the CX23, restrict inbound HTTP and HTTPS to Cloudflare's published networks. Preserve administrative SSH. Generate a separate RSA key and CSR with the exact apex as the subject and SAN. Follow the [Origin CA instructions](https://developers.cloudflare.com/ssl/origin-configuration/origin-ca/) to install the certificate and key in `/etc/nginx/tls/familyfunds.app.{pem,key}`. Keep the key root-only.
+2. Copy the reviewed `deployment/` tree to a root-owned folder. Supply a unique Ed25519 public deploy key and run the installer as root. A missing target argument selects staging.
+
+```bash
+bash deployment/setup-server.sh /root/github-production.pub production
+sudoedit /etc/familyfund-production/.env
+```
+
+3. Keep the generated database URL and backup password. Preserve the production application key for existing two-factor enrollments and the original VAPID key pair. Configure both private R2 buckets with an object-only credential limited to those buckets. Use the production Cloudflare Email Sending account, token and verified sender. Configure the live restricted Paystack key, public key and separate timestamped webhook signing secret, WhatsApp fields and OpenAI key. See [the example](.env.production.example). Keep secrets out of artifacts, commits and logs. Retain recovery credentials separately from the machine.
+4. Supply a private rclone configuration containing a single Google Drive remote named `offsite`. The setup utility creates a separate backup account configuration, including the encrypted file destination. Protect that configuration like the original credentials.
+
+```bash
+python3 deployment/configure-archive.py < /root/offsite.conf
+```
+
+5. In GitHub, create the environment `hetzner-production` with only the branch `main` allowed to deploy. Set environment secrets `SERVER_HOST` and `SSH_PRIVATE_KEY` and variable `SSH_HOST_KEY` containing the first two fields of the server's verified Ed25519 host public key. Set `PRODUCTION_PRE_CUTOVER=true` for initial deployment. Never repurpose the staging key or the legacy Cloudflare token.
+6. Merge only after the required checks pass. The SSH forced command restricts the target by Linux account. It backs up PostgreSQL before migrations, swaps the release symlink, restarts the services and checks Go and Nginx. Until root creates `/etc/familyfund-production.live`, only the web service starts. External requests receive 503. The GitHub variable only controls the public probe.
+
+## Cut over the apex
+
+Run the origin checks on the server. Check both the response code and the `X-FamilyFund-Origin: go` header.
+
+```bash
+cd /srv/familyfund-production/current
+cat REVISION
+curl -fsS -D - -o /dev/null --resolve familyfunds.app:443:127.0.0.1 \
+  --cacert /etc/nginx/tls/cloudflare-origin-rsa.pem https://familyfunds.app/up
+systemctl is-active familyfund-production-web
+```
+
+1. Rehearse with a verified production backup in a disposable database. Compare business rows, monetary values, account access, two-factor data, family links, identifiers and private file hashes. Exclude PHP sessions, remember tokens, reset tokens, retired OAuth grants, jobs, runtime locks and the PHP migration ledger. Keep the D1 backup and original private bucket.
+2. Record the prior DNS, Worker route, cron, queue status and D1 bookmark. Enable strict TLS for this hostname. Update only the proxied apex A record while the old Worker route still serves traffic. Check that the old app remains available.
+3. Pause the legacy maintenance schedule. Drain active work and confirm no outstanding webhook deliveries. Remove the apex Worker route with the new origin still closed. Confirm the write freeze and record the final D1 bookmark. Leave `www` and both staging hosts unchanged.
+4. Export the final D1 business tables and sequence state, reconcile files again, then rehearse that exact snapshot. Import transactionally into the empty production schema under a deployment lock. Keep foreign keys active and reseed sequences. Verify all records, totals and Go account lookups, check for intervening D1 writes and make an encrypted PostgreSQL backup before enabling traffic.
+5. With all integrations ready, open the origin and start the background services. Remove `PRODUCTION_PRE_CUTOVER` from the GitHub environment. Verify the public login, session security, release assets, webhooks, scheduled work and private backups.
+
+```bash
+install -o root -g root -m 0644 /dev/null /etc/familyfund-production.live
+systemctl start familyfund-production-queue familyfund-production-schedule.timer familyfund-production-offsite.timer
+curl -fsS -D - -o /dev/null https://familyfunds.app/up
+curl -fsS -o /dev/null -w '%{http_code}\n' https://familyfunds.app/login
+```
+
+## Recovery and backups
+
+Before the new origin accepts writes, restore the original Worker route, DNS and maintenance schedule if the import fails. Once PostgreSQL has accepted writes, keep it authoritative. Restoring traffic to a stale D1 copy would lose new records. For a code rollback, restore the previous compatible release symlink and restart the services. Database migrations are forward-only.
+
+PostgreSQL backups run at 23:30 UTC. Cleanup runs at 00:15 UTC. At 00:30 UTC the archive service copies private files into an encrypted R2 destination, checks their contents and copies both encrypted backup sets into `FamilyFund/hetzner-production` on Drive. It preserves earlier versions and never mirrors deletions. Monitor capacity, check the systemd result and periodically restore an archive into a disposable database. The app checks database backup health at 05:00 UTC.
+
+```bash
+cd /srv/familyfund-production/current
+sudo -u familyfund-production ./app backup:monitor
+systemctl list-timers 'familyfund-production-*'
+systemctl show familyfund-production-offsite.service -p Result -p ExecMainStatus
+systemctl show "user-$(id -u familyfund-production).slice" -p MemoryPeak -p MemoryMax
+```

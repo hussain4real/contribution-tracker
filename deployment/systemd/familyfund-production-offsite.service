@@ -1,0 +1,21 @@
+[Unit]
+Description=Back up private FamilyFund production files and verify offsite copies
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/familyfund-production.live
+ConditionFileNotEmpty=/var/lib/familyfund-production-archive/rclone.conf
+
+[Service]
+Type=oneshot
+User=familyfund-archive
+Group=familyfund-archive
+ExecStart=/usr/local/bin/familyfund-production-offsite
+StateDirectory=familyfund-production-archive
+StateDirectoryMode=0700
+UMask=0077
+MemoryMax=256M
+TimeoutStartSec=45min
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true

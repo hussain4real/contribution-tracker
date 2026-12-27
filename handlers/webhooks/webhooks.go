@@ -46,7 +46,7 @@ func Paystack(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	return web.JSON(map[string]string{"message": "Accepted"}).WithStatus(http.StatusAccepted)
+	return web.JSON(map[string]string{"message": "Accepted"})
 }
 
 func WhatsAppVerify(r *web.Request) *web.Response {
