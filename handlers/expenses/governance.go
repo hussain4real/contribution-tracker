@@ -19,14 +19,14 @@ import (
 
 type GovernanceForm struct {
 	MemberFinancialVisibility string `json:"member_financial_visibility"`
-	Enabled                   bool   `json:"enabled"`
-	Threshold                 int64  `json:"threshold"`
-	Approvers                 int    `json:"approvers"`
+	Enabled                   *bool  `json:"enabled"`
+	Threshold                 *int64 `json:"threshold"`
+	Approvers                 *int   `json:"approvers"`
 }
 
 func (f *GovernanceForm) Rules() validation.Rules {
 	return validation.For(f,
-		rule.Field(&f.MemberFinancialVisibility, rule.Required, rule.In("summary", "transactions")),
+		rule.Field(&f.MemberFinancialVisibility, rule.Required, rule.In("personal", "summary", "transactions")),
 		rule.Field(&f.Threshold, rule.Min(1), rule.Max(999_999_999)),
 		rule.Field(&f.Approvers, rule.Min(1), rule.Max(10)),
 	)
@@ -63,21 +63,25 @@ func GovernanceUpdate(r *web.Request) *web.Response {
 		curThreshold := toInt64Default(current["threshold"], 1)
 		curApprovers := int(toInt64Default(current["approvers"], 1))
 
-		newThreshold := form.Threshold
-		if newThreshold < 1 {
-			newThreshold = 1
+		newEnabled := curEnabled
+		if form.Enabled != nil {
+			newEnabled = *form.Enabled
 		}
-		newApprovers := form.Approvers
-		if newApprovers < 1 {
-			newApprovers = 1
+		newThreshold := curThreshold
+		if form.Threshold != nil {
+			newThreshold = *form.Threshold
+		}
+		newApprovers := curApprovers
+		if form.Approvers != nil {
+			newApprovers = *form.Approvers
 		}
 
-		changed := curEnabled != form.Enabled || curThreshold != newThreshold || curApprovers != newApprovers
+		changed := curEnabled != newEnabled || curThreshold != newThreshold || curApprovers != newApprovers
 		if changed {
 			if locked.CreatedBy == nil || *locked.CreatedBy != user.ID {
 				return errForbidden
 			}
-			if form.Enabled {
+			if newEnabled {
 				ok, err := expenses.SupportsApprovals(ctx, &locked)
 				if err != nil {
 					return err
@@ -110,7 +114,7 @@ func GovernanceUpdate(r *web.Request) *web.Response {
 		if changed {
 			nextSettings = &db.JSON[map[string]any]{
 				V: map[string]any{
-					"enabled":   form.Enabled,
+					"enabled":   newEnabled,
 					"threshold": newThreshold,
 					"approvers": newApprovers,
 				},

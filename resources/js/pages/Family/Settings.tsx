@@ -1,6 +1,6 @@
-import { Form, router } from '@inertiajs/react';
+import { Form, router, useForm } from '@inertiajs/react';
 import { Archive, Building2, Plus, Trash2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { InputError } from '@/components/InputError';
 import {
     Alert,
@@ -58,7 +58,7 @@ interface FamilySettingsProps {
         has_paystack_subaccount: boolean;
     };
     financialGovernance: {
-        member_financial_visibility: 'summary' | 'transactions' | (string & {});
+        member_financial_visibility: 'personal' | 'summary' | 'transactions' | (string & {});
         settings: {
             enabled?: boolean;
             threshold?: number;
@@ -97,6 +97,26 @@ export default function FamilySettings({
     const [archiveOpen, setArchiveOpen] = useState(false);
     const [archiveReason, setArchiveReason] = useState('');
     const [busy, setBusy] = useState(false);
+
+    const governanceForm = useForm({
+        member_financial_visibility: financialGovernance.member_financial_visibility,
+        enabled: Boolean(financialGovernance.settings.enabled),
+        threshold: String(financialGovernance.settings.threshold ?? 1),
+        approvers: String(financialGovernance.settings.approvers ?? 1),
+    });
+
+    const submitGovernance = (e: FormEvent) => {
+        e.preventDefault();
+        governanceForm.transform((data) => ({
+            member_financial_visibility: data.member_financial_visibility,
+            enabled: data.enabled,
+            threshold: Number.parseInt(data.threshold, 10) || 1,
+            approvers: Number.parseInt(data.approvers, 10) || 1,
+        }));
+        governanceForm.put(routes.family.financialGovernance.update(slug), {
+            preserveScroll: true,
+        });
+    };
 
     useEffect(() => {
         let active = true;
@@ -302,7 +322,7 @@ export default function FamilySettings({
                 </Card>
 
                 {/* Contribution Categories */}
-                <Card className="overflow-hidden">
+                <Card id="contribution-categories" className="overflow-hidden">
                     <CardHeader className="flex flex-row items-center justify-between gap-3">
                         <div>
                             <CardTitle>Contribution Categories</CardTitle>
@@ -359,7 +379,7 @@ export default function FamilySettings({
                 </Card>
 
                 {/* Reminder Schedule */}
-                <Card>
+                <Card id="reminder-settings">
                     <CardHeader>
                         <CardTitle>Automated Reminder Schedule</CardTitle>
                         <CardDescription>
@@ -457,81 +477,83 @@ export default function FamilySettings({
                             Control what regular members can see and configure multi-approver expense rules.
                         </CardDescription>
                     </CardHeader>
-                    <Form action={routes.family.financialGovernance.update(slug)} method="put">
-                        {({ errors, processing }) => (
-                            <>
-                                <CardContent className="space-y-4">
-                                    <div className="max-w-md space-y-1.5">
-                                        <Label htmlFor="gov-vis" required>
-                                            Member financial visibility
-                                        </Label>
-                                        <Select
-                                            id="gov-vis"
-                                            name="member_financial_visibility"
-                                            defaultValue={financialGovernance.member_financial_visibility}
-                                        >
-                                            <option value="summary">Summary totals only</option>
-                                            <option value="transactions">Full transaction activity</option>
-                                        </Select>
-                                        <InputError message={errors.member_financial_visibility} />
-                                    </div>
+                    <form onSubmit={submitGovernance}>
+                        <CardContent className="space-y-4">
+                            <div className="max-w-md space-y-1.5">
+                                <Label htmlFor="gov-vis" required>
+                                    Member financial visibility
+                                </Label>
+                                <Select
+                                    id="gov-vis"
+                                    name="member_financial_visibility"
+                                    value={governanceForm.data.member_financial_visibility}
+                                    onChange={(e) =>
+                                        governanceForm.setData('member_financial_visibility', e.target.value)
+                                    }
+                                >
+                                    <option value="personal">Personal contributions only</option>
+                                    <option value="summary">Summary totals only</option>
+                                    <option value="transactions">Full transaction activity</option>
+                                </Select>
+                                <InputError message={governanceForm.errors.member_financial_visibility} />
+                            </div>
 
-                                    <div className="space-y-3 rounded-md border border-border/70 bg-muted/30 p-4">
-                                        <Checkbox
-                                            id="gov-enabled"
-                                            name="enabled"
-                                            value="1"
-                                            defaultChecked={Boolean(financialGovernance.settings.enabled)}
-                                            disabled={
-                                                !financialGovernance.can_configure_approvals ||
-                                                !financialGovernance.organization
-                                            }
-                                            label="Require independent approval for expenses"
-                                            description={
-                                                financialGovernance.organization
-                                                    ? 'Only the workspace owner can change approval thresholds.'
-                                                    : 'Available on the Organization plan.'
-                                            }
+                            <div className="space-y-3 rounded-md border border-border/70 bg-muted/30 p-4">
+                                <Checkbox
+                                    id="gov-enabled"
+                                    name="enabled"
+                                    checked={governanceForm.data.enabled}
+                                    onChange={(e) => governanceForm.setData('enabled', e.target.checked)}
+                                    disabled={
+                                        !financialGovernance.can_configure_approvals ||
+                                        !financialGovernance.organization
+                                    }
+                                    label="Require independent approval for expenses"
+                                    description={
+                                        financialGovernance.organization
+                                            ? 'Only the workspace owner can change approval thresholds.'
+                                            : 'Available on the Organization plan.'
+                                    }
+                                />
+                                <InputError message={governanceForm.errors.enabled} />
+
+                                <div className="grid gap-4 sm:grid-cols-2">
+                                    <div className="space-y-1.5">
+                                        <Label htmlFor="gov-threshold">Approval threshold ({currency})</Label>
+                                        <Input
+                                            id="gov-threshold"
+                                            name="threshold"
+                                            type="number"
+                                            min={1}
+                                            value={governanceForm.data.threshold}
+                                            onChange={(e) => governanceForm.setData('threshold', e.target.value)}
+                                            disabled={!financialGovernance.can_configure_approvals}
                                         />
-                                        <InputError message={errors.enabled} />
-
-                                        <div className="grid gap-4 sm:grid-cols-2">
-                                            <div className="space-y-1.5">
-                                                <Label htmlFor="gov-threshold">Approval threshold ({currency})</Label>
-                                                <Input
-                                                    id="gov-threshold"
-                                                    name="threshold"
-                                                    type="number"
-                                                    min={1}
-                                                    defaultValue={financialGovernance.settings.threshold ?? 1}
-                                                    disabled={!financialGovernance.can_configure_approvals}
-                                                />
-                                                <InputError message={errors.threshold} />
-                                            </div>
-                                            <div className="space-y-1.5">
-                                                <Label htmlFor="gov-approvers">Required approvers</Label>
-                                                <Input
-                                                    id="gov-approvers"
-                                                    name="approvers"
-                                                    type="number"
-                                                    min={1}
-                                                    max={10}
-                                                    defaultValue={financialGovernance.settings.approvers ?? 1}
-                                                    disabled={!financialGovernance.can_configure_approvals}
-                                                />
-                                                <InputError message={errors.approvers} />
-                                            </div>
-                                        </div>
+                                        <InputError message={governanceForm.errors.threshold} />
                                     </div>
-                                </CardContent>
-                                <CardFooter className="justify-end">
-                                    <Button type="submit" loading={processing}>
-                                        Save governance
-                                    </Button>
-                                </CardFooter>
-                            </>
-                        )}
-                    </Form>
+                                    <div className="space-y-1.5">
+                                        <Label htmlFor="gov-approvers">Required approvers</Label>
+                                        <Input
+                                            id="gov-approvers"
+                                            name="approvers"
+                                            type="number"
+                                            min={1}
+                                            max={10}
+                                            value={governanceForm.data.approvers}
+                                            onChange={(e) => governanceForm.setData('approvers', e.target.value)}
+                                            disabled={!financialGovernance.can_configure_approvals}
+                                        />
+                                        <InputError message={governanceForm.errors.approvers} />
+                                    </div>
+                                </div>
+                            </div>
+                        </CardContent>
+                        <CardFooter className="justify-end">
+                            <Button type="submit" loading={governanceForm.processing}>
+                                Save governance
+                            </Button>
+                        </CardFooter>
+                    </form>
                 </Card>
 
                 {/* Danger Zone */}

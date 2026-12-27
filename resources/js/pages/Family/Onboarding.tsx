@@ -38,11 +38,17 @@ interface OnboardingProps {
 }
 
 function normalizeStepUrl(step: OnboardingStep, slug: string): string {
-    if (step.key === 'workspace' || step.key === 'rules' || step.key === 'bank') {
+    if (step.key === 'workspace' || step.key === 'bank') {
         return routes.family.settings.edit(slug);
     }
+    if (step.key === 'rules') {
+        return `${routes.family.settings.edit(slug)}#contribution-categories`;
+    }
+    if (step.key === 'reminders') {
+        return `${routes.family.settings.edit(slug)}#reminder-settings`;
+    }
     if (step.key === 'invitations' || step.key === 'members') {
-        return routes.family.settings.invitations(slug);
+        return `${routes.family.settings.invitations(slug)}?invite=1`;
     }
     if (step.key === 'payment' || step.key === 'payments') {
         return routes.family.payments.index(slug);

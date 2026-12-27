@@ -224,8 +224,8 @@ type OnboardingStatus struct {
 
 // OnboardingForFamily computes setup progress for family.
 func OnboardingForFamily(ctx context.Context, family *models.Family) (OnboardingStatus, error) {
-	settingsURL := fmt.Sprintf("/f/%s/settings", family.Slug)
-	invitationsURL := fmt.Sprintf("/f/%s/invitations?invite=1", family.Slug)
+	settingsURL := fmt.Sprintf("/f/%s/family/settings", family.Slug)
+	invitationsURL := fmt.Sprintf("/f/%s/family/invitations?invite=1", family.Slug)
 	paymentsURL := fmt.Sprintf("/f/%s/payments", family.Slug)
 
 	cats, err := model.Query[models.FamilyCategory]().

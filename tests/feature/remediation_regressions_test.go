@@ -4890,3 +4890,121 @@ func TestCampaignStorePaymentRespectsIdempotencyKeyAndRejectsMalformedKey(t *tes
 		t.Fatalf("expected allocation sum 7000 after key2 payment, got %d (err=%v)", allocSum, err)
 	}
 }
+
+func TestGovernanceUpdateSupportsPersonalVisibilityAndPreservesOmittedApprovals(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "Governance Family", planID: &plan.ID})
+	owner, _ := createUser(t, client, userOpts{name: "Gov Owner", role: enums.RoleAdmin, family: &fam})
+	coAdmin, _ := createUser(t, client, userOpts{name: "Gov CoAdmin", role: enums.RoleAdmin, family: &fam})
+	_, _ = createUser(t, client, userOpts{name: "Gov Officer", role: enums.RoleFinancialSecretary, family: &fam})
+
+	initialSettings := db.JSON[map[string]any]{V: map[string]any{
+		"enabled":   true,
+		"threshold": int64(5000),
+		"approvers": int64(1),
+	}}
+	if err := model.Update(ctx, &fam, db.Values{
+		"created_by":                  owner.ID,
+		"member_financial_visibility": "summary",
+		"expense_approval_settings":   initialSettings,
+	}); err != nil {
+		t.Fatalf("seed family governance: %v", err)
+	}
+
+	govURL := "/f/" + fam.Slug + "/financial-governance"
+	fromURL := "/f/" + fam.Slug + "/family/settings"
+
+	// Non-owner admin updates visibility with omitted approval fields; stored approval rules remain intact.
+	client.ActingAs(&coAdmin).
+		From(fromURL).
+		PutJSON(govURL, map[string]any{
+			"member_financial_visibility": "personal",
+		}).
+		AssertRedirectBackWithoutErrors()
+
+	reloaded, err := model.Find[models.Family](ctx, fam.ID)
+	if err != nil {
+		t.Fatalf("reload family: %v", err)
+	}
+	if reloaded.MemberFinancialVisibility != "personal" {
+		t.Fatalf("expected visibility=personal, got %q", reloaded.MemberFinancialVisibility)
+	}
+	if reloaded.ExpenseApprovalSettings == nil || reloaded.ExpenseApprovalSettings.V["enabled"] != true {
+		t.Fatalf("expected approval settings preserved as enabled=true, got %+v", reloaded.ExpenseApprovalSettings)
+	}
+	if reloaded.ExpenseApprovalSettings.V["threshold"] != float64(5000) && reloaded.ExpenseApprovalSettings.V["threshold"] != int64(5000) {
+		t.Fatalf("expected threshold=5000 preserved, got %#v", reloaded.ExpenseApprovalSettings.V["threshold"])
+	}
+	if reloaded.ExpenseApprovalSettings.V["approvers"] != float64(1) && reloaded.ExpenseApprovalSettings.V["approvers"] != int64(1) {
+		t.Fatalf("expected approvers=1 preserved, got %#v", reloaded.ExpenseApprovalSettings.V["approvers"])
+	}
+
+	// Non-owner admin still cannot modify approval rules.
+	client.ActingAs(&coAdmin).
+		From(fromURL).
+		PutJSON(govURL, map[string]any{
+			"member_financial_visibility": "summary",
+			"enabled":                     false,
+			"threshold":                   5000,
+			"approvers":                   1,
+		}).
+		AssertForbidden()
+
+	// Owner can explicitly disable approvals while keeping personal visibility.
+	client.ActingAs(&owner).
+		From(fromURL).
+		PutJSON(govURL, map[string]any{
+			"member_financial_visibility": "personal",
+			"enabled":                     false,
+			"threshold":                   5000,
+			"approvers":                   1,
+		}).
+		AssertRedirectBackWithoutErrors()
+
+	reloaded, err = model.Find[models.Family](ctx, fam.ID)
+	if err != nil {
+		t.Fatalf("reload family after owner disable: %v", err)
+	}
+	if reloaded.MemberFinancialVisibility != "personal" {
+		t.Fatalf("expected visibility=personal after owner update, got %q", reloaded.MemberFinancialVisibility)
+	}
+	if reloaded.ExpenseApprovalSettings == nil || reloaded.ExpenseApprovalSettings.V["enabled"] != false {
+		t.Fatalf("expected enabled=false after owner update, got %+v", reloaded.ExpenseApprovalSettings)
+	}
+}
+
+func TestOnboardingLinksUseRegisteredFamilySettingsAndInvitationsPaths(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "Onboarding Path Family", planID: &plan.ID})
+	admin, _ := createUser(t, client, userOpts{name: "Onboard Admin", role: enums.RoleAdmin, family: &fam})
+
+	guide, err := finance.OnboardingForFamily(ctx, &fam)
+	if err != nil {
+		t.Fatalf("OnboardingForFamily: %v", err)
+	}
+
+	wantURLs := map[string]string{
+		"workspace": "/f/" + fam.Slug + "/family/settings",
+		"rules":     "/f/" + fam.Slug + "/family/settings#contribution-categories",
+		"members":   "/f/" + fam.Slug + "/family/invitations?invite=1",
+		"reminders": "/f/" + fam.Slug + "/family/settings#reminder-settings",
+	}
+	gotURLs := map[string]string{}
+	for _, step := range guide.Steps {
+		gotURLs[step.Key] = step.URL
+	}
+	for key, want := range wantURLs {
+		if gotURLs[key] != want {
+			t.Fatalf("onboarding step %q URL = %q, want %q", key, gotURLs[key], want)
+		}
+	}
+
+	client.ActingAs(&admin).Get("/f/" + fam.Slug + "/family/settings").AssertOK()
+	client.ActingAs(&admin).Get("/f/" + fam.Slug + "/family/invitations?invite=1").AssertOK()
+}
