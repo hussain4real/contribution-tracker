@@ -5011,3 +5011,102 @@ func TestOnboardingLinksUseRegisteredFamilySettingsAndInvitationsPaths(t *testin
 	client.ActingAs(&admin).Get("/f/" + fam.Slug + "/family/settings").AssertOK()
 	client.ActingAs(&admin).Get("/f/" + fam.Slug + "/family/invitations?invite=1").AssertOK()
 }
+
+func TestFamilyArchiveExportIncludesUnbatchedAndReversedPayments(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "Archive Payments Family", planID: &plan.ID})
+	admin, mem := createUser(t, client, userOpts{name: "Archive Admin", role: enums.RoleAdmin, family: &fam})
+	member, _ := createUser(t, client, userOpts{name: "Archive Member", role: enums.RoleMember, family: &fam})
+
+	now := time.Now().UTC()
+	today := date.Of(now)
+	contrib := createContribution(t, client, fam, member, now.Year(), int(now.Month()), 5000)
+
+	unbatched := models.Payment{
+		ContributionID: contrib.ID,
+		PaymentBatchID: nil,
+		Amount:         1500,
+		PaidAt:         today,
+		RecordedBy:     &admin.ID,
+	}
+	if err := model.Create(ctx, &unbatched); err != nil {
+		t.Fatalf("create unbatched payment: %v", err)
+	}
+
+	batch := models.PaymentBatch{
+		FamilyID:           fam.ID,
+		FamilyMembershipID: &mem.ID,
+		MemberName:         member.Name,
+		TotalAmount:        2500,
+		PaidAt:             today,
+		Method:             enums.PaymentMethodCash,
+		Source:             enums.PaymentSourceManual,
+		RecordedBy:         &admin.ID,
+		ReceiptNumber:      1,
+		IdempotencyKey:     uuid.New().String(),
+	}
+	if err := model.Create(ctx, &batch); err != nil {
+		t.Fatalf("create payment batch: %v", err)
+	}
+	batched := models.Payment{
+		ContributionID: contrib.ID,
+		PaymentBatchID: &batch.ID,
+		Amount:         2500,
+		PaidAt:         today,
+		RecordedBy:     &admin.ID,
+	}
+	if err := model.Create(ctx, &batched); err != nil {
+		t.Fatalf("create batched payment: %v", err)
+	}
+	rev := models.FinancialReversal{
+		FamilyID:       fam.ID,
+		ReversibleType: models.PaymentBatchMorphType,
+		ReversibleID:   batch.ID,
+		Reason:         "Reversed for archive export test",
+		ReversedBy:     &admin.ID,
+	}
+	if err := model.Create(ctx, &rev); err != nil {
+		t.Fatalf("create reversal: %v", err)
+	}
+
+	res := client.ActingAs(&admin).
+		Get("/f/" + fam.Slug + "/family/archive/export").
+		AssertOK()
+
+	var exported struct {
+		Family struct {
+			Contributions []struct {
+				ID          int64 `json:"id"`
+				AllPayments []struct {
+					ID             int64  `json:"id"`
+					PaymentBatchID *int64 `json:"payment_batch_id"`
+					Amount         int64  `json:"amount"`
+				} `json:"all_payments"`
+			} `json:"contributions"`
+		} `json:"family"`
+	}
+	if err := json.Unmarshal([]byte(res.Body), &exported); err != nil {
+		t.Fatalf("decode archive export: %v", err)
+	}
+
+	var foundUnbatched, foundReversed bool
+	for _, c := range exported.Family.Contributions {
+		if c.ID != contrib.ID {
+			continue
+		}
+		for _, p := range c.AllPayments {
+			if p.ID == unbatched.ID && p.PaymentBatchID == nil && p.Amount == 1500 {
+				foundUnbatched = true
+			}
+			if p.ID == batched.ID && p.PaymentBatchID != nil && *p.PaymentBatchID == batch.ID && p.Amount == 2500 {
+				foundReversed = true
+			}
+		}
+	}
+	if !foundUnbatched || !foundReversed {
+		t.Fatalf("expected both unbatched (1500) and reversed batched (2500) payments in archive export, got unbatched=%v reversed=%v", foundUnbatched, foundReversed)
+	}
+}

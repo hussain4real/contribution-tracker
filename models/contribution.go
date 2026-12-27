@@ -37,6 +37,7 @@ type Contribution struct {
 	FamilyCategory *FamilyCategory `json:"family_category,omitzero" model:"belongs_to,foreign_key=family_category_id"`
 	User           *User           `json:"user,omitzero" model:"belongs_to,foreign_key=user_id"`
 	Payments       []Payment       `json:"payments,omitzero" model:"has_many,foreign_key=contribution_id,scope=Effective"`
+	AllPayments    []Payment       `json:"all_payments,omitzero" model:"has_many,foreign_key=contribution_id"`
 }
 
 func (Contribution) TableName() string {

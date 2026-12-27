@@ -107,7 +107,13 @@ func ArchiveExport(r *web.Request) *web.Response {
 
 	categories, _ := model.Query[models.FamilyCategory]().WhereEq("family_id", family.ID).Get(r)
 	memberships, _ := model.Query[models.FamilyMembership]().WhereEq("family_id", family.ID).With("user").Get(r)
-	contributions, _ := model.Query[models.Contribution]().WhereEq("family_id", family.ID).Get(r)
+	contributions, err := model.Query[models.Contribution]().
+		WhereEq("family_id", family.ID).
+		With("all_payments").
+		Get(r)
+	if err != nil {
+		return web.Fail(err)
+	}
 	batches, _ := model.Query[models.PaymentBatch]().WhereEq("family_id", family.ID).With("allocations").Get(r)
 	expenses, _ := model.Query[models.Expense]().WhereEq("family_id", family.ID).With("documents").Get(r)
 	expenseCats, _ := model.Query[models.ExpenseCategory]().WhereEq("family_id", family.ID).Get(r)
