@@ -157,6 +157,9 @@ func Index(r *web.Request) *web.Response {
 		})
 	}
 
+	if err := model.LoadMissing(r, membership, "family_category"); err != nil {
+		return web.Fail(err)
+	}
 	monthlyAmount := int64(0)
 	if a := membership.MonthlyAmount(); a != nil {
 		monthlyAmount = *a

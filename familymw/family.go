@@ -149,6 +149,7 @@ func (EnsureFamilyMember) Handle(r *web.Request, next web.Next) *web.Response {
 		WhereEq("family_id", family.ID).
 		WhereEq("user_id", user.ID).
 		WhereNull("archived_at").
+		With("family_category").
 		First(r)
 	if db.IsNotFound(err) {
 		return web.Fail(&web.Error{Status: http.StatusForbidden})

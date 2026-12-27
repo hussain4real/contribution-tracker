@@ -103,6 +103,9 @@ func Show(r *web.Request) *web.Response {
 
 	monthlyAmount := int64(0)
 	if m := familymw.CurrentMembership(r); m != nil {
+		if err := model.LoadMissing(r, m, "family_category"); err != nil {
+			return web.Fail(err)
+		}
 		if a := m.MonthlyAmount(); a != nil {
 			monthlyAmount = *a
 		}

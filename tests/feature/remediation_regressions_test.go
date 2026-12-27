@@ -3711,3 +3711,44 @@ func TestArchivedGoalsComputePeriodBoundedProgress(t *testing.T) {
 			}).Etc()
 		})
 }
+
+func TestAutopayAndPayIndexUseCustomFamilyCategoryMonthlyAmount(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+
+	plan := createOrganizationPlan(t, client)
+	fam := createFamily(t, client, familyOpts{name: "Custom Cat Autopay Family", planID: &plan.ID})
+	if err := features.ActivateForEveryone(ctx, features.PaystackAutopay); err != nil {
+		t.Fatalf("activate PaystackAutopay: %v", err)
+	}
+
+	cat := models.FamilyCategory{
+		FamilyID:      fam.ID,
+		Name:          "Executive",
+		Slug:          "executive",
+		MonthlyAmount: 7500,
+	}
+	if err := model.Create(ctx, &cat); err != nil {
+		t.Fatalf("create custom category: %v", err)
+	}
+
+	member, mem := createUser(t, client, userOpts{role: enums.RoleMember, family: &fam})
+	if err := model.Update(ctx, mem, db.Values{
+		"family_category_id": cat.ID,
+		"category":           nil,
+	}); err != nil {
+		t.Fatalf("assign custom category: %v", err)
+	}
+
+	client.ActingAs(&member).
+		Get("/f/"+fam.Slug+"/pay/autopay").
+		AssertOK().
+		AssertInertia("Pay/Autopay").
+		AssertProp("monthly_amount", 7500)
+
+	client.ActingAs(&member).
+		Get("/f/"+fam.Slug+"/pay").
+		AssertOK().
+		AssertInertia("Pay/Index").
+		AssertProp("formatted_amount", fam.Currency+" 7500.00")
+}
