@@ -28,13 +28,11 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Setup PHP
-        uses: shivammathur/setup-php@v2
+      - name: Setup Go
+        uses: actions/setup-go@v7
         with:
-          php-version: '8.5'
-          tools: composer:v2
-          coverage: xdebug
-          ini-values: zend.assertions=1
+          go-version-file: go.mod
+          cache: true
 
       - name: Setup Node
         uses: actions/setup-node@v7
@@ -52,38 +50,25 @@ jobs:
       - name: Install Node Dependencies
         run: npm ci
 
-      - name: Install Playwright Chromium
-        run: npx playwright install --with-deps chromium
-
-      - name: Install Dependencies
-        run: composer install --no-interaction --prefer-dist --optimize-autoloader
-
       - name: Install Locked ML Dependencies
-        run: composer ml:sync
+        run: uv sync --project ml/payment-risk --frozen
 
-      - name: Copy Environment File
-        run: cp .env.example .env
-
-      - name: Generate Application Key
-        run: php artisan key:generate
-
-      - name: Build Assets
+      - name: Build Frontend Assets
         run: npm run build
 
-      - name: Tests
-        run: |
-          php -r 'if (ini_get("zend.assertions") !== "1") { fwrite(STDERR, "PHP assertions must run during CI.\n"); exit(1); }'
-          mkdir -p coverage
-          composer test:coverage -- --ci --coverage-cobertura=coverage/cobertura.xml
+      - name: Run Go Tests
+        run: go test -race -coverprofile=coverage.out ./...
 
       - name: Test Payment Risk ML Package
-        run: composer ml:test
+        run: |
+          mkdir -p storage/framework/cache
+          COVERAGE_FILE=storage/framework/cache/payment-risk-coverage uv run --project ml/payment-risk --frozen pytest -c ml/payment-risk/pyproject.toml ml/payment-risk/tests
 
-      - name: Upload Coverage Report
+      - name: Upload Go Coverage Report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: coverage-cobertura
-          path: coverage/cobertura.xml
+          name: go-coverage
+          path: coverage.out
           if-no-files-found: ignore
           retention-days: 14

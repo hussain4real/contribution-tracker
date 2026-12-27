@@ -14,16 +14,28 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   quality:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-
-      - name: Setup PHP
-        uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.5'
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'npm'
 
       - name: Setup Python and uv
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
@@ -34,25 +46,27 @@ jobs:
 
       - name: Install Dependencies
         run: |
-          composer install -q --no-ansi --no-interaction --no-scripts --no-progress --prefer-dist
           npm ci
+          uv sync --project ml/payment-risk --frozen
 
-      - name: Install Locked ML Dependencies
-        run: composer ml:sync
+      - name: Check Go Formatting
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "Unformatted Go files:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Vet Go
+        run: go vet ./...
 
       - name: Check Payment Risk ML Package
         run: |
-          composer ml:format
-          composer ml:lint
+          uv run --project ml/payment-risk --frozen ruff format --check ml/payment-risk
+          uv run --project ml/payment-risk --frozen ruff check ml/payment-risk
 
-      - name: Check PHP Code Style
-        run: vendor/bin/pint --test
-
-      - name: Analyse PHP
-        run: composer analyse
-
-      - name: Check Frontend Formatting
-        run: npm run format:check
-
-      - name: Lint Frontend
-        run: npx eslint .
+      - name: Typecheck & Lint Frontend
+        run: |
+          npm run types:check
+          npx vp check resources/js
