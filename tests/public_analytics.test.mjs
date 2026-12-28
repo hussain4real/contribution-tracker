@@ -108,13 +108,46 @@ test('consent measures one public view and one successful family creation with n
     assert.equal(configs[0][2].allow_google_signals, false);
     assert.equal(configs[0][2].allow_ad_personalization_signals, false);
     window.location = new URL(origin + '/pricing');
-    analytics.recordSignup();
+    await analytics.recordSignup();
     assert.deepEqual(events(), []);
     window.location = new URL(register + campaign);
-    analytics.recordSignup();
-    analytics.recordSignup();
+    let done = false;
+    const delivery = analytics.recordSignup().then(() => (done = true));
+    await analytics.recordSignup();
     assert.deepEqual(events(), ['sign_up']);
-    assert.deepEqual(calls().at(-1)[2], { method: 'email', send_to: id });
+    assert.equal(done, false);
+    const { event_callback, event_timeout, ...payload } = calls().at(-1)[2];
+    assert.deepEqual(payload, { method: 'email', send_to: id });
+    assert.equal(event_timeout, 1000);
+    event_callback();
+    await delivery;
+    assert.equal(done, true);
+});
+
+test('a missing or slow tag can delay signup navigation by at most one second', async (t) => {
+    const { analytics, calls } = await environment(t);
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    analytics.saveConsent('allow');
+    analytics.loadGoogle(id);
+    let completions = 0;
+    const delivery = analytics.recordSignup().then(() => completions++);
+    t.mock.timers.tick(999);
+    await Promise.resolve();
+    assert.equal(completions, 0);
+    t.mock.timers.tick(1);
+    await delivery;
+    calls().at(-1)[2].event_callback();
+    assert.equal(completions, 1);
+});
+
+test('a broken tag cannot interrupt an already saved registration', async (t) => {
+    const { analytics } = await environment(t);
+    analytics.saveConsent('allow');
+    analytics.loadGoogle(id);
+    window.dataLayer.push = () => {
+        throw new Error('Tag unavailable');
+    };
+    await analytics.recordSignup();
 });
 
 test('a restored document can pause analytics without losing the visitor choice', async (t) => {
@@ -133,7 +166,7 @@ test('revocation prevents signup, removes analytics cookies and preserves the se
     analytics.loadGoogle(id);
     analytics.saveConsent('decline');
     analytics.stopGoogle();
-    analytics.recordSignup();
+    await analytics.recordSignup();
     assert.deepEqual(events(), []);
     assert.equal(window['ga-disable-' + id], true);
     assert.deepEqual(cleared, ['_ga', '_ga_TESTONLY01']);

@@ -1,5 +1,5 @@
 import { Link, router, useForm, usePage } from '@inertiajs/react';
-import { useMemo, useRef, type FormEvent } from 'react';
+import { useMemo, useRef, useState, type FormEvent } from 'react';
 import { InputError } from '@/components/InputError';
 import { PublicAnalytics } from '@/components/PublicAnalytics';
 import { Alert, Button, Input, Label } from '@/components/ui';
@@ -29,9 +29,10 @@ export default function Register() {
     });
 
     const pending = useRef(false);
+    const [completing, setCompleting] = useState(false);
     const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
         e.preventDefault();
-        if (pending.current) return;
+        if (pending.current || completing) return;
         pending.current = true;
         const stop = router.on('location', ({ detail }) => {
             if (
@@ -41,9 +42,9 @@ export default function Register() {
             ) {
                 return;
             }
-            recordSignup();
+            setCompleting(true);
             // Back must not restore a completed form with the new member's details.
-            window.location.replace(detail.url.href);
+            void recordSignup().finally(() => window.location.replace(detail.url.href));
             return false;
         });
         post(routes.register(), {
@@ -179,7 +180,7 @@ export default function Register() {
                     <InputError message={errors.password_confirmation} />
                 </div>
 
-                <Button type="submit" className="w-full" loading={processing}>
+                <Button type="submit" className="w-full" loading={processing || completing}>
                     {hasInvitation ? 'Create account & join' : 'Create account'}
                 </Button>
 
