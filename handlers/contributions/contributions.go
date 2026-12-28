@@ -423,10 +423,10 @@ func Show(r *web.Request) *web.Response {
 
 	var userPayload map[string]any
 	if contrib.User != nil {
-		pushSub, _ := model.Query[models.PushSubscription]().
-			WhereEq("subscribable_type", model.MorphName[models.User]()).
-			WhereEq("subscribable_id", contrib.User.ID).
-			Exists(r)
+		pushSub, err := models.RegisteredPushDevices(contrib.User.ID).Exists(r)
+		if err != nil {
+			return web.Fail(err)
+		}
 		var catLabel *string
 		if membership != nil {
 			catLabel = membership.CategoryLabel()

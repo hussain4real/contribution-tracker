@@ -83,8 +83,7 @@ export const routes = {
             destroy: () => '/settings/whatsapp',
         },
         webPush: {
-            store: () => '/settings/web-push/subscription',
-            destroy: () => '/settings/web-push/subscription',
+            subscription: () => '/settings/web-push/subscription',
         },
         families: {
             switch: (slug: string) => `/settings/families/${encodeURIComponent(slug)}/switch`,

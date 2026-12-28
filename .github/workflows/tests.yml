@@ -60,7 +60,7 @@ jobs:
         run: npm run build
 
       - name: Test offline navigation and Web Push
-        run: node --test tests/service_worker.test.mjs
+        run: node --test tests/*.test.mjs
 
       - name: Run Go Tests
         run: go test -race -coverprofile=coverage.out ./...

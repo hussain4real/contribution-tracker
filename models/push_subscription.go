@@ -23,3 +23,11 @@ type PushSubscription struct {
 func (PushSubscription) TableName() string {
 	return "push_subscriptions"
 }
+
+func RegisteredPushDevices(userID int64) *model.Builder[PushSubscription] {
+	return model.Query[PushSubscription]().
+		WhereEq("subscribable_type", model.MorphName[User]()).
+		WhereEq("subscribable_id", userID).
+		WhereNe("public_key", "").
+		WhereNe("auth_token", "")
+}

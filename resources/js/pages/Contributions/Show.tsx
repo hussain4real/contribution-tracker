@@ -253,7 +253,9 @@ export default function ContributionsShow({
                                     leftIcon={<Bell className="h-4 w-4" aria-hidden="true" />}
                                     onClick={() => sendReminder('webpush')}
                                 >
-                                    {member.web_push_subscribed ? 'Send Web Push Reminder' : 'Web Push not enabled'}
+                                    {member.web_push_subscribed
+                                        ? 'Send Web Push Reminder'
+                                        : 'No push devices registered'}
                                 </Button>
                             )}
                         </CardContent>
