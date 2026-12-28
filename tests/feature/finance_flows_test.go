@@ -361,12 +361,12 @@ func TestReportsMonthlyAnnualAndCSVExport(t *testing.T) {
 	}
 }
 
-func TestCampaignCreateActivatePayAndWaive(t *testing.T) {
+func TestCampaignCreateActivatePayWaiveAndClose(t *testing.T) {
 	client := newDefaultClient(t)
 	plan := createFamilyPlan(t, client)
 	fam := createFamily(t, client, familyOpts{planID: &plan.ID})
 	admin, _ := createUser(t, client, userOpts{role: enums.RoleAdmin, family: &fam})
-	_, memberMembership := createUser(t, client, userOpts{role: enums.RoleMember, family: &fam})
+	member, memberMembership := createUser(t, client, userOpts{role: enums.RoleMember, family: &fam})
 
 	now := time.Now().UTC()
 	startsOn := now.Format("2006-01-02")
@@ -427,6 +427,17 @@ func TestCampaignCreateActivatePayAndWaive(t *testing.T) {
 		}).
 		AssertRedirectBackWithoutErrors()
 
+	path := "/f/" + fam.Slug + "/campaigns/" + strconv.FormatInt(camp.ID, 10)
+	client.ActingAs(&member).Post(path+"/close", nil).AssertForbidden()
+	client.ActingAs(&admin).From(path).Post(path+"/close", nil).AssertRedirectBackWithoutErrors()
+	client.Refresh(&camp)
+	if camp.Status != enums.CampaignStatusClosed || camp.ClosedAt == nil {
+		t.Fatalf("expected campaign to be closed, got %q", camp.Status)
+	}
+	client.ActingAs(&admin).From(path).Post(path+"/cancel", url.Values{
+		"reason": {"Already settled"},
+	}).AssertRedirectBackWithErrors("reason")
+
 	client.AssertDatabaseHas("campaign_payment_allocations", db.Values{
 		"campaign_obligation_id": ob.ID,
 		"amount":                 6000,
@@ -435,6 +446,41 @@ func TestCampaignCreateActivatePayAndWaive(t *testing.T) {
 		"campaign_obligation_id": ob.ID,
 		"amount":                 4000,
 	})
+}
+
+func TestCampaignCancellationRequiresAdminAndReason(t *testing.T) {
+	client := newDefaultClient(t)
+	plan := createFamilyPlan(t, client)
+	family := createFamily(t, client, familyOpts{planID: &plan.ID})
+	admin, _ := createUser(t, client, userOpts{family: &family, role: enums.RoleAdmin})
+	member, _ := createUser(t, client, userOpts{family: &family, role: enums.RoleMember})
+	campaign := models.Campaign{
+		FamilyID:            family.ID,
+		Name:                "Reunion",
+		Status:              enums.CampaignStatusDraft,
+		ScheduleType:        enums.CampaignScheduleTypeOneTime,
+		AssignmentScope:     enums.CampaignAssignmentScopeAllMembers,
+		AmountPerObligation: 10000,
+		StartsOn:            date.Of(client.Now()),
+		DueDate:             date.Of(client.Now().AddDate(0, 1, 0)),
+		CreatedBy:           &admin.ID,
+		IdempotencyKey:      uuid.New().String(),
+	}
+	if err := model.Create(client.Context(), &campaign); err != nil {
+		t.Fatal(err)
+	}
+
+	path := "/f/" + family.Slug + "/campaigns/" + strconv.FormatInt(campaign.ID, 10)
+	form := url.Values{"reason": {"Reunion postponed"}}
+	client.ActingAs(&member).Post(path+"/cancel", form).AssertForbidden()
+	client.ActingAs(&admin).From(path).Post(path+"/cancel", nil).AssertRedirectBackWithErrors("reason")
+	client.AssertDatabaseHas("campaigns", db.Values{"id": campaign.ID, "status": enums.CampaignStatusDraft})
+	client.ActingAs(&admin).From(path).Post(path+"/cancel", form).AssertRedirectBackWithoutErrors()
+	client.Refresh(&campaign)
+	if campaign.Status != enums.CampaignStatusCancelled || campaign.CancelledAt == nil ||
+		campaign.CancellationReason == nil || *campaign.CancellationReason != form.Get("reason") {
+		t.Fatal("expected a cancelled campaign with its cancellation date and reason")
+	}
 }
 
 func TestHouseholdMembersAreReplacedOnlyByTheirFamilyAdmin(t *testing.T) {
