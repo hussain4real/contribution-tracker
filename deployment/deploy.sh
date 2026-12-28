@@ -34,7 +34,12 @@ keys=(APP_KEY BACKUP_ARCHIVE_PASSWORD AWS_ENDPOINT AWS_ACCESS_KEY_ID AWS_SECRET_
 if [[ $target == production ]]; then
     grep -Fxq 'AWS_BACKUP_BUCKET=familyfunds-go-production-backups' "$env_file" || die "Incorrect backup bucket"
     if [[ -f /etc/familyfund-production.live ]]; then
-        keys+=(PAYSTACK_SECRET_KEY PAYSTACK_PUBLIC_KEY PAYSTACK_WEBHOOK_SIGNING_SECRET OPENAI_API_KEY
+        grep -Eq '^PAYSTACK_RESTRICTED_KEY=rk_[A-Za-z0-9_-]+$' "$env_file" || die "Set the restricted Paystack API key"
+        if grep -q '^PAYSTACK_RESTRICTED_KEY=rk_test_' "$env_file"; then
+            die "Refusing a test key in production"
+        fi
+        grep -Eq '^PAYSTACK_WEBHOOK_SIGNING_SECRET=whsec_[A-Za-z0-9_-]+$' "$env_file" || die "Set the Paystack webhook signing secret"
+        keys+=(OPENAI_API_KEY
             WHATSAPP_ACCESS_TOKEN WHATSAPP_APP_SECRET WHATSAPP_WEBHOOK_VERIFY_TOKEN CLOUDFLARE_MAIL_TOKEN
             CLOUDFLARE_MAIL_ACCOUNT_ID VAPID_PRIVATE_KEY VAPID_PUBLIC_KEY)
     fi
