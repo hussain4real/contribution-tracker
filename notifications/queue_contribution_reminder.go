@@ -41,7 +41,7 @@ func (q *QueueContributionReminder) Queue(ctx context.Context, member *models.Us
 				now := date.Now(ctx).UTC()
 				dbNotif := models.Notification{
 					ID:             uuid.New(),
-					Type:           "App\\Notifications\\ContributionReminderNotification",
+					Type:           contributionReminderType,
 					NotifiableType: model.MorphName[models.User](),
 					NotifiableID:   member.ID,
 					Data:           string(payload),

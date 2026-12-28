@@ -119,7 +119,7 @@ export default function Profile({ mustVerifyEmail = true, status }: ProfileProps
                 {/* Profile details */}
                 <Card>
                     <CardHeader>
-                        <CardTitle>Profile information</CardTitle>
+                        <CardTitle as="h2">Profile information</CardTitle>
                         <CardDescription>Update your display name and account email address.</CardDescription>
                     </CardHeader>
                     <CardContent>
@@ -202,7 +202,7 @@ export default function Profile({ mustVerifyEmail = true, status }: ProfileProps
                 <Card>
                     <CardHeader>
                         <div className="flex items-center justify-between gap-2">
-                            <CardTitle className="flex items-center gap-2">
+                            <CardTitle as="h2" className="flex items-center gap-2">
                                 <MessageCircle className="h-4 w-4 text-primary" aria-hidden="true" />
                                 <span>WhatsApp number</span>
                             </CardTitle>
@@ -314,7 +314,9 @@ export default function Profile({ mustVerifyEmail = true, status }: ProfileProps
                 {/* Danger zone */}
                 <Card className="border-destructive/30">
                     <CardHeader>
-                        <CardTitle className="text-destructive">Delete account</CardTitle>
+                        <CardTitle as="h2" className="text-destructive">
+                            Delete account
+                        </CardTitle>
                         <CardDescription>
                             Permanently delete your personal account. Accounts with contribution history cannot be
                             deleted directly to preserve shared family audit totals.

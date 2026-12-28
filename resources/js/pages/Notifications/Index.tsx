@@ -18,33 +18,16 @@ import {
     PageHeader,
     Pagination,
     Select,
-    StatCard,
 } from '@/components/ui';
 import { useAppProps } from '@/hooks/useAppProps';
 import { AppLayout } from '@/layouts/AppLayout';
+import { notificationContent } from '@/lib/notification';
 import { routes } from '@/lib/routes';
-import { cn, formatRelativeTime } from '@/lib/utils';
-
-interface NotificationData {
-    title?: string;
-    message?: string;
-    body?: string;
-    type?: string;
-    url?: string;
-    action_url?: string;
-    [key: string]: unknown;
-}
-
-interface NotificationFeedItem {
-    id: string;
-    type: string;
-    data: NotificationData;
-    read_at: string | null;
-    created_at: string;
-}
+import { cn, formatDateTime, formatRelativeTime } from '@/lib/utils';
+import type { NotificationItem } from '@/types';
 
 interface NotificationFeed {
-    data: NotificationFeedItem[];
+    data: NotificationItem[];
     current_page: number;
     last_page: number;
     per_page: number;
@@ -356,12 +339,23 @@ export default function NotificationsIndex({
                 : null,
     };
 
+    const filtered = notificationFilters.status !== 'all' || notificationFilters.type !== 'all';
+    const { from, to, total } = notificationFeed;
+    const feedCount = total === 1 ? '1 notification' : `${total} notifications`;
+    const stats = [
+        { label: 'Total', value: notificationSummary.total, icon: Bell },
+        { label: 'Unread', value: notificationSummary.unread, icon: MailCheck },
+        { label: 'Reminders', value: notificationSummary.reminders, icon: Clock },
+        { label: 'Follow-ups', value: notificationSummary.follow_ups, icon: CheckCircle2 },
+    ];
+
     return (
         <AppLayout title="Notifications">
-            <div className="space-y-6">
+            <div className="space-y-4 sm:space-y-5">
                 <PageHeader
                     title="Notifications"
-                    description="Review contribution reminders, payment receipts, and manage how we reach you."
+                    description="Review contribution reminders and payment updates."
+                    className="pb-0!"
                     actions={
                         <div className="flex flex-wrap items-center gap-2">
                             <Button
@@ -369,6 +363,8 @@ export default function NotificationsIndex({
                                 variant="outline"
                                 size="sm"
                                 leftIcon={<Settings2 className="h-3.5 w-3.5" />}
+                                aria-expanded={prefsOpen}
+                                aria-controls={prefsOpen ? 'notification-preferences' : undefined}
                                 onClick={() => setPrefsOpen((prev) => !prev)}
                             >
                                 {prefsOpen ? 'Hide preferences' : 'Preferences'}
@@ -388,38 +384,41 @@ export default function NotificationsIndex({
                     }
                 />
 
-                {/* Summary stats */}
-                <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-                    <StatCard label="Total" value={notificationSummary.total} icon={<Bell className="h-4 w-4" />} />
-                    <StatCard
-                        label="Unread"
-                        value={notificationSummary.unread}
-                        tone={notificationSummary.unread > 0 ? 'info' : 'default'}
-                        icon={<MailCheck className="h-4 w-4" />}
-                    />
-                    <StatCard
-                        label="Reminders"
-                        value={notificationSummary.reminders}
-                        tone="warning"
-                        icon={<Clock className="h-4 w-4" />}
-                    />
-                    <StatCard
-                        label="Follow-ups"
-                        value={notificationSummary.follow_ups}
-                        icon={<CheckCircle2 className="h-4 w-4" />}
-                    />
-                </div>
+                <dl
+                    aria-label="Notification summary"
+                    className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border shadow-xs sm:grid-cols-4"
+                >
+                    {stats.map(({ label, value, icon: Icon }) => (
+                        <div
+                            key={label}
+                            className="flex flex-wrap items-center justify-between gap-x-1 bg-card px-3 py-2.5 sm:px-4 sm:py-4"
+                        >
+                            <dt className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground sm:text-sm">
+                                <Icon aria-hidden="true" className="hidden size-4 lg:block" />
+                                {label}
+                            </dt>
+                            <dd
+                                className={cn(
+                                    'text-lg font-semibold tabular-nums sm:text-xl',
+                                    label === 'Unread' && value > 0 && 'text-primary',
+                                )}
+                            >
+                                {value}
+                            </dd>
+                        </div>
+                    ))}
+                </dl>
 
                 {/* Browser Push card */}
                 <Card>
-                    <CardContent className="flex flex-col gap-4 py-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
                         <div className="flex items-start gap-3">
                             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent text-accent-foreground">
                                 {pushSubscribed ? <Bell className="h-4 w-4" /> : <BellOff className="h-4 w-4" />}
                             </div>
                             <div>
                                 <div className="flex flex-wrap items-center gap-2">
-                                    <p className="text-sm font-semibold text-foreground">Browser push notifications</p>
+                                    <h2 className="text-sm font-semibold text-foreground">Browser notifications</h2>
                                     <Badge variant={pushSubscribed ? 'success' : 'secondary'}>
                                         {pushSubscribed ? 'Active' : 'Off'}
                                     </Badge>
@@ -429,7 +428,7 @@ export default function NotificationsIndex({
                                         ? 'Browser push is currently disabled by your server administrator.'
                                         : !pushSupported
                                           ? 'Your browser does not support Web Push subscriptions.'
-                                          : 'Receive instant reminders on this device even when the tab is closed.'}
+                                          : 'Get reminders on this device even when the tab is closed.'}
                                 </p>
                             </div>
                         </div>
@@ -444,7 +443,7 @@ export default function NotificationsIndex({
                         >
                             {pushSubscribed ? 'Disable push' : 'Enable push'}
                         </Button>
-                    </CardContent>
+                    </div>
                     {pushError && (
                         <div className="px-5 pb-4">
                             <Alert variant="warning" onDismiss={() => setPushError(null)}>
@@ -456,9 +455,9 @@ export default function NotificationsIndex({
 
                 {/* Reminder preferences */}
                 {prefsOpen && (
-                    <Card>
+                    <Card id="notification-preferences">
                         <CardHeader>
-                            <CardTitle>Reminder preferences</CardTitle>
+                            <CardTitle as="h2">Reminder preferences</CardTitle>
                             <CardDescription>
                                 Choose your preferred channels, notification types, digest frequency, and quiet hours.
                             </CardDescription>
@@ -591,17 +590,19 @@ export default function NotificationsIndex({
                     <CardHeader>
                         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                             <div>
-                                <CardTitle>Activity feed</CardTitle>
-                                <CardDescription>
-                                    Showing {notificationFeed.data.length} of {notificationFeed.total} notifications
+                                <CardTitle as="h2">Activity feed</CardTitle>
+                                <CardDescription role="status">
+                                    {from > 0 && total > notificationFeed.data.length
+                                        ? `Showing ${from}–${to} of ${feedCount}`
+                                        : feedCount}
                                 </CardDescription>
                             </div>
-                            <div className="flex flex-wrap items-center gap-2">
+                            <div className="grid grid-cols-1 gap-2 min-[380px]:grid-cols-2 sm:w-72">
                                 <Select
                                     aria-label="Filter by status"
                                     value={notificationFilters.status}
                                     onChange={(e) => handleFilter({ status: e.target.value })}
-                                    className="w-36"
+                                    className="min-w-0"
                                 >
                                     <option value="all">All statuses</option>
                                     <option value="unread">Unread</option>
@@ -611,7 +612,7 @@ export default function NotificationsIndex({
                                     aria-label="Filter by type"
                                     value={notificationFilters.type}
                                     onChange={(e) => handleFilter({ type: e.target.value })}
-                                    className="w-40"
+                                    className="min-w-0"
                                 >
                                     <option value="all">All types</option>
                                     <option value="reminder">Reminders</option>
@@ -625,51 +626,64 @@ export default function NotificationsIndex({
                         {notificationFeed.data.length === 0 ? (
                             <EmptyState
                                 icon={<Bell className="h-5 w-5" />}
-                                title="No notifications yet"
-                                description="When reminders, receipts, or updates arrive, they will appear here."
+                                title={filtered ? 'No matching notifications' : 'No notifications yet'}
+                                description={
+                                    filtered
+                                        ? 'Try a different status or type.'
+                                        : 'Your reminders, receipts and updates will appear here.'
+                                }
+                                action={
+                                    filtered && (
+                                        <Button
+                                            variant="outline"
+                                            size="sm"
+                                            onClick={() => handleFilter({ status: 'all', type: 'all' })}
+                                        >
+                                            Clear filters
+                                        </Button>
+                                    )
+                                }
                             />
                         ) : (
-                            <div className="divide-y divide-border rounded-lg border border-border">
+                            <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border">
                                 {notificationFeed.data.map((item) => {
                                     const isUnread = !item.read_at;
-                                    const title = item.data?.title || item.type.replace(/[_.-]/g, ' ');
-                                    const body = item.data?.message || item.data?.body || '';
-                                    const actionUrl = item.data?.action_url || item.data?.url;
+                                    const { title, body, href } = notificationContent(item);
 
                                     return (
-                                        <div
+                                        <li
                                             key={item.id}
                                             className={cn(
-                                                'flex flex-col gap-3 p-4 sm:flex-row sm:items-start sm:justify-between',
+                                                'flex flex-col gap-2 p-3 sm:flex-row sm:items-start sm:justify-between sm:gap-3 sm:p-4',
                                                 isUnread ? 'bg-accent/25' : 'bg-card',
                                             )}
                                         >
-                                            <div className="min-w-0 space-y-1">
-                                                <div className="flex flex-wrap items-center gap-2">
+                                            <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
+                                                <h3 className="flex items-baseline gap-2 text-sm font-semibold text-foreground">
                                                     {isUnread && (
-                                                        <span
-                                                            className="h-2 w-2 shrink-0 rounded-full bg-primary"
-                                                            aria-label="Unread"
-                                                        />
+                                                        <span className="size-2 shrink-0 rounded-full bg-primary">
+                                                            <span className="sr-only">Unread</span>
+                                                        </span>
                                                     )}
-                                                    <p className="text-sm font-semibold text-foreground">{title}</p>
-                                                    {item.data?.type && (
-                                                        <Badge variant="outline">
-                                                            {String(item.data.type).replace(/_/g, ' ')}
-                                                        </Badge>
-                                                    )}
-                                                </div>
+                                                    {title}
+                                                </h3>
                                                 {body && (
                                                     <p className="text-sm leading-relaxed text-muted-foreground">
                                                         {body}
                                                     </p>
                                                 )}
                                                 <div className="flex flex-wrap items-center gap-3 pt-1 text-xs text-muted-foreground">
-                                                    <span>{formatRelativeTime(item.created_at)}</span>
-                                                    {actionUrl && (
+                                                    <time
+                                                        dateTime={item.created_at}
+                                                        title={formatDateTime(item.created_at)}
+                                                    >
+                                                        {formatRelativeTime(item.created_at)}
+                                                    </time>
+                                                    {href && (
                                                         <Link
-                                                            href={actionUrl}
-                                                            className="font-medium text-primary hover:underline"
+                                                            href={href}
+                                                            aria-label={`View details for ${title}`}
+                                                            className="inline-flex min-h-7 items-center font-medium text-primary hover:underline"
                                                         >
                                                             View details →
                                                         </Link>
@@ -683,16 +697,17 @@ export default function NotificationsIndex({
                                                     variant="ghost"
                                                     size="sm"
                                                     loading={markingId === item.id}
+                                                    aria-label={`Mark read — ${title}`}
                                                     onClick={() => handleMarkRead(item.id)}
                                                     className="shrink-0"
                                                 >
                                                     Mark read
                                                 </Button>
                                             )}
-                                        </div>
+                                        </li>
                                     );
                                 })}
-                            </div>
+                            </ul>
                         )}
 
                         <Pagination paginated={paginatedProps} />

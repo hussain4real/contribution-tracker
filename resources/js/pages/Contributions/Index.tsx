@@ -247,7 +247,7 @@ export default function ContributionsIndex({
                             <StatCard
                                 label="Expected"
                                 value={formatCurrency(summary.total_expected, currency)}
-                                description={`${summary.record_count} record(s)`}
+                                description={`${summary.record_count} ${summary.record_count === 1 ? 'record' : 'records'}`}
                             />
                             <StatCard
                                 label="Collected"
@@ -388,7 +388,7 @@ export default function ContributionsIndex({
                                 </div>
                             )}
 
-                            <div className="flex items-end gap-2 sm:col-span-2 lg:col-span-4">
+                            <div className="flex flex-wrap items-end gap-2 sm:col-span-2 lg:col-span-4">
                                 <Button type="submit" leftIcon={<Filter className="h-4 w-4" aria-hidden="true" />}>
                                     Apply filters
                                 </Button>
@@ -409,12 +409,17 @@ export default function ContributionsIndex({
                     <EmptyState
                         icon={<Users className="h-5 w-5" />}
                         title="No contributions match these filters"
-                        description="Adjust the date range or status filter, or generate dues for a new period."
+                        description="Try another search or reset the filters to see the full register."
+                        action={
+                            <Button variant="outline" size="sm" onClick={handleReset}>
+                                Reset filters
+                            </Button>
+                        }
                     />
                 ) : (
                     <>
                         <Card className="overflow-hidden">
-                            <Table>
+                            <Table stackBelow="register" aria-label="Contributions register">
                                 <TableHeader>
                                     <TableRow>
                                         <TableHead>Member</TableHead>
@@ -430,7 +435,7 @@ export default function ContributionsIndex({
                                 <TableBody>
                                     {contributions.data.map((row) => (
                                         <TableRow key={row.id}>
-                                            <TableCell>
+                                            <TableCell stackLabel="Member">
                                                 <Link
                                                     href={routes.family.members.show(slug, row.user_id)}
                                                     className="font-medium text-foreground hover:text-primary"
@@ -441,28 +446,34 @@ export default function ContributionsIndex({
                                                     <p className="text-xs text-muted-foreground">{row.category}</p>
                                                 )}
                                             </TableCell>
-                                            <TableCell className="text-sm">{row.period_label}</TableCell>
-                                            <TableCell className="text-sm text-muted-foreground">
+                                            <TableCell stackLabel="Period" className="text-sm">
+                                                {row.period_label}
+                                            </TableCell>
+                                            <TableCell stackLabel="Due date" className="text-sm text-muted-foreground">
                                                 {formatDate(row.due_date)}
                                             </TableCell>
-                                            <TableCell>
+                                            <TableCell stackLabel="Status">
                                                 <Badge variant={STATUS_VARIANT[row.status] ?? 'secondary'}>
                                                     {row.status_label}
                                                 </Badge>
                                             </TableCell>
-                                            <TableCell className="text-right tabular-money">
+                                            <TableCell stackLabel="Expected" className="text-right tabular-money">
                                                 {formatCurrency(row.expected_amount, currency)}
                                             </TableCell>
-                                            <TableCell className="text-right tabular-money">
+                                            <TableCell stackLabel="Paid" className="text-right tabular-money">
                                                 {formatCurrency(row.total_paid, currency)}
                                             </TableCell>
-                                            <TableCell className="text-right font-medium tabular-money">
+                                            <TableCell
+                                                stackLabel="Balance"
+                                                className="text-right font-medium tabular-money"
+                                            >
                                                 {formatCurrency(row.balance, currency)}
                                             </TableCell>
                                             <TableCell className="text-right">
                                                 <Link
                                                     href={routes.family.contributions.show(slug, row.id)}
-                                                    className="text-xs font-medium text-primary hover:underline"
+                                                    className="inline-flex min-h-8 items-center text-sm font-medium text-primary hover:underline"
+                                                    aria-label={`Open ${row.period_label} contribution for ${row.member_name}`}
                                                 >
                                                     Open
                                                 </Link>

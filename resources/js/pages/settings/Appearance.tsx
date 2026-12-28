@@ -59,7 +59,7 @@ export default function Appearance() {
         >
             <Card>
                 <CardHeader>
-                    <CardTitle>Color theme</CardTitle>
+                    <CardTitle as="h2">Color theme</CardTitle>
                     <CardDescription>
                         Currently displaying in <span className="font-medium text-foreground">{resolvedTheme}</span>{' '}
                         mode.

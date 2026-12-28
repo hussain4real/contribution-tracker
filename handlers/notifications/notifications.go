@@ -2,7 +2,6 @@ package notifications
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"regexp"
 	"slices"
@@ -20,6 +19,7 @@ import (
 
 	"app/familymw"
 	"app/models"
+	"app/notifications"
 )
 
 var (
@@ -118,9 +118,9 @@ func Index(r *web.Request) *web.Response {
 	}
 
 	feedItems := feed.Items()
-	items := make([]map[string]any, 0, len(feedItems))
-	for _, n := range feedItems {
-		items = append(items, notificationPayload(n))
+	items, err := notifications.InboxItems(r, feedItems, user.ID, family)
+	if err != nil {
+		return web.Fail(err)
 	}
 
 	summary, err := buildSummary(r, morph, user.ID)
@@ -327,27 +327,6 @@ func whereNotificationType(r *web.Request, q *model.Builder[models.Notification]
 		return q.WhereRaw("json_extract(data, '$.type') = ?", typ)
 	default:
 		return q.WhereRaw("json_unquote(json_extract(data, '$.type')) = ?", typ)
-	}
-}
-
-func notificationPayload(n models.Notification) map[string]any {
-	var data any
-	if err := json.Unmarshal([]byte(n.Data), &data); err != nil {
-		data = map[string]any{}
-	}
-
-	var readAt *string
-	if n.ReadAt != nil {
-		s := n.ReadAt.UTC().Format(time.RFC3339)
-		readAt = &s
-	}
-
-	return map[string]any{
-		"id":         n.ID.String(),
-		"type":       n.Type,
-		"data":       data,
-		"read_at":    readAt,
-		"created_at": n.CreatedAt.UTC().Format(time.RFC3339),
 	}
 }
 

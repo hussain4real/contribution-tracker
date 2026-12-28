@@ -187,7 +187,7 @@ export default function FamilySettings({
                 {/* Core details & Bank */}
                 <Card>
                     <CardHeader>
-                        <CardTitle className="flex items-center gap-2">
+                        <CardTitle as="h2" className="flex items-center gap-2">
                             <Building2 className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
                             General &amp; Payout Bank Details
                         </CardTitle>
@@ -220,6 +220,7 @@ export default function FamilySettings({
                                             </Label>
                                             <Select
                                                 id="set-currency"
+                                                required
                                                 name="currency"
                                                 defaultValue={currentFamily.currency}
                                             >
@@ -323,9 +324,9 @@ export default function FamilySettings({
 
                 {/* Contribution Categories */}
                 <Card id="contribution-categories" className="overflow-hidden">
-                    <CardHeader className="flex flex-row items-center justify-between gap-3">
+                    <CardHeader className="items-start justify-between sm:flex-row sm:items-center sm:gap-3">
                         <div>
-                            <CardTitle>Contribution Categories</CardTitle>
+                            <CardTitle as="h2">Contribution Categories</CardTitle>
                             <CardDescription>
                                 Monthly dues tiers assigned to members (e.g. Employed, Student, Retired).
                             </CardDescription>
@@ -338,7 +339,7 @@ export default function FamilySettings({
                             Add tier
                         </Button>
                     </CardHeader>
-                    <Table>
+                    <Table stackBelow="compact" aria-label="Contribution categories">
                         <TableHeader>
                             <TableRow>
                                 <TableHead>Category</TableHead>
@@ -350,16 +351,29 @@ export default function FamilySettings({
                         <TableBody>
                             {categories.map((cat) => (
                                 <TableRow key={cat.id}>
-                                    <TableCell className="font-medium">{cat.name}</TableCell>
-                                    <TableCell className="text-right font-semibold tabular-money">
+                                    <TableCell stackLabel="Category" className="font-medium">
+                                        {cat.name}
+                                    </TableCell>
+                                    <TableCell
+                                        stackLabel="Monthly amount"
+                                        className="text-right font-semibold tabular-money"
+                                    >
                                         {formatCurrency(cat.monthly_amount, currency)}
                                     </TableCell>
-                                    <TableCell className="text-right text-muted-foreground tabular-money">
+                                    <TableCell
+                                        stackLabel="Active members"
+                                        className="text-right text-muted-foreground tabular-money"
+                                    >
                                         {cat.members_count}
                                     </TableCell>
                                     <TableCell className="text-right">
                                         <div className="inline-flex items-center gap-2">
-                                            <Button variant="ghost" size="sm" onClick={() => setEditingCat(cat)}>
+                                            <Button
+                                                variant="ghost"
+                                                size="sm"
+                                                aria-label={`Edit ${cat.name}`}
+                                                onClick={() => setEditingCat(cat)}
+                                            >
                                                 Edit
                                             </Button>
                                             <Button
@@ -381,7 +395,7 @@ export default function FamilySettings({
                 {/* Reminder Schedule */}
                 <Card id="reminder-settings">
                     <CardHeader>
-                        <CardTitle>Automated Reminder Schedule</CardTitle>
+                        <CardTitle as="h2">Automated Reminder Schedule</CardTitle>
                         <CardDescription>
                             Changes take effect from the next calendar month and preserve prior history.
                         </CardDescription>
@@ -472,7 +486,7 @@ export default function FamilySettings({
                 {/* Financial Governance */}
                 <Card>
                     <CardHeader>
-                        <CardTitle>Financial Governance</CardTitle>
+                        <CardTitle as="h2">Financial Governance</CardTitle>
                         <CardDescription>
                             Control what regular members can see and configure multi-approver expense rules.
                         </CardDescription>
@@ -485,6 +499,7 @@ export default function FamilySettings({
                                 </Label>
                                 <Select
                                     id="gov-vis"
+                                    required
                                     name="member_financial_visibility"
                                     value={governanceForm.data.member_financial_visibility}
                                     onChange={(e) =>
@@ -559,7 +574,9 @@ export default function FamilySettings({
                 {/* Danger Zone */}
                 <Card className="border-destructive/30">
                     <CardHeader>
-                        <CardTitle className="text-destructive">Archive Family Workspace</CardTitle>
+                        <CardTitle as="h2" className="text-destructive">
+                            Archive Family Workspace
+                        </CardTitle>
                         <CardDescription>
                             Soft-archive this family with a 30-day recovery window. All data stays exportable during the
                             grace period.
