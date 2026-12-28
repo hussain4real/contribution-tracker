@@ -36,13 +36,3 @@ func adminFamily(r *web.Request) (*models.User, *models.Family, *web.Response) {
 	}
 	return user, family, nil
 }
-
-func headline(s string) string {
-	parts := strings.Split(strings.ReplaceAll(s, ".", " "), " ")
-	for i, p := range parts {
-		if len(p) > 0 {
-			parts[i] = strings.ToUpper(p[:1]) + p[1:]
-		}
-	}
-	return strings.Join(parts, " ")
-}

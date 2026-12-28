@@ -1,4 +1,4 @@
-package family
+package activity
 
 import (
 	"net/http"
@@ -12,6 +12,7 @@ import (
 	"go.laravel.com/web"
 
 	"app/audit"
+	"app/familymw"
 	"app/finance"
 	"app/models"
 )
@@ -32,11 +33,17 @@ type activityEntry struct {
 	Description string `json:"description"`
 }
 
-// ActivityIndex displays the family activity feed, monthly overview, and audit events.
-func ActivityIndex(r *web.Request) *web.Response {
+func Index(r *web.Request) *web.Response {
 	user := models.CurrentUser(r)
-	family := currentFamily(r, user)
-	if family == nil {
+	family := familymw.CurrentFamily(r)
+	if user == nil || family == nil {
+		return web.Abort(http.StatusForbidden)
+	}
+	allowed, err := finance.CanViewTransactions(r, user, family)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if !allowed {
 		return web.Abort(http.StatusForbidden)
 	}
 
@@ -79,24 +86,33 @@ func ActivityIndex(r *web.Request) *web.Response {
 	search := strings.TrimSpace(query.Search)
 	searchLower := strings.ToLower(search)
 
-	payments, _ := model.Query[models.Payment]().
+	payments, err := model.Query[models.Payment]().
 		WhereRaw("contribution_id IN (SELECT id FROM contributions WHERE family_id = ?)", family.ID).
 		WhereRaw("(payment_batch_id IS NULL OR NOT EXISTS (SELECT 1 FROM financial_reversals WHERE reversible_type = ? AND reversible_id = payments.payment_batch_id))", audit.MorphPaymentBatch).
 		Where("paid_at", ">=", startStr).
 		Where("paid_at", "<", endStr).
 		Get(r)
-	expenses, _ := model.Query[models.Expense]().
+	if err != nil {
+		return web.Fail(err)
+	}
+	expenses, err := model.Query[models.Expense]().
 		WhereEq("family_id", family.ID).
 		WhereRaw("NOT EXISTS (SELECT 1 FROM financial_reversals WHERE reversible_type = ? AND reversible_id = expenses.id)", audit.MorphExpense).
 		Where("spent_at", ">=", startStr).
 		Where("spent_at", "<", endStr).
 		Get(r)
-	adjustments, _ := model.Query[models.FundAdjustment]().
+	if err != nil {
+		return web.Fail(err)
+	}
+	adjustments, err := model.Query[models.FundAdjustment]().
 		WhereEq("family_id", family.ID).
 		WhereRaw("NOT EXISTS (SELECT 1 FROM financial_reversals WHERE reversible_type = ? AND reversible_id = fund_adjustments.id)", audit.MorphFundAdjustment).
 		Where("recorded_at", ">=", startStr).
 		Where("recorded_at", "<", endStr).
 		Get(r)
+	if err != nil {
+		return web.Fail(err)
+	}
 
 	var (
 		receivedSum   int64
@@ -211,8 +227,9 @@ func ActivityIndex(r *web.Request) *web.Response {
 			"adjustments": adjustmentSum,
 		}
 	} else {
-		if ov, err := finance.OverviewForMonth(r, family.ID, start, nil); err == nil {
-			overview = ov
+		overview, err = finance.OverviewForMonth(r, family.ID, start, nil)
+		if err != nil {
+			return web.Fail(err)
 		}
 	}
 
@@ -239,4 +256,14 @@ func ActivityIndex(r *web.Request) *web.Response {
 		"events":       events,
 		"filters":      filters,
 	})
+}
+
+func headline(s string) string {
+	parts := strings.Split(strings.ReplaceAll(s, ".", " "), " ")
+	for i, p := range parts {
+		if len(p) > 0 {
+			parts[i] = strings.ToUpper(p[:1]) + p[1:]
+		}
+	}
+	return strings.Join(parts, " ")
 }
