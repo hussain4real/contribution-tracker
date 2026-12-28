@@ -181,7 +181,7 @@ export default function ContributionsMy({
 
                 {next_contribution && (
                     <Card className="border-primary/25 bg-accent/35">
-                        <CardContent className="flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center">
+                        <div className="flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center">
                             <div className="space-y-1">
                                 <p className="text-xs font-semibold tracking-wide text-primary uppercase">
                                     Next due contribution
@@ -202,7 +202,7 @@ export default function ContributionsMy({
                                     Pay now
                                 </Link>
                             )}
-                        </CardContent>
+                        </div>
                     </Card>
                 )}
 
@@ -210,7 +210,7 @@ export default function ContributionsMy({
                     <StatCard
                         label="Total Expected"
                         value={formatCurrency(personal_stats.total_expected, currency)}
-                        description={`${personal_stats.contribution_count} billing period(s)`}
+                        description={`${personal_stats.contribution_count} billing ${personal_stats.contribution_count === 1 ? 'period' : 'periods'}`}
                         icon={<CalendarCheck2 className="h-4 w-4" />}
                     />
                     <StatCard
@@ -238,7 +238,7 @@ export default function ContributionsMy({
                 {family_aggregate && (
                     <Card>
                         <CardHeader className="pb-3">
-                            <CardTitle>Family Collection Snapshot</CardTitle>
+                            <CardTitle as="h2">Family Collection Snapshot</CardTitle>
                             <CardDescription>{family_aggregate.period_label}</CardDescription>
                         </CardHeader>
                         <CardContent className="grid gap-4 sm:grid-cols-4">
@@ -272,7 +272,7 @@ export default function ContributionsMy({
 
                 <Card className="overflow-hidden">
                     <CardHeader>
-                        <CardTitle>Contribution History</CardTitle>
+                        <CardTitle as="h2">Contribution History</CardTitle>
                         <CardDescription>Every monthly dues record assigned to you.</CardDescription>
                     </CardHeader>
                     {contributions.length === 0 ? (
@@ -284,7 +284,7 @@ export default function ContributionsMy({
                             />
                         </CardContent>
                     ) : (
-                        <Table>
+                        <Table stackBelow="register" aria-label="Contribution history">
                             <TableHeader>
                                 <TableRow>
                                     <TableHead>Period</TableHead>
@@ -301,26 +301,32 @@ export default function ContributionsMy({
                                     const meta = STATUS_META[c.status] ?? STATUS_META.unpaid;
                                     return (
                                         <TableRow key={c.id}>
-                                            <TableCell className="font-medium">{c.period_label}</TableCell>
-                                            <TableCell className="text-sm text-muted-foreground">
+                                            <TableCell stackLabel="Period" className="font-medium">
+                                                {c.period_label}
+                                            </TableCell>
+                                            <TableCell stackLabel="Due date" className="text-sm text-muted-foreground">
                                                 {formatDate(c.due_date)}
                                             </TableCell>
-                                            <TableCell>
+                                            <TableCell stackLabel="Status">
                                                 <Badge variant={meta.variant}>{meta.label}</Badge>
                                             </TableCell>
-                                            <TableCell className="text-right tabular-money">
+                                            <TableCell stackLabel="Expected" className="text-right tabular-money">
                                                 {formatCurrency(c.expected_amount, currency)}
                                             </TableCell>
-                                            <TableCell className="text-right tabular-money">
+                                            <TableCell stackLabel="Paid" className="text-right tabular-money">
                                                 {formatCurrency(c.total_paid, currency)}
                                             </TableCell>
-                                            <TableCell className="text-right font-medium tabular-money">
+                                            <TableCell
+                                                stackLabel="Balance"
+                                                className="text-right font-medium tabular-money"
+                                            >
                                                 {formatCurrency(c.balance, currency)}
                                             </TableCell>
-                                            <TableCell className="text-right">
+                                            <TableCell stackFullWidth className="text-right">
                                                 <Link
                                                     href={routes.family.contributions.show(slug, c.id)}
-                                                    className="text-xs font-medium text-primary hover:underline"
+                                                    aria-label={`Details for ${c.period_label} contribution`}
+                                                    className="inline-flex min-h-8 items-center text-sm font-medium text-primary hover:underline"
                                                 >
                                                     Details
                                                 </Link>
@@ -335,7 +341,7 @@ export default function ContributionsMy({
 
                 <Card className="overflow-hidden">
                     <CardHeader>
-                        <CardTitle>Payment Receipts</CardTitle>
+                        <CardTitle as="h2">Payment Receipts</CardTitle>
                         <CardDescription>Download official PDF receipts for your recorded payments.</CardDescription>
                     </CardHeader>
                     {receipts.data.length === 0 ? (
@@ -348,7 +354,7 @@ export default function ContributionsMy({
                         </CardContent>
                     ) : (
                         <>
-                            <Table>
+                            <Table stackBelow="register" aria-label="Payment receipts">
                                 <TableHeader>
                                     <TableRow>
                                         <TableHead>Receipt</TableHead>
@@ -362,27 +368,34 @@ export default function ContributionsMy({
                                 <TableBody>
                                     {receipts.data.map((r) => (
                                         <TableRow key={r.id}>
-                                            <TableCell className="font-medium tabular-money">
+                                            <TableCell stackLabel="Receipt" className="font-medium tabular-money">
                                                 #{r.receipt_number}
                                             </TableCell>
-                                            <TableCell className="text-sm text-muted-foreground">
+                                            <TableCell stackLabel="Paid date" className="text-sm text-muted-foreground">
                                                 {formatDate(r.paid_at)}
                                             </TableCell>
-                                            <TableCell className="text-sm text-muted-foreground">
+                                            <TableCell
+                                                stackLabel="Periods covered"
+                                                className="text-sm text-muted-foreground"
+                                            >
                                                 {r.periods.length > 0 ? r.periods.join(', ') : '—'}
                                             </TableCell>
-                                            <TableCell>
+                                            <TableCell stackLabel="Status">
                                                 <Badge variant={r.is_reversed ? 'destructive' : 'success'}>
                                                     {r.is_reversed ? 'Reversed' : 'Valid'}
                                                 </Badge>
                                             </TableCell>
-                                            <TableCell className="text-right font-medium tabular-money">
+                                            <TableCell
+                                                stackLabel="Amount"
+                                                className="text-right font-medium tabular-money"
+                                            >
                                                 {formatCurrency(r.amount, currency)}
                                             </TableCell>
                                             <TableCell className="text-right">
                                                 <a
                                                     href={routes.family.payments.receipt(slug, r.id)}
-                                                    className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                                                    aria-label={`Download receipt #${r.receipt_number} as PDF`}
+                                                    className="inline-flex min-h-8 items-center gap-1 text-sm font-medium text-primary hover:underline"
                                                 >
                                                     <Download className="h-3.5 w-3.5" aria-hidden="true" />
                                                     Download
