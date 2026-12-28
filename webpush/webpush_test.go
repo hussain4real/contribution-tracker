@@ -58,6 +58,19 @@ func TestVAPIDHeaderVerification(t *testing.T) {
 	}
 }
 
+func TestEncryptPayloadAcceptsExistingBrowserSubscriptions(t *testing.T) {
+	device, err := ecdh.P256().GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The previous browser client used btoa, including padding and the standard alphabet.
+	publicKey := base64.StdEncoding.EncodeToString(device.PublicKey().Bytes())
+	auth := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0xfb, 0xff}, 8))
+	if _, err := EncryptPayload([]byte("Reminder"), publicKey, auth); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestRFC8291EncryptDecryptRoundTrip(t *testing.T) {
 	uaPriv, err := ecdh.P256().GenerateKey(rand.Reader)
 	if err != nil {
