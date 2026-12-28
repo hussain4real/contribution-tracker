@@ -1,6 +1,7 @@
 import { Head, Link } from '@inertiajs/react';
 import { ArrowLeft } from 'lucide-react';
 import { AppLogo } from '@/components/AppLogo';
+import { AnalyticsPreferences } from '@/components/PublicAnalytics';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { routes } from '@/lib/routes';
 
@@ -24,7 +25,7 @@ export default function Privacy() {
                         <h1 className="font-serif text-3xl tracking-tight text-foreground sm:text-4xl">
                             Privacy Policy
                         </h1>
-                        <p className="mt-2 text-sm text-muted-foreground">Last updated: March 17, 2026</p>
+                        <p className="mt-2 text-sm text-muted-foreground">Last updated: December 28, 2026</p>
                     </div>
 
                     <div className="mt-8 space-y-8 text-sm leading-relaxed text-muted-foreground">
@@ -55,9 +56,9 @@ export default function Privacy() {
                             <p>
                                 Your financial data and personal information are shared only with authorized members of
                                 your family group according to your family’s visibility settings. We do not sell, trade,
-                                or transfer your personal information to third parties for advertising. We share data
-                                only with essential service providers (such as email, WhatsApp, or payment processors)
-                                or when required by law.
+                                or transfer your personal information to third parties for advertising. We use service
+                                providers for email, WhatsApp, payment processing and the public site analytics
+                                described below. We may also share information when required by law.
                             </p>
                         </section>
 
@@ -95,12 +96,25 @@ export default function Privacy() {
                         </section>
 
                         <section className="space-y-2.5">
-                            <h2 className="text-lg font-semibold text-foreground">7. Cookies</h2>
+                            <h2 className="text-lg font-semibold text-foreground">7. Cookies and analytics</h2>
                             <p>
-                                We use essential cookies to maintain your authenticated session, protect forms against
-                                cross-site request forgery, and remember display preferences such as your theme choice.
-                                We do not use third-party tracking or advertising cookies.
+                                We use essential cookies to keep you signed in and protect forms. We store your theme
+                                and analytics choices in this browser.
                             </p>
+                            <p>
+                                We use Cloudflare Web Analytics without tracking cookies to measure visits and page
+                                performance on the public home, pricing and new family registration pages.
+                            </p>
+                            <p>
+                                If you allow Google Analytics, Google uses first-party cookies to measure visits,
+                                campaign links and completed family registrations on those pages. We keep your choice
+                                for 180 days. You can decline or withdraw it here without affecting your account.
+                            </p>
+                            <p>
+                                We keep these analytics tools off signed-in pages and invitation links. We do not send
+                                form entries, family names, contribution records or payment amounts to them.
+                            </p>
+                            <AnalyticsPreferences />
                         </section>
 
                         <section className="space-y-2.5">

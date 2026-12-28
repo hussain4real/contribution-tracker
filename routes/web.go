@@ -96,7 +96,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 	// =========================================================================
 	// Guest Authentication Routes
 	// =========================================================================
-	route.Middleware(auth.RedirectIfAuthenticated{}).Group(func(guest *routing.Router) {
+	route.Middleware(familymw.RedirectIfAuthenticated{}).Group(func(guest *routing.Router) {
 		guest.Get("/login", authhandlers.Create).Name("login")
 		guest.Middleware(middleware.ThrottlePerMinute(5)).Post("/login", authhandlers.Store)
 
@@ -120,6 +120,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 	// Authenticated Routes
 	// =========================================================================
 	route.Middleware(auth.Authenticate{}).Group(func(authed *routing.Router) {
+		authed.Get("/register/complete", registrations.Show).Name("register.complete")
 		authed.Post("/logout", authhandlers.Destroy).Name("logout")
 
 		authed.Get("/email/verify", authhandlers.VerifyEmailNotice).Name("verification.notice")

@@ -16,11 +16,13 @@ import (
 
 // AppConfig holds application-specific environment settings read once at startup.
 type AppConfig struct {
-	AllowRegistration      bool
-	VAPIDPublicKey         string
-	VAPIDPrivateKey        string
-	VAPIDSubject           string
-	PasskeysAllowedOrigins string
+	AllowRegistration        bool
+	VAPIDPublicKey           string
+	VAPIDPrivateKey          string
+	VAPIDSubject             string
+	PasskeysAllowedOrigins   string
+	GA4MeasurementID         string
+	CloudflareAnalyticsToken string
 
 	BackupArchivePassword string
 	BackupName            string
@@ -64,11 +66,13 @@ func New(env *config.Env, app *laravel.App) Services {
 	}
 
 	appCfg := AppConfig{
-		AllowRegistration:      env.Bool("ALLOW_REGISTRATION", true),
-		VAPIDPublicKey:         strings.TrimSpace(env.String("VAPID_PUBLIC_KEY")),
-		VAPIDPrivateKey:        strings.TrimSpace(env.String("VAPID_PRIVATE_KEY")),
-		VAPIDSubject:           strings.TrimSpace(env.String("VAPID_SUBJECT")),
-		PasskeysAllowedOrigins: strings.TrimSpace(env.String("PASSKEYS_ALLOWED_ORIGINS")),
+		AllowRegistration:        env.Bool("ALLOW_REGISTRATION", true),
+		VAPIDPublicKey:           strings.TrimSpace(env.String("VAPID_PUBLIC_KEY")),
+		VAPIDPrivateKey:          strings.TrimSpace(env.String("VAPID_PRIVATE_KEY")),
+		VAPIDSubject:             strings.TrimSpace(env.String("VAPID_SUBJECT")),
+		PasskeysAllowedOrigins:   strings.TrimSpace(env.String("PASSKEYS_ALLOWED_ORIGINS")),
+		GA4MeasurementID:         strings.TrimSpace(env.String("GA4_MEASUREMENT_ID")),
+		CloudflareAnalyticsToken: strings.TrimSpace(env.String("CLOUDFLARE_ANALYTICS_TOKEN")),
 
 		BackupArchivePassword: env.String("BACKUP_ARCHIVE_PASSWORD"),
 		BackupName:            strings.TrimSpace(env.String("BACKUP_NAME", "familyfund")),

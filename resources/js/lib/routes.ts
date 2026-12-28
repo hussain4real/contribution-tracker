@@ -42,6 +42,7 @@ export const routes = {
     // Guest Auth
     login: () => '/login',
     register: () => '/register',
+    registrationComplete: () => '/register/complete',
     password: {
         request: () => '/forgot-password',
         email: () => '/forgot-password',

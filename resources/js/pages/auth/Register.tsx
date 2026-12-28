@@ -1,8 +1,10 @@
-import { Link, useForm, usePage } from '@inertiajs/react';
-import { useMemo, type FormEvent } from 'react';
+import { Link, router, useForm, usePage } from '@inertiajs/react';
+import { useMemo, useRef, useState, type FormEvent } from 'react';
 import { InputError } from '@/components/InputError';
+import { PublicAnalytics } from '@/components/PublicAnalytics';
 import { Alert, Button, Input, Label } from '@/components/ui';
 import { AuthLayout } from '@/layouts/AuthLayout';
+import { recordSignup } from '@/lib/publicAnalytics';
 import { routes } from '@/lib/routes';
 
 export default function Register() {
@@ -26,15 +28,37 @@ export default function Register() {
         invitation_token: initialInvitationToken,
     });
 
+    const pending = useRef(false);
+    const [completing, setCompleting] = useState(false);
     const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
         e.preventDefault();
+        if (pending.current || completing) return;
+        pending.current = true;
+        const stop = router.on('location', ({ detail }) => {
+            if (
+                hasInvitation ||
+                detail.versionChange ||
+                detail.url.href !== window.location.origin + routes.registrationComplete()
+            ) {
+                return;
+            }
+            setCompleting(true);
+            // Back must not restore a completed form with the new member's details.
+            void recordSignup().finally(() => window.location.replace(detail.url.href));
+            return false;
+        });
         post(routes.register(), {
-            onFinish: () => reset('password', 'password_confirmation'),
+            onFinish: () => {
+                stop();
+                pending.current = false;
+                reset('password', 'password_confirmation');
+            },
         });
     };
 
     return (
         <AuthLayout
+            notice={<PublicAnalytics />}
             title={hasInvitation ? 'Join family' : 'Create account'}
             heading={hasInvitation ? 'Create your account to join' : 'Start your family fund'}
             description={
@@ -156,7 +180,7 @@ export default function Register() {
                     <InputError message={errors.password_confirmation} />
                 </div>
 
-                <Button type="submit" className="w-full" loading={processing}>
+                <Button type="submit" className="w-full" loading={processing || completing}>
                     {hasInvitation ? 'Create account & join' : 'Create account'}
                 </Button>
 

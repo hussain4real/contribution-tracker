@@ -13,6 +13,7 @@ import {
     Wallet,
 } from 'lucide-react';
 import { AppLogo } from '@/components/AppLogo';
+import { PublicAnalytics } from '@/components/PublicAnalytics';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { Badge, buttonClasses } from '@/components/ui';
 import { useAppProps } from '@/hooks/useAppProps';
@@ -169,6 +170,7 @@ export default function Welcome({
                         </div>
                     </div>
                 </header>
+                <PublicAnalytics />
 
                 <main className="flex-1">
                     {/* Hero */}

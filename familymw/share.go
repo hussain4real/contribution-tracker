@@ -3,6 +3,7 @@ package familymw
 import (
 	"context"
 	"math/rand/v2"
+	"net/http"
 	"strings"
 
 	"go.laravel.com/config"
@@ -63,8 +64,8 @@ func ShareInertiaProps(r *web.Request) (inertia.Props, error) {
 		}
 	}
 
-	var authUser map[string]any
-	var permissions map[string]any
+	// A typed nil map encodes as {} in JSON v2, which looks signed in to React.
+	var authUser, permissions any
 	var featureFlagsProp any
 	var notificationsProp any
 	var familiesProp any
@@ -209,7 +210,7 @@ func ShareInertiaProps(r *web.Request) (inertia.Props, error) {
 		}
 	}
 
-	var familyData map[string]any
+	var familyData any
 	if currentFamily != nil {
 		familyData = map[string]any{
 			"id":               currentFamily.ID,
@@ -227,7 +228,7 @@ func ShareInertiaProps(r *web.Request) (inertia.Props, error) {
 	sidebarCookie := r.CookieValue("sidebar_state")
 	sidebarOpen := sidebarCookie == "" || sidebarCookie == "true"
 
-	return inertia.Props{
+	props := inertia.Props{
 		"name": cfg.App.Name,
 		"quote": map[string]string{
 			"message": q.message,
@@ -252,7 +253,47 @@ func ShareInertiaProps(r *web.Request) (inertia.Props, error) {
 		"notifications":    notificationsProp,
 		"changelogUpdate":  changelogUpdateProp,
 		"aiWorkflowReview": aiWorkflowReviewProp,
-	}, nil
+	}
+
+	if user == nil && currentFamily == nil && r.Method == http.MethodGet && r.Root() == cfg.App.URL {
+		switch r.URL.Path {
+		case "/", "/pricing", "/register":
+			if analytics := publicAnalytics(r); len(analytics) > 0 {
+				props["publicAnalytics"] = analytics
+			}
+		}
+	}
+	return props, nil
+}
+
+func publicAnalytics(r *web.Request) map[string]string {
+	for key := range r.URL.Query() {
+		switch key {
+		case "utm_source", "utm_medium", "utm_campaign", "utm_content":
+		default:
+			return nil
+		}
+	}
+	cfg := services.From(r).Config
+	ids := make(map[string]string)
+	if cfg.GA4MeasurementID != "" {
+		ids["google"] = cfg.GA4MeasurementID
+	}
+	if cfg.CloudflareAnalyticsToken != "" && allowCloudflareAnalytics(r.Header.Get("CF-IPCountry")) {
+		ids["cloudflare"] = cfg.CloudflareAnalyticsToken
+	}
+	return ids
+}
+
+// Keep Cloudflare's automatic exclusion (EEA, UK and Switzerland) with manual installation.
+func allowCloudflareAnalytics(country string) bool {
+	switch country {
+	case "XX", "T1", "ZZ", "AT", "BE", "BG", "CH", "CY", "CZ", "DE", "DK", "EE", "ES", "FI", "FR",
+		"GB", "GR", "HR", "HU", "IE", "IS", "IT", "LI", "LT", "LU", "LV", "MT", "NL", "NO", "PL",
+		"PT", "RO", "SE", "SI", "SK":
+		return false
+	}
+	return len(country) == 2 && country[0] >= 'A' && country[0] <= 'Z' && country[1] >= 'A' && country[1] <= 'Z'
 }
 
 func buildPermissions(user *models.User, family *models.Family, activeRole enums.Role) map[string]any {
