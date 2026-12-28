@@ -33,8 +33,10 @@ func TestPublicAnalyticsStayOnAnonymousCampaignPages(t *testing.T) {
 			AssertProp("publicAnalytics.google", "G-TESTONLY01").
 			AssertProp("publicAnalytics.cloudflare", "public-test-token")
 	}
-	client.WithHeader("CF-IPCountry", "IE").Get("/").AssertInertia("Welcome").
-		AssertProp("publicAnalytics.google", "G-TESTONLY01").AssertPropMissing("publicAnalytics.cloudflare")
+	for _, country := range []string{"IE", "IS", "LI", "NO", "GB", "CH", "", "XX", "T1", "ZZ", "malformed"} {
+		client.WithHeader("CF-IPCountry", country).Get("/").AssertInertia("Welcome").
+			AssertProp("publicAnalytics.google", "G-TESTONLY01").AssertPropMissing("publicAnalytics.cloudflare")
+	}
 	for path, page := range map[string]string{
 		"/login": "auth/Login", "/privacy": "Legal/Privacy", "/register?email=member@example.test": "auth/Register",
 		"/register?invitation_token=example": "auth/Register", "/register?invitation=example": "auth/Register",
@@ -62,6 +64,20 @@ func TestNewFamilyLeavesThePublicDocumentOnlyAfterRegistration(t *testing.T) {
 	client.AssertDatabaseCount("families", 1)
 	browser.Get("/register/complete").AssertStatus(http.StatusFound).AssertHeaderContains("Location", "/dashboard")
 	browser.Get("/register/complete").AssertHeaderMissing("X-Inertia-Location")
+	client.AssertDatabaseCount("families", 1)
+}
+
+func TestSignedInVisitorsFollowingSignupLinksReachTheirOwnDashboard(t *testing.T) {
+	client := newDefaultClient(t)
+	family := createFamily(t, client, familyOpts{})
+	user, _ := createUser(t, client, userOpts{family: &family})
+	browser := client.ActingAs(&user).WithoutRedirects()
+	browser.Get("/register?utm_source=whatsapp&utm_campaign=family_dues").AssertRedirect("/dashboard")
+	browser.Get("/login").AssertRedirect("/dashboard")
+	browser.Post("/register", url.Values{}).AssertRedirect("/dashboard").AssertHeaderMissing("X-Inertia-Location")
+	browser.WithHeader("X-Inertia", "true").Post("/register", url.Values{}).
+		AssertStatus(http.StatusConflict).AssertHeader("X-Inertia-Location", "/dashboard")
+	browser.Get("/dashboard").AssertRedirect("/f/" + family.Slug + "/dashboard")
 	client.AssertDatabaseCount("families", 1)
 }
 

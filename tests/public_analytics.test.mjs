@@ -100,16 +100,31 @@ test('consent measures one public view and one successful family creation with n
     analytics.loadGoogle(id);
     assert.equal(scripts.length, 1);
     assert.equal(calls()[0][2].ad_storage, 'denied');
-    assert.equal(calls().find(([kind]) => kind === 'config')[2].send_page_view, false);
-    const complete = '/register/complete';
-    for (const url of [origin + '/login', register, origin + '/f/demo/dashboard', 'https://other.example' + complete]) {
-        analytics.recordSignup(new URL(url), complete);
-    }
-    assert.deepEqual(events(), ['page_view']);
-    analytics.recordSignup(new URL(origin + complete), complete);
-    analytics.recordSignup(new URL(origin + complete), complete);
-    assert.deepEqual(events(), ['page_view', 'sign_up']);
+    const configs = calls().filter(([kind]) => kind === 'config');
+    assert.equal(configs.length, 1);
+    assert.equal(configs[0][1], id);
+    assert.equal(configs[0][2].page_location, register + campaign);
+    assert.notEqual(configs[0][2].send_page_view, false);
+    assert.equal(configs[0][2].allow_google_signals, false);
+    assert.equal(configs[0][2].allow_ad_personalization_signals, false);
+    window.location = new URL(origin + '/pricing');
+    analytics.recordSignup();
+    assert.deepEqual(events(), []);
+    window.location = new URL(register + campaign);
+    analytics.recordSignup();
+    analytics.recordSignup();
+    assert.deepEqual(events(), ['sign_up']);
     assert.deepEqual(calls().at(-1)[2], { method: 'email', send_to: id });
+});
+
+test('a restored document can pause analytics without losing the visitor choice', async (t) => {
+    const { analytics, cleared } = await environment(t);
+    analytics.saveConsent('allow');
+    analytics.loadGoogle(id);
+    analytics.pauseGoogle();
+    assert.equal(window['ga-disable-' + id], true);
+    assert.equal(analytics.readConsent(), 'allow');
+    assert.deepEqual(cleared, []);
 });
 
 test('revocation prevents signup, removes analytics cookies and preserves the session', async (t) => {
@@ -118,8 +133,8 @@ test('revocation prevents signup, removes analytics cookies and preserves the se
     analytics.loadGoogle(id);
     analytics.saveConsent('decline');
     analytics.stopGoogle();
-    analytics.recordSignup(new URL(origin + '/register/complete'), '/register/complete');
-    assert.deepEqual(events(), ['page_view']);
+    analytics.recordSignup();
+    assert.deepEqual(events(), []);
     assert.equal(window['ga-disable-' + id], true);
     assert.deepEqual(cleared, ['_ga', '_ga_TESTONLY01']);
 });

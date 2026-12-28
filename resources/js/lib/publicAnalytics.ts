@@ -91,8 +91,12 @@ function gtag(..._args: unknown[]) {
     (window.dataLayer ??= []).push(arguments);
 }
 
-export function stopGoogle() {
+export function pauseGoogle() {
     if (activeId) window[`ga-disable-${activeId}`] = true;
+}
+
+export function stopGoogle() {
+    pauseGoogle();
     try {
         for (const cookie of document.cookie.split(';')) {
             const name = cookie.trim().split('=')[0];
@@ -117,9 +121,9 @@ export function loadGoogle(id?: string) {
         ad_personalization: 'denied',
     });
     gtag('js', new Date());
+    // Each eligible visit loads a fresh document. Let the tag send its one initial view.
     gtag('config', id, {
         ...page,
-        send_page_view: false,
         allow_google_signals: false,
         allow_ad_personalization_signals: false,
         cookie_domain: 'none',
@@ -127,20 +131,17 @@ export function loadGoogle(id?: string) {
         cookie_update: false,
         cookie_flags: 'SameSite=Lax;Secure',
     });
-    gtag('event', 'page_view', { ...page, send_to: id });
     const script = document.createElement('script');
     script.src = 'https://www.googletagmanager.com/gtag/js?id=' + id;
     script.async = true;
     document.head.append(script);
 }
 
-// Only the successful new-family POST issues this full-document redirect.
-export function recordSignup(destination: URL, completePath: string) {
+export function recordSignup() {
     if (
         !activeId ||
         sentSignup ||
         window.location.pathname !== '/register' ||
-        destination.href !== window.location.origin + completePath ||
         readConsent() !== 'allow' ||
         !publicVisit(window.location.href, document.referrer)
     ) {

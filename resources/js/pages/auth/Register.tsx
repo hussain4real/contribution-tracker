@@ -34,7 +34,17 @@ export default function Register() {
         if (pending.current) return;
         pending.current = true;
         const stop = router.on('location', ({ detail }) => {
-            if (!hasInvitation && !detail.versionChange) recordSignup(detail.url, routes.registrationComplete());
+            if (
+                hasInvitation ||
+                detail.versionChange ||
+                detail.url.href !== window.location.origin + routes.registrationComplete()
+            ) {
+                return;
+            }
+            recordSignup();
+            // Back must not restore a completed form with the new member's details.
+            window.location.replace(detail.url.href);
+            return false;
         });
         post(routes.register(), {
             onFinish: () => {
