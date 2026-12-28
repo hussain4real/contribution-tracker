@@ -1,18 +1,16 @@
 @import 'tailwindcss';
-@plugin '@tailwindcss/typography';
 
-@import 'tw-animate-css';
+@source '../js';
+@source '../views';
+@source not '../../storage';
 
-@source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
-@source '../../storage/framework/views/*.php';
-
-@custom-variant dark (&:is(.dark *));
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme inline {
     --font-sans:
-        Instrument Sans, ui-sans-serif, system-ui, sans-serif,
-        'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol',
-        'Noto Color Emoji';
+        'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
+        'Segoe UI Symbol', 'Noto Color Emoji';
+    --font-serif: 'Instrument Serif', ui-serif, Georgia, serif;
 
     --radius-lg: var(--radius);
     --radius-md: calc(var(--radius) - 2px);
@@ -42,6 +40,15 @@
     --color-destructive: var(--destructive);
     --color-destructive-foreground: var(--destructive-foreground);
 
+    --color-success: var(--success);
+    --color-success-foreground: var(--success-foreground);
+
+    --color-warning: var(--warning);
+    --color-warning-foreground: var(--warning-foreground);
+
+    --color-info: var(--info);
+    --color-info-foreground: var(--info-foreground);
+
     --color-border: var(--border);
     --color-input: var(--input);
     --color-ring: var(--ring);
@@ -62,147 +69,6 @@
     --color-sidebar-ring: var(--sidebar-ring);
 }
 
-/*
-  The default border color has changed to `currentColor` in Tailwind CSS v4,
-  so we've added these compatibility styles to make sure everything still
-  looks the same as it did with Tailwind CSS v3.
-
-  If we ever want to remove these styles, we need to add an explicit border
-  color utility to any element that depends on these defaults.
-*/
-@layer base {
-    *,
-    ::after,
-    ::before,
-    ::backdrop,
-    ::file-selector-button {
-        border-color: var(--color-gray-200, currentColor);
-    }
-}
-
-@layer utilities {
-    body,
-    html {
-        --font-sans:
-            'Instrument Sans', ui-sans-serif, system-ui, sans-serif,
-            'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol',
-            'Noto Color Emoji';
-    }
-
-    .app-tap {
-        -webkit-tap-highlight-color: transparent;
-        touch-action: manipulation;
-        transition:
-            transform 80ms ease,
-            opacity 80ms ease,
-            background-color 120ms ease,
-            color 120ms ease;
-    }
-
-    .app-tap:active {
-        transform: scale(0.97);
-        opacity: 0.82;
-    }
-
-    .animate-fade-in-up {
-        animation: fadeInUp 0.6s ease-out both;
-    }
-
-    .animate-app-progress {
-        animation: appProgress 1s ease-in-out infinite;
-    }
-
-    .ff-dash-flow {
-        @media (prefers-reduced-motion: no-preference) {
-            animation: ffDashFlow 2.6s linear infinite;
-        }
-    }
-
-    .ff-orbit-slow {
-        transform-box: fill-box;
-        transform-origin: center;
-        @media (prefers-reduced-motion: no-preference) {
-            animation: ffOrbitSlow 28s linear infinite;
-        }
-    }
-
-    .ff-gentle-float {
-        @media (prefers-reduced-motion: no-preference) {
-            animation: ffGentleFloat 5.5s ease-in-out infinite;
-        }
-    }
-
-    .ff-pulse-ring {
-        transform-box: fill-box;
-        transform-origin: center;
-        @media (prefers-reduced-motion: no-preference) {
-            animation: ffPulseRing 3s ease-out infinite;
-        }
-    }
-}
-
-@keyframes ffDashFlow {
-    to {
-        stroke-dashoffset: -28;
-    }
-}
-
-@keyframes ffOrbitSlow {
-    to {
-        transform: rotate(360deg);
-    }
-}
-
-@keyframes ffGentleFloat {
-    0%,
-    100% {
-        transform: translateY(0);
-    }
-
-    50% {
-        transform: translateY(-5px);
-    }
-}
-
-@keyframes ffPulseRing {
-    0% {
-        opacity: 0.55;
-        transform: scale(0.96);
-    }
-
-    70% {
-        opacity: 0;
-        transform: scale(1.18);
-    }
-
-    100% {
-        opacity: 0;
-        transform: scale(1.18);
-    }
-}
-
-@keyframes fadeInUp {
-    from {
-        opacity: 0;
-        transform: translateY(24px);
-    }
-
-    to {
-        opacity: 1;
-        transform: translateY(0);
-    }
-}
-
-@keyframes appProgress {
-    0% {
-        transform: translateX(-120%);
-    }
-
-    100% {
-        transform: translateX(220%);
-    }
-}
-
 :root {
     --background: #f8f8f6;
     --foreground: #141816;
@@ -220,6 +86,12 @@
     --accent-foreground: #065f46;
     --destructive: #b91c1c;
     --destructive-foreground: #ffffff;
+    --success: #047857;
+    --success-foreground: #ffffff;
+    --warning: #b45309;
+    --warning-foreground: #ffffff;
+    --info: #1d4ed8;
+    --info-foreground: #ffffff;
     --border: #e4e4df;
     --input: #d6d6cf;
     --ring: #047857;
@@ -257,6 +129,12 @@
     --accent-foreground: #6ee7b7;
     --destructive: #dc2626;
     --destructive-foreground: #ffffff;
+    --success: #34d399;
+    --success-foreground: #052e22;
+    --warning: #f59e0b;
+    --warning-foreground: #1f1302;
+    --info: #60a5fa;
+    --info-foreground: #0a1b33;
     --border: #2b302c;
     --input: #2b302c;
     --ring: #34d399;
@@ -277,8 +155,12 @@
 }
 
 @layer base {
-    * {
-        @apply border-border outline-ring/50;
+    *,
+    ::after,
+    ::before,
+    ::backdrop,
+    ::file-selector-button {
+        border-color: var(--border);
     }
 
     html {
@@ -288,11 +170,12 @@
     }
 
     body {
-        @apply min-h-dvh bg-background text-foreground;
+        @apply min-h-dvh bg-background font-sans text-foreground antialiased;
         touch-action: manipulation;
         text-rendering: optimizeLegibility;
     }
 
+    /* Prevent iOS auto-zoom on form field focus */
     @media (max-width: 767px) {
         input,
         select,
@@ -305,6 +188,11 @@
     [role='button'],
     a {
         touch-action: manipulation;
+    }
+
+    :focus-visible {
+        outline: 2px solid var(--ring);
+        outline-offset: 2px;
     }
 
     @media (prefers-reduced-motion: reduce) {
@@ -321,37 +209,161 @@
     @media (prefers-reduced-motion: no-preference) {
         ::view-transition-old(root) {
             animation:
-                90ms cubic-bezier(0.4, 0, 1, 1) both fade-out,
-                180ms cubic-bezier(0.4, 0, 0.2, 1) both slide-to-left;
+                90ms cubic-bezier(0.4, 0, 1, 1) both ff-fade-out,
+                180ms cubic-bezier(0.4, 0, 0.2, 1) both ff-slide-to-left;
         }
 
         ::view-transition-new(root) {
             animation:
-                130ms cubic-bezier(0, 0, 0.2, 1) 40ms both fade-in,
-                180ms cubic-bezier(0.4, 0, 0.2, 1) both slide-from-right;
+                130ms cubic-bezier(0, 0, 0.2, 1) 40ms both ff-fade-in,
+                180ms cubic-bezier(0.4, 0, 0.2, 1) both ff-slide-from-right;
         }
     }
 }
 
-@keyframes fade-in {
+@layer utilities {
+    .tabular-money {
+        font-variant-numeric: tabular-nums;
+        letter-spacing: -0.01em;
+    }
+
+    .app-tap {
+        -webkit-tap-highlight-color: transparent;
+        touch-action: manipulation;
+        transition:
+            transform 80ms ease,
+            opacity 80ms ease,
+            background-color 120ms ease,
+            color 120ms ease;
+    }
+
+    .app-tap:active {
+        transform: scale(0.97);
+        opacity: 0.85;
+    }
+
+    .pb-safe {
+        padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
+
+    .animate-fade-in-up {
+        animation: ff-fade-in-up 0.5s ease-out both;
+    }
+
+    .animate-app-progress {
+        animation: ff-app-progress 1s ease-in-out infinite;
+    }
+
+    .ff-dash-flow {
+        @media (prefers-reduced-motion: no-preference) {
+            animation: ff-dash-flow 2.6s linear infinite;
+        }
+    }
+
+    .ff-orbit-slow {
+        transform-box: fill-box;
+        transform-origin: center;
+        @media (prefers-reduced-motion: no-preference) {
+            animation: ff-orbit-slow 28s linear infinite;
+        }
+    }
+
+    .ff-gentle-float {
+        @media (prefers-reduced-motion: no-preference) {
+            animation: ff-gentle-float 5.5s ease-in-out infinite;
+        }
+    }
+
+    .ff-pulse-ring {
+        transform-box: fill-box;
+        transform-origin: center;
+        @media (prefers-reduced-motion: no-preference) {
+            animation: ff-pulse-ring 3s ease-out infinite;
+        }
+    }
+}
+
+@keyframes ff-dash-flow {
+    to {
+        stroke-dashoffset: -28;
+    }
+}
+
+@keyframes ff-orbit-slow {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@keyframes ff-gentle-float {
+    0%,
+    100% {
+        transform: translateY(0);
+    }
+
+    50% {
+        transform: translateY(-5px);
+    }
+}
+
+@keyframes ff-pulse-ring {
+    0% {
+        opacity: 0.55;
+        transform: scale(0.96);
+    }
+
+    70% {
+        opacity: 0;
+        transform: scale(1.18);
+    }
+
+    100% {
+        opacity: 0;
+        transform: scale(1.18);
+    }
+}
+
+@keyframes ff-fade-in-up {
+    from {
+        opacity: 0;
+        transform: translateY(16px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@keyframes ff-app-progress {
+    0% {
+        transform: translateX(-120%);
+    }
+
+    100% {
+        transform: translateX(220%);
+    }
+}
+
+@keyframes ff-fade-in {
     from {
         opacity: 0;
     }
 }
 
-@keyframes fade-out {
+@keyframes ff-fade-out {
     to {
         opacity: 0;
     }
 }
 
-@keyframes slide-from-right {
+@keyframes ff-slide-from-right {
     from {
         transform: translateX(18px);
     }
 }
 
-@keyframes slide-to-left {
+@keyframes ff-slide-to-left {
     to {
         transform: translateX(-18px);
     }

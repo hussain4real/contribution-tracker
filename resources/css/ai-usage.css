@@ -1,6 +1,0 @@
-@layer theme, utilities;
-@import 'tailwindcss/theme.css' layer(theme);
-@import 'tailwindcss/utilities.css' layer(utilities) source(none);
-
-@source '../views/filament/pages/ai-usage.blade.php';
-@custom-variant dark (&:where(.dark, .dark *));

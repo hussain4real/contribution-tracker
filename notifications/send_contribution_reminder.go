@@ -1,0 +1,161 @@
+package notifications
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	"go.laravel.com/date"
+	"go.laravel.com/db"
+	"go.laravel.com/mail"
+	"go.laravel.com/model"
+	"go.laravel.com/queue"
+
+	"app/models"
+	"app/services"
+	"app/webpush"
+	"app/whatsapp"
+)
+
+// SendContributionReminder delivers a single tracked contribution reminder row and records its outcome.
+type SendContributionReminder struct {
+	DeliveryID int64
+}
+
+func (j SendContributionReminder) JobOptions() queue.Options {
+	return queue.Options{
+		Tries:   3,
+		Backoff: []time.Duration{30 * time.Second, 120 * time.Second, 300 * time.Second},
+	}
+}
+
+func (j SendContributionReminder) Handle(ctx context.Context) error {
+	delivery, err := model.Find[models.ContributionReminderDelivery](ctx, j.DeliveryID)
+	if err != nil || delivery.Status == "accepted" {
+		return nil
+	}
+
+	contrib, err := model.Query[models.Contribution]().
+		WhereEq("id", delivery.ContributionID).
+		With("user", "family", "payments").
+		First(ctx)
+	if err != nil || contrib.User == nil || contrib.Family == nil || contrib.RemainingAmount() <= 0 {
+		return nil
+	}
+
+	notif := NewContributionReminderNotification(contrib, *contrib.Family, delivery.ReminderType).
+		OnlyChannels(delivery.Channel)
+	now := date.Now(ctx).UTC()
+	if !slices.Contains(notif.ResolveChannels(ctx, contrib.User), delivery.Channel) {
+		_, err = db.Table("contribution_reminder_deliveries").WhereEq("id", delivery.ID).Update(ctx, db.Values{
+			"status":     "unavailable",
+			"updated_at": now,
+		})
+		return err
+	}
+
+	if _, err := db.Table("contribution_reminder_deliveries").WhereEq("id", delivery.ID).Update(ctx, db.Values{
+		"attempted_at": now,
+		"updated_at":   now,
+	}); err != nil {
+		return err
+	}
+
+	msgs, err := notif.Messages(ctx, contrib.User)
+	if err != nil {
+		return err
+	}
+
+	switch delivery.Channel {
+	case "mail":
+		if msgs.Mail == nil {
+			return nil
+		}
+		if err := mail.To(contrib.User).Send(ctx, msgs.Mail); err != nil {
+			return err
+		}
+		_, err = db.Table("contribution_reminder_deliveries").WhereEq("id", delivery.ID).Update(ctx, db.Values{
+			"status":      "accepted",
+			"accepted_at": now,
+			"failed_at":   nil,
+			"updated_at":  now,
+		})
+		return err
+
+	case "whatsapp":
+		var waMsg *whatsapp.Message
+		for _, ch := range msgs.Channels {
+			if m, ok := ch.(whatsapp.Message); ok {
+				cp := m
+				waMsg = &cp
+				break
+			}
+		}
+		if waMsg == nil || !contrib.User.HasVerifiedWhatsApp() {
+			return errors.New("member has no verified WhatsApp number")
+		}
+		wa := services.From(ctx).WhatsApp
+		if wa == nil {
+			wa = whatsapp.NewClient()
+		}
+		fid := contrib.Family.ID
+		uid := contrib.User.ID
+		res := wa.Send(ctx, whatsapp.NormalisePhone(*contrib.User.WhatsappPhone), *waMsg, &fid, &uid)
+		if !res.Success || res.WAMessageID == "" {
+			msg := res.Error
+			if msg == "" {
+				msg = "No provider message ID was returned"
+			}
+			return fmt.Errorf("WhatsApp contribution reminder delivery failed: %s", msg)
+		}
+		_, err = db.Table("contribution_reminder_deliveries").WhereEq("id", delivery.ID).Update(ctx, db.Values{
+			"status":              "accepted",
+			"provider_message_id": res.WAMessageID,
+			"accepted_at":         now,
+			"failed_at":           nil,
+			"updated_at":          now,
+		})
+		return err
+
+	case "webpush":
+		var wpMsg *webpush.Message
+		for _, ch := range msgs.Channels {
+			if m, ok := ch.(webpush.Message); ok {
+				cp := m
+				wpMsg = &cp
+				break
+			}
+		}
+		if wpMsg == nil {
+			return nil
+		}
+		if err := webpush.SendToUser(ctx, contrib.User.ID, *wpMsg); err != nil {
+			return err
+		}
+		_, err = db.Table("contribution_reminder_deliveries").WhereEq("id", delivery.ID).Update(ctx, db.Values{
+			"status":      "accepted",
+			"accepted_at": now,
+			"failed_at":   nil,
+			"updated_at":  now,
+		})
+		return err
+	}
+
+	return nil
+}
+
+func (j SendContributionReminder) Failed(ctx context.Context, _ error) error {
+	now := date.Now(ctx).UTC()
+	_, err := db.Table("contribution_reminder_deliveries").
+		WhereEq("id", j.DeliveryID).
+		WhereNe("status", "accepted").
+		Update(ctx, db.Values{
+			"status":      "failed",
+			"accepted_at": nil,
+			"failed_at":   now,
+			"updated_at":  now,
+		})
+	return err
+}

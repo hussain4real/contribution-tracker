@@ -1,0 +1,17 @@
+[Unit]
+ConditionPathExists=/etc/familyfund-production.live
+Description=FamilyFund production scheduled commands
+After=network.target postgresql.service
+Wants=postgresql.service
+ConditionFileIsExecutable=/srv/familyfund-production/current/app
+
+[Service]
+Type=oneshot
+User=familyfund-production
+Group=familyfund-production
+WorkingDirectory=/srv/familyfund-production/current
+ExecStart=/srv/familyfund-production/current/app schedule:run
+MemoryMax=512M
+Environment=GOMEMLIMIT=224MiB
+UMask=0077
+TimeoutStartSec=15min

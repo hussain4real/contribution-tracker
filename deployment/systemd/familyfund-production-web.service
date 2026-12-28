@@ -1,0 +1,23 @@
+[Unit]
+Description=FamilyFund production HTTP
+After=network.target postgresql.service
+Wants=postgresql.service
+ConditionFileIsExecutable=/srv/familyfund-production/current/app
+
+[Service]
+Type=exec
+User=familyfund-production
+Group=familyfund-production
+WorkingDirectory=/srv/familyfund-production/current
+ExecStart=/srv/familyfund-production/current/app
+MemoryMax=896M
+Environment=GOMEMLIMIT=448MiB
+UMask=0077
+KillSignal=SIGTERM
+KillMode=mixed
+TimeoutStopSec=35s
+Restart=on-failure
+RestartSec=3s
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,19 @@
+package payments
+
+import (
+	"go.laravel.com/web"
+
+	"app/expenses"
+	expensehandlers "app/handlers/expenses"
+)
+
+func Store(r *web.Request) *web.Response {
+	req, user, resp := expensehandlers.OfficerRequest(r)
+	if resp != nil {
+		return resp
+	}
+	if _, err := expenses.Pay(r, req, user); err != nil {
+		return web.Invalid("request", err.Error())
+	}
+	return web.Back().With("success", "Expense payment recorded.")
+}

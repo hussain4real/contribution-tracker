@@ -1,0 +1,14 @@
+{{template "mail::layout" .}}
+
+{{define "content"}}
+<h1>{{.ReportLabel}}</h1>
+<p>Your scheduled report for <strong>{{.FamilyName}}</strong> is attached.</p>
+<p>The authenticated link below expires in seven days.</p>
+
+{{template "mail::button" (dict
+    "Label" "Download report"
+    "URL" .DownloadURL
+)}}
+
+<p>Regards,<br>{{config.App.Name}}</p>
+{{end}}

@@ -1,0 +1,141 @@
+name: Deploy Hetzner staging
+
+on:
+  push:
+    branches: [staging]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: familyfund-hetzner-staging
+  cancel-in-progress: false
+
+jobs:
+  lint:
+    if: github.ref == 'refs/heads/staging'
+    uses: ./.github/workflows/lint.yml
+
+  tests:
+    if: github.ref == 'refs/heads/staging'
+    uses: ./.github/workflows/tests.yml
+
+  build:
+    needs: [lint, tests]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    outputs:
+      checksum: ${{ steps.package.outputs.checksum }}
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: familyfund_staging
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: familyfund_staging
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U familyfund_staging"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Build the staging frontend and Linux AMD64 executable
+        env:
+          VITE_APP_NAME: FamilyFund Staging
+        run: |
+          npm ci
+          npm run build
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o app .
+          test -s public/build/manifest.json
+      - name: Smoke test the release against disposable PostgreSQL
+        env:
+          DATABASE_URL: postgres://familyfund_staging:ci-only@127.0.0.1:5432/familyfund_staging?sslmode=disable
+        run: |
+          cp deployment/.env.staging.example .env
+          APP_KEY="base64:$(openssl rand -base64 32)"
+          export APP_KEY
+          ./app migrate --force
+          ./app queue:restart
+          ./app &
+          server=$!
+          trap 'kill -TERM "$server" || true' EXIT
+          status=$(curl -fsS --retry 10 --retry-connrefused --retry-delay 1 --max-time 5 \
+            -H 'Host: staging.familyfunds.app' http://127.0.0.1:8001/up -o /dev/null -w '%{http_code}')
+          test "$status" = 200
+          status=$(curl -sS --max-time 10 -H 'Host: staging.familyfunds.app' -H 'X-Forwarded-Proto: https' \
+            http://127.0.0.1:8001/login -o /dev/null -w '%{http_code}')
+          test "$status" = 200
+      - name: Package only runtime files
+        id: package
+        run: |
+          printf '%s\n' "$GITHUB_SHA" > REVISION
+          tar -czf release.tar.gz --exclude=__pycache__ app REVISION public \
+            ml/payment-risk/pyproject.toml ml/payment-risk/uv.lock ml/payment-risk/src
+          echo "checksum=$(sha256sum release.tar.gz | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: staging-${{ github.sha }}
+          path: release.tar.gz
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 3
+          overwrite: true
+
+  deploy:
+    if: github.ref == 'refs/heads/staging'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment:
+      name: hetzner-staging
+      url: https://staging.familyfunds.app
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: staging-${{ github.sha }}
+      - name: Verify artifact and current staging tip
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHECKSUM: ${{ needs.build.outputs.checksum }}
+        run: |
+          printf '%s  release.tar.gz\n' "$CHECKSUM" | sha256sum --check
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/staging" --jq .object.sha)
+          test "$tip" = "$GITHUB_SHA" || { echo "Staging has advanced. Refusing stale deployment."; exit 1; }
+      - name: Deploy over SSH and require HTTP 200 from both Go and Nginx
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_HOST_KEY: ${{ vars.SSH_HOST_KEY }}
+          CHECKSUM: ${{ needs.build.outputs.checksum }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$SERVER_HOST" =~ ^[0-9.]+$ && "$SSH_HOST_KEY" == ssh-ed25519\ * && -n "$SSH_PRIVATE_KEY" ]] || {
+            echo "Configure the staging IPv4, private key and pinned SSH host key."
+            exit 1
+          }
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$dir/key"
+          unset SSH_PRIVATE_KEY
+          printf 'familyfund-staging-vps %s\n' "$SSH_HOST_KEY" > "$dir/known_hosts"
+          ssh -T -i "$dir/key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 \
+            -o HostKeyAlias=familyfund-staging-vps -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$dir/known_hosts" "familyfund-staging@$SERVER_HOST" \
+            deploy "$GITHUB_SHA" "$CHECKSUM" < release.tar.gz
+      - name: Verify public Cloudflare health after cutover
+        if: vars.STAGING_PRE_CUTOVER != 'true'
+        run: |
+          status=$(curl --max-time 20 -sS -o /dev/null -w '%{http_code}' https://staging.familyfunds.app/up)
+          test "$status" = 200 || { echo "Public /up returned $status, expected 200."; exit 1; }
