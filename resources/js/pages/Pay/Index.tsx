@@ -69,7 +69,6 @@ interface PayIndexProps {
         | 'incomplete_bank_details'
         | 'missing_paystack_key'
         | (string & {});
-    paystack_public_key: string;
     paystack_fee: FeeConfig;
     can_save_card: boolean;
 }

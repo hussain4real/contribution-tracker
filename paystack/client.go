@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha512"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/url"
@@ -19,6 +20,8 @@ import (
 
 const DefaultBaseURL = "https://api.paystack.co"
 
+var errNotConfigured = errors.New("Paystack restricted key is missing or invalid")
+
 var (
 	timestampPartPattern = regexp.MustCompile(`^t=([0-9]{10})$`)
 	versionedSigPattern  = regexp.MustCompile(`^v1=whk_[a-zA-Z0-9_-]+:([a-fA-F0-9]{128})$`)
@@ -26,9 +29,7 @@ var (
 
 type Config struct {
 	BaseURL              string
-	SecretKey            string
-	PublicKey            string
-	WebhookSecret        string
+	RestrictedKey        string
 	WebhookSigningSecret string
 }
 
@@ -40,9 +41,7 @@ func ConfigFromEnv() Config {
 
 	return Config{
 		BaseURL:              strings.TrimRight(baseURL, "/"),
-		SecretKey:            os.Getenv("PAYSTACK_SECRET_KEY"),
-		PublicKey:            os.Getenv("PAYSTACK_PUBLIC_KEY"),
-		WebhookSecret:        os.Getenv("PAYSTACK_WEBHOOK_SECRET"),
+		RestrictedKey:        os.Getenv("PAYSTACK_RESTRICTED_KEY"),
 		WebhookSigningSecret: os.Getenv("PAYSTACK_WEBHOOK_SIGNING_SECRET"),
 	}
 }
@@ -65,11 +64,7 @@ func NewClient(cfg ...Config) *Client {
 }
 
 func (c *Client) IsConfigured() bool {
-	return strings.TrimSpace(c.cfg.PublicKey) != "" && strings.TrimSpace(c.cfg.SecretKey) != ""
-}
-
-func (c *Client) PublicKey() string {
-	return c.cfg.PublicKey
+	return strings.HasPrefix(c.cfg.RestrictedKey, "rk_") && len(c.cfg.RestrictedKey) > len("rk_")
 }
 
 func (c *Client) InitializeTransaction(ctx context.Context, data map[string]any) (map[string]any, error) {
@@ -127,30 +122,9 @@ func (c *Client) CreateCustomer(ctx context.Context, data map[string]any) (map[s
 	return c.post(ctx, "/customer", data)
 }
 
-func (c *Client) VerifyWebhookSignature(payload []byte, signature, timestampedSignature string, authenticatedRelay bool, now time.Time) bool {
-	if c.cfg.WebhookSigningSecret != "" {
-		if timestampedSignature != "" {
-			return verifyTimestampedSignature(payload, timestampedSignature, c.cfg.WebhookSigningSecret, authenticatedRelay, now)
-		}
-		if !authenticatedRelay {
-			return false
-		}
-	}
-
-	if c.cfg.WebhookSecret == "" {
-		slog.Warn("Paystack webhook secret not configured")
-		return false
-	}
-
-	mac := hmac.New(sha512.New, []byte(c.cfg.WebhookSecret))
-	mac.Write(payload)
-	computed := hex.EncodeToString(mac.Sum(nil))
-
-	return hmac.Equal([]byte(computed), []byte(strings.ToLower(strings.TrimSpace(signature))))
-}
-
-func verifyTimestampedSignature(payload []byte, header, signingSecret string, authenticatedRelay bool, now time.Time) bool {
-	if len(header) > 4096 {
+func (c *Client) VerifyWebhookSignature(payload []byte, header string, now time.Time) bool {
+	signingSecret := c.cfg.WebhookSigningSecret
+	if !strings.HasPrefix(signingSecret, "whsec_") || len(signingSecret) == len("whsec_") || header == "" || len(header) > 4096 {
 		return false
 	}
 
@@ -179,14 +153,8 @@ func verifyTimestampedSignature(payload []byte, header, signingSecret string, au
 	if now.IsZero() {
 		now = time.Now()
 	}
-	if !authenticatedRelay {
-		diff := now.Unix() - ts
-		if diff < 0 {
-			diff = -diff
-		}
-		if diff > 300 {
-			return false
-		}
+	if diff := now.Unix() - ts; diff < -300 || diff > 300 {
+		return false
 	}
 
 	mac := hmac.New(sha512.New, []byte(signingSecret))
@@ -205,7 +173,7 @@ func verifyTimestampedSignature(payload []byte, header, signingSecret string, au
 }
 
 func (c *Client) httpClient() *httpclient.Client {
-	return httpclient.Token(c.cfg.SecretKey).
+	return httpclient.Token(c.cfg.RestrictedKey).
 		AcceptJSON().
 		ConnectTimeout(10*time.Second).
 		Timeout(30*time.Second).
@@ -213,6 +181,9 @@ func (c *Client) httpClient() *httpclient.Client {
 }
 
 func (c *Client) get(ctx context.Context, endpoint string, query url.Values) (map[string]any, error) {
+	if !c.IsConfigured() {
+		return nil, errNotConfigured
+	}
 	req := c.httpClient()
 	if len(query) > 0 {
 		req = req.Query(query)
@@ -226,6 +197,9 @@ func (c *Client) get(ctx context.Context, endpoint string, query url.Values) (ma
 }
 
 func (c *Client) post(ctx context.Context, endpoint string, data map[string]any) (map[string]any, error) {
+	if !c.IsConfigured() {
+		return nil, errNotConfigured
+	}
 	res, err := c.httpClient().JSON(data).Post(ctx, c.cfg.BaseURL+endpoint)
 	if err != nil {
 		return nil, err
@@ -235,6 +209,9 @@ func (c *Client) post(ctx context.Context, endpoint string, data map[string]any)
 }
 
 func (c *Client) put(ctx context.Context, endpoint string, data map[string]any) (map[string]any, error) {
+	if !c.IsConfigured() {
+		return nil, errNotConfigured
+	}
 	res, err := c.httpClient().JSON(data).Put(ctx, c.cfg.BaseURL+endpoint)
 	if err != nil {
 		return nil, err

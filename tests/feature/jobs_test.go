@@ -253,9 +253,8 @@ func TestProcessAutopayChargeRespectsPerUserFlag(t *testing.T) {
 	defer psServer.Close()
 
 	services.From(ctx).Paystack = paystack.NewClient(paystack.Config{
-		BaseURL:   psServer.URL,
-		PublicKey: "pk_test_123",
-		SecretKey: "sk_test_123",
+		BaseURL:       psServer.URL,
+		RestrictedKey: "rk_test_123",
 	})
 
 	plan := createGrowthPlan(t, client)

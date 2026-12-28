@@ -91,21 +91,7 @@ func TestAutopayChargeCalculator(t *testing.T) {
 
 func TestWebhookSignatureVerification(t *testing.T) {
 	payload := []byte(`{"event":"charge.success","data":{"reference":"ref_123"}}`)
-	legacySecret := "legacy_secret"
-	signingSecret := "signing_secret"
-
-	mac := hmac.New(sha512.New, []byte(legacySecret))
-	mac.Write(payload)
-	legacySig := hex.EncodeToString(mac.Sum(nil))
-
-	client := NewClient(Config{WebhookSecret: legacySecret})
-	if !client.VerifyWebhookSignature(payload, legacySig, "", false, time.Now()) {
-		t.Fatal("expected valid legacy HMAC-SHA512 signature")
-	}
-	if client.VerifyWebhookSignature(payload, "bad", "", false, time.Now()) {
-		t.Fatal("expected invalid legacy signature to fail")
-	}
-
+	signingSecret := "whsec_test_only"
 	now := time.Unix(1_700_000_000, 0)
 	ts := fmt.Sprintf("%d", now.Unix()-10)
 	tmac := hmac.New(sha512.New, []byte(signingSecret))
@@ -114,10 +100,27 @@ func TestWebhookSignatureVerification(t *testing.T) {
 	v1Header := fmt.Sprintf("t=%s,v1=whk_test:%s", ts, hex.EncodeToString(tmac.Sum(nil)))
 
 	versionedClient := NewClient(Config{WebhookSigningSecret: signingSecret})
-	if !versionedClient.VerifyWebhookSignature(payload, "", v1Header, false, now) {
+	if !versionedClient.VerifyWebhookSignature(payload, v1Header, now) {
 		t.Fatal("expected valid timestamped signature within window")
 	}
-	if versionedClient.VerifyWebhookSignature(payload, "", v1Header, false, now.Add(10*time.Minute)) {
+	if versionedClient.VerifyWebhookSignature(payload, v1Header, now.Add(10*time.Minute)) {
 		t.Fatal("expected expired timestamped signature to fail")
+	}
+	if versionedClient.VerifyWebhookSignature([]byte("different body"), v1Header, now) ||
+		versionedClient.VerifyWebhookSignature(payload, v1Header, now.Add(-10*time.Minute)) ||
+		NewClient(Config{}).VerifyWebhookSignature(payload, v1Header, now) {
+		t.Fatal("expected mismatched body, future timestamp and unconfigured signing secret to be rejected")
+	}
+}
+
+func TestRestrictedKeyIsTheOnlyAPICredential(t *testing.T) {
+	for _, key := range []string{"", "pk_test_old", "sk_test_old", "whsec_test_only"} {
+		if NewClient(Config{RestrictedKey: key}).IsConfigured() {
+			t.Fatal("unexpected API credential type")
+		}
+	}
+	t.Setenv("PAYSTACK_RESTRICTED_KEY", "rk_test_only")
+	if !NewClient().IsConfigured() {
+		t.Fatal("restricted key should enable API calls without a public key")
 	}
 }

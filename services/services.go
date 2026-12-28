@@ -108,9 +108,7 @@ func New(env *config.Env, app *laravel.App) Services {
 		Config: appCfg,
 		Paystack: paystack.NewClient(paystack.Config{
 			BaseURL:              env.String("PAYSTACK_BASE_URL", paystack.DefaultBaseURL),
-			SecretKey:            env.String("PAYSTACK_SECRET_KEY"),
-			PublicKey:            env.String("PAYSTACK_PUBLIC_KEY"),
-			WebhookSecret:        env.String("PAYSTACK_WEBHOOK_SECRET"),
+			RestrictedKey:        env.String("PAYSTACK_RESTRICTED_KEY"),
 			WebhookSigningSecret: env.String("PAYSTACK_WEBHOOK_SIGNING_SECRET"),
 		}),
 		WhatsApp: whatsapp.NewClient(whatsapp.Config{

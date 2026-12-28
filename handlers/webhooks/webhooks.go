@@ -8,7 +8,6 @@ import (
 	"net/http"
 
 	"go.laravel.com/config"
-	"go.laravel.com/date"
 	"go.laravel.com/queue"
 	"go.laravel.com/web"
 
@@ -16,38 +15,6 @@ import (
 	"app/services"
 	"app/whatsapp"
 )
-
-func Paystack(r *web.Request) *web.Response {
-	rawBody, err := io.ReadAll(r.Body)
-	if err != nil {
-		return web.Fail(err)
-	}
-
-	signature := r.Header.Get("X-Paystack-Signature")
-	timestampedSignature := r.Header.Get("Paystack-Signature")
-	authenticatedRelay, _ := r.Value("d1_authenticated_webhook_relay").(bool)
-
-	if !services.From(r).Paystack.VerifyWebhookSignature(rawBody, signature, timestampedSignature, authenticatedRelay, date.Now(r)) {
-		slog.WarnContext(r, "Paystack webhook rejected an invalid signature.")
-		return web.JSON(map[string]string{"message": "Invalid signature"}).WithStatus(http.StatusForbidden)
-	}
-
-	var payload map[string]any
-	if len(rawBody) > 0 {
-		if err := json.Unmarshal(rawBody, &payload); err != nil {
-			return web.JSON(map[string]string{"message": "Invalid JSON payload"}).WithStatus(http.StatusBadRequest)
-		}
-	}
-	if payload == nil {
-		payload = map[string]any{}
-	}
-
-	if _, err := queue.Dispatch(r, jobs.ProcessPaystackWebhook{Payload: payload}); err != nil {
-		return web.Fail(err)
-	}
-
-	return web.JSON(map[string]string{"message": "Accepted"})
-}
 
 func WhatsAppVerify(r *web.Request) *web.Response {
 	// Meta sends dotted query parameter names (hub.mode, hub.verify_token, hub.challenge),

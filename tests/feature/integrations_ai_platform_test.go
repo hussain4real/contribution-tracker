@@ -14,6 +14,7 @@ import (
 
 	"go.laravel.com/aitest"
 	"go.laravel.com/db"
+	"go.laravel.com/httpclienttest"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 	"go.laravel.com/queuetest"
@@ -30,40 +31,62 @@ import (
 	"app/whatsapp"
 )
 
-func TestPaystackWebhookSignatureCheck(t *testing.T) {
-	const secret = "test_paystack_webhook_secret"
-	client := newDefaultClient(t)
-	services.From(client.Context()).Paystack = paystack.NewClient(paystack.Config{
-		WebhookSecret: secret,
+func TestPaystackHostedCheckoutUsesRestrictedKey(t *testing.T) {
+	const key = "rk_test_hosted_checkout"
+	const signing = "whsec_test_hosted_checkout"
+	client := tests.New(t, laraveltest.Env(map[string]string{
+		"PAYSTACK_BASE_URL":               "https://paystack.test",
+		"PAYSTACK_RESTRICTED_KEY":         key,
+		"PAYSTACK_WEBHOOK_SIGNING_SECRET": signing,
+	}))
+	api := httpclienttest.New(client).Respond("paystack.test/transaction/initialize", httpclienttest.JSON(map[string]any{
+		"data": map[string]string{"access_code": "checkout", "authorization_url": "https://paystack.test/pay"},
+	}))
+	plan := createOrganizationPlan(t, client)
+	family := createFamily(t, client, familyOpts{planID: &plan.ID})
+	if err := model.Update(client.Context(), &family, db.Values{
+		"bank_code": "058", "account_number": "0123456789", "paystack_subaccount_code": "ACCT_test",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	member, _ := createUser(t, client, userOpts{family: &family, role: enums.RoleMember})
+	now := client.Now().UTC()
+	contribution := createContribution(t, client, family, member, now.Year(), int(now.Month()), 5000)
+	path := "/f/" + family.Slug
+	client.ActingAs(&member).Get(path+"/pay").AssertOK().AssertInertia("Pay/Index").
+		AssertProp("has_paystack", true).AssertPropMissing("paystack_public_key").AssertDontSee(key).AssertDontSee(signing)
+	client.ActingAs(&member).Get(path + "/subscription").AssertOK().AssertInertia("Subscription/Index").
+		AssertPropMissing("paystack_public_key").AssertDontSee(key).AssertDontSee(signing)
+	estimate := paystack.NewFeeCalculator().EstimateForContributionAmount(5000)
+	client.ActingAs(&member).PostJSON(path+"/pay/initiate", map[string]any{
+		"contribution_ids":                  []int64{contribution.ID},
+		"expected_contribution_amount_kobo": estimate.ContributionAmountKobo,
+		"expected_gross_amount_kobo":        estimate.GrossAmountKobo,
+	}).AssertOK().AssertJSONPath("authorization_url", "https://paystack.test/pay").AssertDontSee(key).AssertDontSee(signing)
+	api.AssertSentCount(1)
+	api.AssertSent(func(req *httpclienttest.Request) bool {
+		return req.HasHeader("Authorization", "Bearer "+key) && req.Data()["subaccount"] == "ACCT_test"
 	})
+}
+
+func TestPaystackRejectsUnsignedAndLegacyWebhooks(t *testing.T) {
+	const secret = "whsec_test_only"
+	client := tests.New(t, laraveltest.Env(map[string]string{"PAYSTACK_WEBHOOK_SIGNING_SECRET": secret}))
 	queued := queuetest.New(client)
-
-	payload := []byte(`{"event":"charge.success","data":{"reference":"ref_123","status":"success"}}`)
-
-	// Invalid signature rejected (and CSRF-exempt, so reaches signature check not 419).
-	client.WithHeader("X-Paystack-Signature", "deadbeef").
-		PostBody("/webhooks/paystack", "application/json", payload).
-		AssertForbidden()
-	queued.AssertNothingPushed()
-
-	// Valid HMAC-SHA512 accepted and dispatches ProcessPaystackWebhook.
+	payload := []byte(`{"event":"charge.success","data":{"reference":"test"}}`)
+	client.PostBody("/webhooks/paystack", "application/json", payload).AssertForbidden()
 	mac := hmac.New(sha512.New, []byte(secret))
 	mac.Write(payload)
-	sig := hex.EncodeToString(mac.Sum(nil))
-
-	client.WithHeader("X-Paystack-Signature", sig).
-		PostBody("/webhooks/paystack", "application/json", payload).
-		AssertOK()
-
-	queued.AssertPushed(func(job queuetest.Job[jobs.ProcessPaystackWebhook]) bool {
-		return job.Job.Payload["event"] == "charge.success"
-	})
+	client.WithHeader("X-Paystack-Signature", hex.EncodeToString(mac.Sum(nil))).
+		PostBody("/webhooks/paystack", "application/json", payload).AssertForbidden()
+	client.WithHeader("Paystack-Signature", "invalid").
+		PostBody("/webhooks/paystack", "application/json", payload).AssertForbidden()
+	queued.AssertNothingPushed()
 }
 
 func TestPaystackAcknowledgesTimestampedWebhookAfterQueuing(t *testing.T) {
 	const secret = "whsec_test_only"
-	client := newDefaultClient(t)
-	services.From(client.Context()).Paystack = paystack.NewClient(paystack.Config{WebhookSigningSecret: secret})
+	client := tests.New(t, laraveltest.Env(map[string]string{"PAYSTACK_WEBHOOK_SIGNING_SECRET": secret}))
 	queued := queuetest.New(client)
 	payload := []byte(`{"event":"charge.success","data":{"reference":"test"}}`)
 	timestamp := strconv.FormatInt(time.Now().Unix(), 10)

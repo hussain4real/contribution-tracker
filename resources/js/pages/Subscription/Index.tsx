@@ -56,7 +56,6 @@ interface SubscriptionProps {
     current_period_end: string | null;
     member_count: number;
     is_admin: boolean;
-    paystack_public_key: string;
     available_features: Record<string, string>;
 }
 
