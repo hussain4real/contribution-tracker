@@ -5,6 +5,7 @@ go 1.27
 ignore ./node_modules
 
 require (
+	github.com/dustin/go-humanize v1.1.0
 	github.com/spatie/laravel-backup-go v0.1.6
 	github.com/spatie/laravel-pdf-go v0.1.4
 	go.laravel.com v0.7.0
@@ -18,7 +19,6 @@ require (
 	github.com/chromedp/cdproto v0.161.9 // indirect
 	github.com/chromedp/chromedp v0.24.8 // indirect
 	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
-	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/gabriel-vasile/mimetype v1.4.16 // indirect
 	github.com/go-json-experiment/json v0.0.0-20260213210345-44df1a37e875 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect

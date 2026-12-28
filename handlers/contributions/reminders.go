@@ -127,8 +127,10 @@ func RetryReminderDelivery(r *web.Request) *web.Response {
 		if affected != 1 {
 			return nil
 		}
+		// A timeout can leave a manually retried WhatsApp message in flight at Meta.
 		if _, err := queue.OnConnection(conn).Dispatch(ctx, notifications.SendContributionReminder{
-			DeliveryID: delivery.ID,
+			DeliveryID:    delivery.ID,
+			SingleAttempt: delivery.Channel == "whatsapp",
 		}); err != nil {
 			return err
 		}

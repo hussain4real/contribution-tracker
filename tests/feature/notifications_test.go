@@ -2,16 +2,137 @@ package feature_test
 
 import (
 	"fmt"
+	"reflect"
 	"testing"
 	"time"
 	"uuid"
 
+	"go.laravel.com/date"
 	"go.laravel.com/db"
+	"go.laravel.com/httpclienttest"
 	"go.laravel.com/model"
+	"go.laravel.com/queuetest"
 
 	"app/enums"
 	"app/models"
+	"app/notifications"
+	"app/services"
+	"app/whatsapp"
 )
+
+func TestWhatsAppContributionRemindersUseTheApprovedTemplate(t *testing.T) {
+	for _, tc := range []struct{ kind, wording, currency, balance string }{
+		{"reminder", "reminder", "NGN", "NGN 4,500.00"},
+		{"follow_up", "follow-up", "₦", "₦4,500.00"},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			client := newDefaultClient(t)
+			ctx := client.Context()
+			api := httpclienttest.New(client).Respond("whatsapp.test/v25.0/123/messages", httpclienttest.JSON(map[string]any{
+				"messages": []map[string]string{{"id": "wamid.reminder"}},
+			})).PreventStrayRequests()
+			services.From(ctx).WhatsApp = whatsapp.NewClient(whatsapp.Config{BaseURL: "https://whatsapp.test", PhoneNumberID: "123"})
+			plan := createOrganizationPlan(t, client)
+			family := createFamily(t, client, familyOpts{name: "River Family", planID: &plan.ID})
+			if err := model.Update(ctx, &family, db.Values{"currency": tc.currency}); err != nil {
+				t.Fatal(err)
+			}
+			member, _ := createUser(t, client, userOpts{name: "Ada", family: &family})
+			if err := model.Update(ctx, &member, db.Values{
+				"whatsapp_phone": "+234 801-234-5670", "whatsapp_verified_at": date.Now(ctx),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			createContribution(t, client, family, member, 2026, 11, 1000)
+			current := createContribution(t, client, family, member, 2026, 12, 4000)
+			if err := model.Create(ctx, &models.Payment{ContributionID: current.ID, Amount: 500, PaidAt: date.Of(date.Now(ctx))}); err != nil {
+				t.Fatal(err)
+			}
+			delivery := models.ContributionReminderDelivery{
+				ContributionID: current.ID, ReminderType: tc.kind, Channel: "whatsapp", Status: "queued",
+			}
+			if err := model.Create(ctx, &delivery); err != nil {
+				t.Fatal(err)
+			}
+
+			job := notifications.SendContributionReminder{DeliveryID: delivery.ID}
+			client.Attempt(job).AssertSucceeded()
+			client.Attempt(job).AssertSucceeded()
+			api.AssertSentCount(1)
+			api.AssertSent(func(req *httpclienttest.Request) bool {
+				payload := req.Data()
+				template := map[string]any{
+					"name": "contribution_reminder", "language": map[string]any{"code": "en"},
+					"components": []any{map[string]any{
+						"type": "body",
+						"parameters": []any{
+							map[string]any{"type": "text", "text": "Ada"},
+							map[string]any{"type": "text", "text": tc.wording},
+							map[string]any{"type": "text", "text": "December 2026"},
+							map[string]any{"type": "text", "text": "River Family"},
+							map[string]any{"type": "text", "text": tc.balance},
+						},
+					}},
+				}
+				return payload["to"] == "2348012345670" && payload["type"] == "template" &&
+					payload["text"] == nil && reflect.DeepEqual(payload["template"], template)
+			})
+			client.AssertDatabaseHas("whatsapp_messages", db.Values{
+				"family_id": family.ID, "user_id": member.ID, "wa_message_id": "wamid.reminder",
+				"type": "template", "template_name": "contribution_reminder", "body": nil,
+			})
+			client.AssertDatabaseHas("contribution_reminder_deliveries", db.Values{
+				"id": delivery.ID, "provider_message_id": "wamid.reminder", "status": "accepted",
+			})
+		})
+	}
+}
+
+func TestRetryFailedWhatsAppFollowUpQueuesOneAttempt(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+	queued := queuetest.New(client)
+	plan := createOrganizationPlan(t, client)
+	family := createFamily(t, client, familyOpts{planID: &plan.ID})
+	admin, _ := createUser(t, client, userOpts{family: &family, role: enums.RoleAdmin})
+	member, _ := createUser(t, client, userOpts{family: &family})
+	if err := model.Update(ctx, &member, db.Values{
+		"whatsapp_phone": "+2348012345670", "whatsapp_verified_at": date.Now(ctx),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	contribution := createContribution(t, client, family, member, 2026, 12, 4000)
+	providerID, errorCode := "wamid.original", "131047"
+	message := models.WhatsAppMessage{
+		FamilyID: &family.ID, UserID: &member.ID, Direction: models.WhatsAppDirectionOutbound,
+		WAMessageID: &providerID, Type: "text", Status: "failed", ErrorCode: &errorCode,
+	}
+	if err := model.Create(ctx, &message); err != nil {
+		t.Fatal(err)
+	}
+	delivery := models.ContributionReminderDelivery{
+		ContributionID: contribution.ID, ReminderType: "follow_up", Channel: "whatsapp",
+		Status: "accepted", ProviderMessageID: &providerID,
+	}
+	if err := model.Create(ctx, &delivery); err != nil {
+		t.Fatal(err)
+	}
+
+	page := fmt.Sprintf("/f/%s/contributions/%d", family.Slug, contribution.ID)
+	retry := fmt.Sprintf("/f/%s/reminder-deliveries/%d/retry", family.Slug, delivery.ID)
+	client.ActingAs(&member).Post(retry, nil).AssertForbidden()
+	queued.AssertNothingPushed()
+	client.ActingAs(&admin).From(page).Post(retry, nil).AssertRedirectBackWithoutErrors()
+	client.ActingAs(&admin).From(page).Post(retry, nil).AssertRedirectBack()
+	queued.AssertPushedTimes[notifications.SendContributionReminder](1)
+	queued.AssertPushed(func(j queuetest.Job[notifications.SendContributionReminder]) bool {
+		return j.Job.DeliveryID == delivery.ID && j.Job.JobOptions().Tries == 1
+	})
+	client.AssertDatabaseHas("contribution_reminder_deliveries", db.Values{
+		"id": delivery.ID, "status": "queued", "provider_message_id": nil,
+	})
+	client.AssertDatabaseHas("whatsapp_messages", db.Values{"wa_message_id": providerID, "status": "failed"})
+}
 
 func TestNotificationFeedAndBellShowHistoricalReminders(t *testing.T) {
 	client := newDefaultClient(t)
