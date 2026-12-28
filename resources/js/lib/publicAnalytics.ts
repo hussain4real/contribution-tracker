@@ -91,8 +91,12 @@ function gtag(..._args: unknown[]) {
     (window.dataLayer ??= []).push(arguments);
 }
 
-export function stopGoogle() {
+export function pauseGoogle() {
     if (activeId) window[`ga-disable-${activeId}`] = true;
+}
+
+export function stopGoogle() {
+    pauseGoogle();
     try {
         for (const cookie of document.cookie.split(';')) {
             const name = cookie.trim().split('=')[0];
@@ -133,13 +137,11 @@ export function loadGoogle(id?: string) {
     document.head.append(script);
 }
 
-// Only the successful new-family POST issues this full-document redirect.
-export function recordSignup(destination: URL, completePath: string) {
+export function recordSignup() {
     if (
         !activeId ||
         sentSignup ||
         window.location.pathname !== '/register' ||
-        destination.href !== window.location.origin + completePath ||
         readConsent() !== 'allow' ||
         !publicVisit(window.location.href, document.referrer)
     ) {

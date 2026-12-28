@@ -67,6 +67,20 @@ func TestNewFamilyLeavesThePublicDocumentOnlyAfterRegistration(t *testing.T) {
 	client.AssertDatabaseCount("families", 1)
 }
 
+func TestSignedInVisitorsFollowingSignupLinksReachTheirOwnDashboard(t *testing.T) {
+	client := newDefaultClient(t)
+	family := createFamily(t, client, familyOpts{})
+	user, _ := createUser(t, client, userOpts{family: &family})
+	browser := client.ActingAs(&user).WithoutRedirects()
+	browser.Get("/register?utm_source=whatsapp&utm_campaign=family_dues").AssertRedirect("/dashboard")
+	browser.Get("/login").AssertRedirect("/dashboard")
+	browser.Post("/register", url.Values{}).AssertRedirect("/dashboard").AssertHeaderMissing("X-Inertia-Location")
+	browser.WithHeader("X-Inertia", "true").Post("/register", url.Values{}).
+		AssertStatus(http.StatusConflict).AssertHeader("X-Inertia-Location", "/dashboard")
+	browser.Get("/dashboard").AssertRedirect("/f/" + family.Slug + "/dashboard")
+	client.AssertDatabaseCount("families", 1)
+}
+
 func TestPublicPagesRender(t *testing.T) {
 	client := newDefaultClient(t)
 	createFreePlan(t, client)

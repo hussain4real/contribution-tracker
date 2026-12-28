@@ -51,6 +51,16 @@ func RequireFamily(r *web.Request) (*models.Family, error) {
 	}
 }
 
+type RedirectIfAuthenticated struct{}
+
+func (RedirectIfAuthenticated) Handle(r *web.Request, next web.Next) *web.Response {
+	if auth.Check(r) {
+		// Leave the guest document before resolving the member's family on /dashboard.
+		return inertia.Location("/dashboard")
+	}
+	return next(r)
+}
+
 // EnsureUserIsNotArchived logs out and blocks archived accounts.
 type EnsureUserIsNotArchived struct{}
 
