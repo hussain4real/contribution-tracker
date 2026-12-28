@@ -279,15 +279,21 @@ func publicAnalytics(r *web.Request) map[string]string {
 	if cfg.GA4MeasurementID != "" {
 		ids["google"] = cfg.GA4MeasurementID
 	}
-	// Preserve the site's EU exclusion when moving from automatic to manual injection.
-	switch r.Header.Get("CF-IPCountry") {
-	case "", "XX", "T1", "AT", "BE", "BG", "HR", "CY", "CZ", "DE", "DK", "EE", "ES", "FI", "FR", "GR", "HU", "IE", "IT", "LT", "LU", "LV", "MT", "NL", "PL", "PT", "RO", "SE", "SI", "SK":
-	default:
-		if cfg.CloudflareAnalyticsToken != "" {
-			ids["cloudflare"] = cfg.CloudflareAnalyticsToken
-		}
+	if cfg.CloudflareAnalyticsToken != "" && allowCloudflareAnalytics(r.Header.Get("CF-IPCountry")) {
+		ids["cloudflare"] = cfg.CloudflareAnalyticsToken
 	}
 	return ids
+}
+
+// Keep Cloudflare's automatic exclusion (EEA, UK and Switzerland) with manual installation.
+func allowCloudflareAnalytics(country string) bool {
+	switch country {
+	case "XX", "T1", "ZZ", "AT", "BE", "BG", "CH", "CY", "CZ", "DE", "DK", "EE", "ES", "FI", "FR",
+		"GB", "GR", "HR", "HU", "IE", "IS", "IT", "LI", "LT", "LU", "LV", "MT", "NL", "NO", "PL",
+		"PT", "RO", "SE", "SI", "SK":
+		return false
+	}
+	return len(country) == 2 && country[0] >= 'A' && country[0] <= 'Z' && country[1] >= 'A' && country[1] <= 'Z'
 }
 
 func buildPermissions(user *models.User, family *models.Family, activeRole enums.Role) map[string]any {

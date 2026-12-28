@@ -33,8 +33,10 @@ func TestPublicAnalyticsStayOnAnonymousCampaignPages(t *testing.T) {
 			AssertProp("publicAnalytics.google", "G-TESTONLY01").
 			AssertProp("publicAnalytics.cloudflare", "public-test-token")
 	}
-	client.WithHeader("CF-IPCountry", "IE").Get("/").AssertInertia("Welcome").
-		AssertProp("publicAnalytics.google", "G-TESTONLY01").AssertPropMissing("publicAnalytics.cloudflare")
+	for _, country := range []string{"IE", "IS", "LI", "NO", "GB", "CH", "", "XX", "T1", "ZZ", "malformed"} {
+		client.WithHeader("CF-IPCountry", country).Get("/").AssertInertia("Welcome").
+			AssertProp("publicAnalytics.google", "G-TESTONLY01").AssertPropMissing("publicAnalytics.cloudflare")
+	}
 	for path, page := range map[string]string{
 		"/login": "auth/Login", "/privacy": "Legal/Privacy", "/register?email=member@example.test": "auth/Register",
 		"/register?invitation_token=example": "auth/Register", "/register?invitation=example": "auth/Register",
