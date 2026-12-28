@@ -66,6 +66,12 @@ interface PaymentsIndexProps {
     receipts: ReceiptRow[];
 }
 
+function deliveryChannel(channel: string): string {
+    if (channel === 'mail') return 'Email';
+    if (channel === 'whatsapp') return 'WhatsApp';
+    return channel;
+}
+
 function deliveryVariant(status: string): 'success' | 'warning' | 'destructive' | 'info' | 'secondary' {
     if (['delivered', 'read', 'accepted', 'sent'].includes(status)) return 'success';
     if (['queued', 'pending'].includes(status)) return 'info';
@@ -143,7 +149,7 @@ export default function PaymentsIndex({ members, receipts }: PaymentsIndexProps)
                 <Card>
                     <CardHeader className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
                         <div>
-                            <CardTitle>Record a Payment</CardTitle>
+                            <CardTitle as="h2">Record a Payment</CardTitle>
                             <CardDescription>
                                 Choose the member who paid to review allocation and issue a receipt.
                             </CardDescription>
@@ -167,7 +173,7 @@ export default function PaymentsIndex({ members, receipts }: PaymentsIndexProps)
                         {filteredMembers.length === 0 ? (
                             <p className="text-sm text-muted-foreground">No members match your search.</p>
                         ) : (
-                            <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
+                            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
                                 {filteredMembers.map((member) => (
                                     <Link
                                         key={member.id}
@@ -194,8 +200,12 @@ export default function PaymentsIndex({ members, receipts }: PaymentsIndexProps)
 
                 <Card className="overflow-hidden">
                     <CardHeader>
-                        <CardTitle>Recent Payment Receipts</CardTitle>
-                        <CardDescription>Showing the latest 50 recorded payment batches.</CardDescription>
+                        <CardTitle as="h2">Recent Payment Receipts</CardTitle>
+                        <CardDescription>
+                            {receipts.length === 50
+                                ? 'Showing the 50 most recent receipts.'
+                                : `${receipts.length} ${receipts.length === 1 ? 'receipt' : 'receipts'}`}
+                        </CardDescription>
                     </CardHeader>
                     {receipts.length === 0 ? (
                         <CardContent>
@@ -206,7 +216,7 @@ export default function PaymentsIndex({ members, receipts }: PaymentsIndexProps)
                             />
                         </CardContent>
                     ) : (
-                        <Table>
+                        <Table stackBelow="receipts" aria-label="Recent payment receipts">
                             <TableHeader>
                                 <TableRow>
                                     <TableHead>Receipt</TableHead>
@@ -221,13 +231,14 @@ export default function PaymentsIndex({ members, receipts }: PaymentsIndexProps)
                             <TableBody>
                                 {receipts.map((receipt) => (
                                     <TableRow key={receipt.id}>
-                                        <TableCell>
+                                        <TableCell stackLabel="Receipt">
                                             <p className="font-semibold tabular-money">#{receipt.receipt_number}</p>
                                             <p className="text-xs text-muted-foreground">
-                                                {receipt.allocations_count} period(s)
+                                                {receipt.allocations_count}{' '}
+                                                {receipt.allocations_count === 1 ? 'period' : 'periods'}
                                             </p>
                                         </TableCell>
-                                        <TableCell>
+                                        <TableCell stackLabel="Member">
                                             <p className="font-medium text-foreground">{receipt.member_name}</p>
                                             {receipt.recorded_by && (
                                                 <p className="text-xs text-muted-foreground">
@@ -235,45 +246,57 @@ export default function PaymentsIndex({ members, receipts }: PaymentsIndexProps)
                                                 </p>
                                             )}
                                         </TableCell>
-                                        <TableCell>
+                                        <TableCell stackLabel="Date and method">
                                             <p className="text-sm">{formatDate(receipt.paid_at)}</p>
                                             <p className="text-xs text-muted-foreground">
                                                 {receipt.method} · {receipt.source}
                                                 {receipt.reference ? ` · ${receipt.reference}` : ''}
                                             </p>
                                         </TableCell>
-                                        <TableCell>
+                                        <TableCell stackLabel="Status">
                                             <Badge variant={receipt.is_reversed ? 'destructive' : 'success'}>
                                                 {receipt.is_reversed ? 'Reversed' : 'Recorded'}
                                             </Badge>
                                             {receipt.reversal_reason && (
-                                                <p className="mt-1 max-w-[180px] truncate text-[11px] text-muted-foreground">
-                                                    {receipt.reversal_reason}
-                                                </p>
+                                                <details className="mt-1 max-w-48 text-xs text-muted-foreground">
+                                                    <summary className="cursor-pointer py-1 font-medium text-primary">
+                                                        Reversal reason
+                                                    </summary>
+                                                    <p className="[overflow-wrap:anywhere]">
+                                                        {receipt.reversal_reason}
+                                                    </p>
+                                                </details>
                                             )}
                                         </TableCell>
-                                        <TableCell>
+                                        <TableCell stackLabel="Delivery">
                                             {receipt.deliveries.length === 0 ? (
                                                 <span className="text-xs text-muted-foreground">—</span>
                                             ) : (
                                                 <div className="flex flex-col gap-1.5">
                                                     {receipt.deliveries.map((d) => (
-                                                        <div key={d.id} className="flex items-center gap-1.5">
-                                                            <Badge variant={deliveryVariant(d.status)}>
-                                                                {d.channel}: {d.status}
+                                                        <div key={d.id} className="flex flex-wrap items-center gap-1.5">
+                                                            <span className="text-xs text-muted-foreground">
+                                                                {deliveryChannel(d.channel)}
+                                                            </span>
+                                                            <Badge
+                                                                variant={deliveryVariant(d.status)}
+                                                                className="max-w-full whitespace-normal! [overflow-wrap:anywhere]"
+                                                            >
+                                                                {d.status.charAt(0).toUpperCase() + d.status.slice(1)}
                                                             </Badge>
                                                             {d.can_retry && (
                                                                 <button
                                                                     type="button"
                                                                     disabled={retryingId === d.id}
                                                                     onClick={() => handleRetryDelivery(d.id)}
-                                                                    aria-label={`Retry ${d.channel} receipt delivery`}
-                                                                    className="inline-flex cursor-pointer items-center text-xs font-medium text-primary hover:underline disabled:opacity-50"
+                                                                    aria-label={`Retry ${deliveryChannel(d.channel)} delivery for receipt #${receipt.receipt_number}`}
+                                                                    className="inline-flex min-h-8 cursor-pointer items-center gap-1 text-xs font-medium text-primary hover:underline disabled:opacity-50"
                                                                 >
                                                                     <RefreshCw
                                                                         className="h-3.5 w-3.5"
                                                                         aria-hidden="true"
                                                                     />
+                                                                    Retry
                                                                 </button>
                                                             )}
                                                         </div>
@@ -281,14 +304,18 @@ export default function PaymentsIndex({ members, receipts }: PaymentsIndexProps)
                                                 </div>
                                             )}
                                         </TableCell>
-                                        <TableCell className="text-right font-semibold tabular-money">
+                                        <TableCell
+                                            stackLabel="Amount"
+                                            className="text-right font-semibold tabular-money"
+                                        >
                                             {formatCurrency(receipt.total_amount, currency)}
                                         </TableCell>
-                                        <TableCell className="text-right">
-                                            <div className="inline-flex items-center gap-2">
+                                        <TableCell stackFullWidth className="text-right">
+                                            <div className="inline-flex flex-wrap items-center gap-4">
                                                 <a
                                                     href={routes.family.payments.receipt(slug, receipt.id)}
-                                                    className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                                                    aria-label={`PDF for receipt #${receipt.receipt_number}`}
+                                                    className="inline-flex min-h-9 items-center gap-1 text-sm font-medium text-primary hover:underline"
                                                 >
                                                     <Download className="h-3.5 w-3.5" aria-hidden="true" />
                                                     PDF
@@ -297,6 +324,7 @@ export default function PaymentsIndex({ members, receipts }: PaymentsIndexProps)
                                                     <Button
                                                         variant="outline"
                                                         size="sm"
+                                                        aria-label={`Reverse receipt #${receipt.receipt_number}`}
                                                         leftIcon={<RotateCcw className="h-3 w-3" aria-hidden="true" />}
                                                         onClick={() => {
                                                             setReversingReceipt(receipt);

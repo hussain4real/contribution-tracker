@@ -1,7 +1,8 @@
 import { Link, router } from '@inertiajs/react';
 import { Bell, CheckCheck } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useAppProps } from '@/hooks/useAppProps';
+import { notificationContent } from '@/lib/notification';
 import { routes } from '@/lib/routes';
 import { cn, formatRelativeTime } from '@/lib/utils';
 
@@ -13,6 +14,8 @@ export function NotificationBell({ className }: NotificationBellProps) {
     const { family, notifications } = useAppProps();
     const [open, setOpen] = useState(false);
     const [markingAll, setMarkingAll] = useState(false);
+    const panelId = useId();
+    const trigger = useRef<HTMLButtonElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
 
     const unreadCount = notifications?.unread_count ?? 0;
@@ -26,7 +29,10 @@ export function NotificationBell({ className }: NotificationBellProps) {
             }
         };
         const onKeyDown = (event: KeyboardEvent) => {
-            if (event.key === 'Escape') setOpen(false);
+            if (event.key === 'Escape') {
+                setOpen(false);
+                trigger.current?.focus();
+            }
         };
         document.addEventListener('mousedown', onClickOutside);
         document.addEventListener('keydown', onKeyDown);
@@ -39,6 +45,7 @@ export function NotificationBell({ className }: NotificationBellProps) {
     if (!family) return null;
 
     const handleMarkAllRead = () => {
+        trigger.current?.focus({ preventScroll: true });
         setMarkingAll(true);
         router.post(
             routes.family.notifications.markAllRead(family.slug),
@@ -51,12 +58,19 @@ export function NotificationBell({ className }: NotificationBellProps) {
     };
 
     return (
-        <div ref={containerRef} className={cn('relative', className)}>
+        <div
+            ref={containerRef}
+            className={cn('sm:relative', className)}
+            onBlur={(event) => {
+                if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+            }}
+        >
             <button
                 type="button"
                 aria-label={unreadCount > 0 ? `Notifications (${unreadCount} unread)` : 'Notifications'}
                 aria-expanded={open}
-                aria-haspopup="menu"
+                ref={trigger}
+                aria-controls={open ? panelId : undefined}
                 onClick={() => setOpen((prev) => !prev)}
                 className="relative inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             >
@@ -70,18 +84,19 @@ export function NotificationBell({ className }: NotificationBellProps) {
 
             {open && (
                 <div
-                    role="menu"
+                    id={panelId}
+                    role="region"
                     aria-label="Recent notifications"
-                    className="absolute right-0 z-40 mt-2 w-80 max-w-[calc(100vw-2rem)] overflow-hidden rounded-lg border border-border bg-popover shadow-lg"
+                    className="absolute top-full right-4 z-40 mt-1 flex max-h-[calc(100dvh-9rem)] w-80 max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-lg border border-border bg-popover shadow-lg sm:right-0 sm:mt-2"
                 >
-                    <div className="flex items-center justify-between border-b border-border px-4 py-2.5">
+                    <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2.5">
                         <span className="text-sm font-semibold text-foreground">Notifications</span>
                         {unreadCount > 0 && (
                             <button
                                 type="button"
                                 disabled={markingAll}
                                 onClick={handleMarkAllRead}
-                                className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-primary hover:underline disabled:opacity-50"
+                                className="inline-flex min-h-7 cursor-pointer items-center gap-1 text-xs font-medium text-primary hover:underline disabled:opacity-50"
                             >
                                 <CheckCheck className="h-3.5 w-3.5" aria-hidden="true" />
                                 <span>Mark all read</span>
@@ -89,38 +104,21 @@ export function NotificationBell({ className }: NotificationBellProps) {
                         )}
                     </div>
 
-                    <div className="max-h-80 divide-y divide-border/70 overflow-y-auto">
+                    <div className="min-h-0 max-h-80 divide-y divide-border/70 overflow-y-auto">
                         {recent.length === 0 ? (
-                            <div className="px-4 py-8 text-center text-sm text-muted-foreground">
+                            <div role="status" className="px-4 py-8 text-center text-sm text-muted-foreground">
                                 You&apos;re all caught up.
                             </div>
                         ) : (
                             recent.map((item) => {
-                                const title =
-                                    typeof item.data.title === 'string'
-                                        ? item.data.title
-                                        : typeof item.data.message === 'string'
-                                          ? item.data.message
-                                          : 'Notification';
-                                const body =
-                                    typeof item.data.body === 'string'
-                                        ? item.data.body
-                                        : typeof item.data.title === 'string' && typeof item.data.message === 'string'
-                                          ? item.data.message
-                                          : null;
-                                const href =
-                                    typeof item.data.url === 'string'
-                                        ? item.data.url
-                                        : typeof item.data.action_url === 'string'
-                                          ? item.data.action_url
-                                          : routes.family.notifications.index(family.slug);
+                                const { title, body, href } = notificationContent(item);
 
                                 return (
                                     <Link
                                         key={item.id}
-                                        href={href}
+                                        href={href ?? routes.family.notifications.index(family.slug)}
                                         onClick={() => setOpen(false)}
-                                        className="block px-4 py-3 transition-colors hover:bg-muted/60"
+                                        className="block px-4 py-3 [overflow-wrap:anywhere] transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                                     >
                                         <p className="text-sm leading-snug font-medium text-foreground">{title}</p>
                                         {body && (
@@ -137,7 +135,7 @@ export function NotificationBell({ className }: NotificationBellProps) {
                         )}
                     </div>
 
-                    <div className="border-t border-border bg-muted/30 px-4 py-2 text-center">
+                    <div className="shrink-0 border-t border-border bg-muted/30 px-4 py-2 text-center">
                         <Link
                             href={routes.family.notifications.index(family.slug)}
                             onClick={() => setOpen(false)}
