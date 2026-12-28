@@ -137,7 +137,7 @@ export function loadGoogle(id?: string) {
     document.head.append(script);
 }
 
-export function recordSignup() {
+export async function recordSignup() {
     if (
         !activeId ||
         sentSignup ||
@@ -148,5 +148,23 @@ export function recordSignup() {
         return;
     }
     sentSignup = true;
-    gtag('event', 'sign_up', { method: 'email', send_to: activeId });
+    // A tag that never loads cannot run its own callback or timeout.
+    await new Promise<void>((resolve) => {
+        const maxWait = 1000;
+        const timer = setTimeout(resolve, maxWait);
+        const finish = () => {
+            clearTimeout(timer);
+            resolve();
+        };
+        try {
+            gtag('event', 'sign_up', {
+                method: 'email',
+                send_to: activeId,
+                event_callback: finish,
+                event_timeout: maxWait,
+            });
+        } catch {
+            finish();
+        }
+    });
 }
