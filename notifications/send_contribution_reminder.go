@@ -21,10 +21,14 @@ import (
 
 // SendContributionReminder delivers a single tracked contribution reminder row and records its outcome.
 type SendContributionReminder struct {
-	DeliveryID int64
+	DeliveryID    int64
+	SingleAttempt bool
 }
 
 func (j SendContributionReminder) JobOptions() queue.Options {
+	if j.SingleAttempt {
+		return queue.Options{Tries: 1}
+	}
 	return queue.Options{
 		Tries:   3,
 		Backoff: []time.Duration{30 * time.Second, 120 * time.Second, 300 * time.Second},
