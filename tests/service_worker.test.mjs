@@ -27,6 +27,9 @@ function worker() {
         },
         URL,
         Response,
+        MessageChannel,
+        setTimeout,
+        clearTimeout,
         caches: {
             open: async (name) => {
                 names.add(name);
@@ -147,4 +150,53 @@ test('notification clicks stay on FamilyFund and fall back to the dashboard', as
         await dispatch('notificationclick', { notification: { data: { url }, close() {} } });
     }
     assert.deepEqual(opened, [origin + '/f/demo/contributions/1', ...Array(4).fill(origin + '/dashboard')]);
+});
+
+const inbox = origin + '/f/demo/notifications';
+const dashboard = origin + '/f/demo/dashboard';
+
+function tab(url, current, focus) {
+    return {
+        url,
+        focus,
+        postMessage(message, [reply]) {
+            if (message.type === 'FAMILYFUND_NOTIFICATION_LOCATION' && current) reply.postMessage(current);
+            reply.close();
+        },
+    };
+}
+
+async function clickNotification(windows) {
+    const { sandbox, dispatch, opened } = worker();
+    sandbox.self.clients.matchAll = async () => windows;
+    let closed = false;
+    await dispatch('notificationclick', {
+        notification: { data: { url: inbox }, close() { closed = true; } },
+    });
+    assert.equal(closed, true);
+    return opened;
+}
+
+test('a tab that left Notifications through Inertia must not swallow the click', async (t) => {
+    const focus = t.mock.fn();
+    assert.deepEqual(await clickNotification([tab(inbox, dashboard, focus)]), [inbox]);
+    assert.equal(focus.mock.callCount(), 0);
+});
+
+test('reuse the tab currently showing the destination even when it loaded another URL', async (t) => {
+    const stale = t.mock.fn();
+    const active = t.mock.fn();
+    const opened = await clickNotification([tab(inbox, dashboard, stale), tab(dashboard, inbox, active)]);
+    assert.deepEqual(opened, []);
+    assert.equal(stale.mock.callCount(), 0);
+    assert.equal(active.mock.callCount(), 1);
+});
+
+test('a previous app version or a tab closing mid-click falls back to opening the target', async () => {
+    const silent = tab(inbox, null, () => {});
+    const closing = tab(inbox, inbox, async () => { throw new Error('Tab closed'); });
+    const gone = { url: inbox, postMessage() { throw new Error('Tab gone'); } };
+    for (const client of [silent, closing, gone]) {
+        assert.deepEqual(await clickNotification([client]), [inbox]);
+    }
 });

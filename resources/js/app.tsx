@@ -1,5 +1,6 @@
 import '../css/app.css';
 import { createInertiaApp, router } from '@inertiajs/react';
+import { answerNotificationLocation } from '@/lib/browserPush';
 
 const appName = import.meta.env.VITE_APP_NAME || 'FamilyFund';
 
@@ -13,6 +14,8 @@ void createInertiaApp({
 });
 
 if (typeof window !== 'undefined' && typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', answerNotificationLocation);
+
     // Let the worker serve the offline document for link visits. Inertia expects JSON.
     router.on('before', ({ detail: { visit } }) => {
         if (

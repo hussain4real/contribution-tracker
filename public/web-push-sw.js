@@ -147,22 +147,44 @@ function notificationTarget(url) {
     }
 }
 
+// Client.url is the original document URL, which can be stale after an Inertia visit.
+function tabAtDestination(client, targetUrl) {
+    return new Promise((resolve) => {
+        const { port1, port2 } = new MessageChannel();
+        const timeout = setTimeout(finish, 250);
+        function finish(reply) {
+            clearTimeout(timeout);
+            port1.close();
+            resolve(reply?.data === targetUrl ? client : null);
+        }
+        port1.onmessage = finish;
+        try {
+            client.postMessage({ type: 'FAMILYFUND_NOTIFICATION_LOCATION' }, [port2]);
+        } catch {
+            finish();
+        }
+    });
+}
+
+async function openNotification(targetUrl) {
+    try {
+        const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+        const tabs = windows.filter((client) => client.frameType !== 'nested');
+        const matches = await Promise.all(tabs.map((client) => tabAtDestination(client, targetUrl)));
+        const current = matches.find(Boolean);
+        if (current) {
+            await current.focus();
+            return;
+        }
+    } catch {
+        // A tab can disappear between replying and receiving focus.
+    }
+    return self.clients.openWindow(targetUrl);
+}
+
 self.addEventListener('notificationclick', (event) => {
     event.notification.close();
-    const targetUrl = notificationTarget(event.notification.data?.url);
-    event.waitUntil(
-        self.clients
-            .matchAll({ type: 'window', includeUncontrolled: true })
-            .then((clients) => {
-                const matchingClient = clients.find((client) => client.url === targetUrl);
-
-                if (matchingClient) {
-                    return matchingClient.focus();
-                }
-
-                return self.clients.openWindow(targetUrl);
-            }),
-    );
+    event.waitUntil(openNotification(notificationTarget(event.notification.data?.url)));
 });
 
 self.addEventListener('message', (event) => {
