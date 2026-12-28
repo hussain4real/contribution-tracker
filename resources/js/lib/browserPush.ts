@@ -2,6 +2,11 @@ const workerScopes = ['/', '/web-push/', '/build/'];
 const channelName = 'familyfund-browser-push';
 const timeoutMs = 10000;
 
+export function answerNotificationLocation(event: MessageEvent) {
+    if (event.data?.type !== 'FAMILYFUND_NOTIFICATION_LOCATION' || event.origin !== window.location.origin) return;
+    event.ports[0]?.postMessage(window.location.href);
+}
+
 export type BrowserPush =
     | { status: 'checking' | 'unsupported' | 'unavailable' | 'blocked' | 'unknown' | 'changed' }
     | { status: 'off' | 'unlinked'; publicKey: string }

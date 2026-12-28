@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import test from 'node:test';
 
 import {
+    answerNotificationLocation,
     checkBrowserPush,
     notifyPushChange,
     updateBrowserPush,
@@ -83,6 +84,22 @@ function browser(t) {
     }
     return { settings, writes, register, permission, worker };
 }
+
+test('only the worker requesting a location receives the current page after an Inertia visit', (t) => {
+    browser(t);
+    const origin = 'https://familyfund.test';
+    const data = { type: 'FAMILYFUND_NOTIFICATION_LOCATION' };
+    const replies = [];
+    const ports = [{ postMessage: (url) => replies.push(url) }];
+    window.location = new URL('/f/demo/notifications', origin);
+    answerNotificationLocation({ data, origin, ports });
+    window.location = new URL('/f/demo/dashboard', origin);
+    answerNotificationLocation({ data, origin, ports });
+    answerNotificationLocation({ data, origin: 'https://other.example', ports });
+    answerNotificationLocation({ data: { type: 'FAMILYFUND_SYNC_REQUEST' }, origin, ports });
+    answerNotificationLocation({ data, origin, ports: [] });
+    assert.deepEqual(replies, [origin + '/f/demo/notifications', origin + '/f/demo/dashboard']);
+});
 
 test('a subscription elsewhere or an unmatched local endpoint cannot make this browser active', async (t) => {
     const { settings, register, writes } = browser(t);
