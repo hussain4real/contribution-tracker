@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"go.laravel.com/db"
+	"go.laravel.com/laraveltest"
 	"go.laravel.com/mailtest"
 	"go.laravel.com/model"
 	"go.laravel.com/webtest"
@@ -16,7 +17,53 @@ import (
 	"app/authflow"
 	"app/enums"
 	"app/models"
+	"app/tests"
 )
+
+func TestPublicAnalyticsStayOnAnonymousCampaignPages(t *testing.T) {
+	client := tests.New(t, laraveltest.Env(map[string]string{
+		"APP_URL":                    "http://example.com",
+		"GA4_MEASUREMENT_ID":         "G-TESTONLY01",
+		"CLOUDFLARE_ANALYTICS_TOKEN": "public-test-token",
+	}))
+	visitor := client.WithHeader("CF-IPCountry", "NG")
+	for path, page := range map[string]string{"/": "Welcome", "/pricing": "Pricing", "/register?utm_source=whatsapp": "auth/Register"} {
+		visitor.Get(path).AssertOK().AssertInertia(page).
+			AssertProp("auth.user", nil).AssertProp("family", nil).
+			AssertProp("publicAnalytics.google", "G-TESTONLY01").
+			AssertProp("publicAnalytics.cloudflare", "public-test-token")
+	}
+	client.WithHeader("CF-IPCountry", "IE").Get("/").AssertInertia("Welcome").
+		AssertProp("publicAnalytics.google", "G-TESTONLY01").AssertPropMissing("publicAnalytics.cloudflare")
+	for path, page := range map[string]string{
+		"/login": "auth/Login", "/privacy": "Legal/Privacy", "/register?email=member@example.test": "auth/Register",
+		"/register?invitation_token=example": "auth/Register", "/register?invitation=example": "auth/Register",
+	} {
+		visitor.Get(path).AssertOK().AssertInertia(page).AssertPropMissing("publicAnalytics")
+	}
+	family := createFamily(t, client, familyOpts{})
+	user, _ := createUser(t, client, userOpts{family: &family})
+	for path, page := range map[string]string{"/": "Welcome", "/pricing": "Pricing"} {
+		visitor.ActingAs(&user).Get(path).AssertInertia(page).AssertPropMissing("publicAnalytics")
+	}
+}
+
+func TestNewFamilyLeavesThePublicDocumentOnlyAfterRegistration(t *testing.T) {
+	client := newDefaultClient(t)
+	mailtest.New(client)
+	browser := client.WithoutRedirects()
+	request := browser.WithHeader("X-Inertia", "true").From("/register")
+	request.Post("/register", url.Values{}).AssertHeaderMissing("X-Inertia-Location").AssertGuest()
+	client.AssertDatabaseCount("families", 0)
+	request.Post("/register", url.Values{
+		"name": {"Family Treasurer"}, "family_name": {"Demo Family"}, "email": {"owner@example.test"},
+		"password": {"secret1234"}, "password_confirmation": {"secret1234"},
+	}).AssertStatus(http.StatusConflict).AssertHeader("X-Inertia-Location", "/register/complete").AssertAuthenticated()
+	client.AssertDatabaseCount("families", 1)
+	browser.Get("/register/complete").AssertStatus(http.StatusFound).AssertHeaderContains("Location", "/dashboard")
+	browser.Get("/register/complete").AssertHeaderMissing("X-Inertia-Location")
+	client.AssertDatabaseCount("families", 1)
+}
 
 func TestPublicPagesRender(t *testing.T) {
 	client := newDefaultClient(t)
