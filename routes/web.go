@@ -60,6 +60,7 @@ import (
 	"app/handlers/reports"
 	"app/handlers/roles"
 	"app/handlers/settings"
+	"app/handlers/settings/webpushsubscriptions"
 	"app/handlers/subscription"
 	subscriptioncancellation "app/handlers/subscription/cancellation"
 	subscriptionverification "app/handlers/subscription/verification"
@@ -141,8 +142,9 @@ func Web(route *routing.Router, cfg *config.Config) {
 		authed.Middleware(middleware.ThrottlePer(6, 5*time.Minute)).Post("/settings/whatsapp/verify", settings.WhatsAppVerify).Name("whatsapp.verify")
 		authed.Delete("/settings/whatsapp", settings.WhatsAppDestroy).Name("whatsapp.destroy")
 
-		authed.Middleware(middleware.ThrottlePerMinute(6)).Post("/settings/web-push/subscription", settings.WebPushStore).Name("web-push.subscription.store")
-		authed.Delete("/settings/web-push/subscription", settings.WebPushDestroy).Name("web-push.subscription.destroy")
+		authed.Get("/settings/web-push/subscription", webpushsubscriptions.Show).Name("web-push.subscription.show")
+		authed.Middleware(middleware.ThrottlePerMinute(6)).Post("/settings/web-push/subscription", webpushsubscriptions.Store).Name("web-push.subscription.store")
+		authed.Delete("/settings/web-push/subscription", webpushsubscriptions.Destroy).Name("web-push.subscription.destroy")
 
 		authed.Post("/settings/families/{family}/switch", settings.FamilySwitch).Name("families.switch")
 

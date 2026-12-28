@@ -38,10 +38,10 @@ func SendWhatsAppReminder(r *web.Request) *web.Response {
 
 func SendWebPushReminder(r *web.Request) *web.Response {
 	return sendManualReminder(r, "webpush", func(member *models.User) string {
-		exists, _ := model.Query[models.PushSubscription]().
-			WhereEq("subscribable_type", model.MorphName[models.User]()).
-			WhereEq("subscribable_id", member.ID).
-			Exists(r)
+		exists, err := models.RegisteredPushDevices(member.ID).Exists(r)
+		if err != nil {
+			return "Unable to check the member’s browser notifications. Please try again."
+		}
 		if !exists {
 			return "Member has not enabled browser notifications."
 		}

@@ -269,7 +269,7 @@ export default function MembersShow({
                             variant={member.web_push_subscribed ? 'success' : 'secondary'}
                             icon={<Bell className="h-3.5 w-3.5" />}
                         >
-                            Web Push {member.web_push_subscribed ? 'enabled' : 'not enabled'}
+                            {member.web_push_subscribed ? 'Push device registered' : 'No push devices registered'}
                         </Badge>
                         {(canSendEmailReminder || canSendWhatsAppReminder || canSendWebPushReminder) && (
                             <p className="w-full text-xs text-muted-foreground">

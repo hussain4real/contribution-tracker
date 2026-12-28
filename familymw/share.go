@@ -69,7 +69,6 @@ func ShareInertiaProps(r *web.Request) (inertia.Props, error) {
 	var notificationsProp any
 	var familiesProp any
 	var subscriptionProp any
-	var webPushProp any
 	var changelogUpdateProp any
 	var aiWorkflowReviewProp any
 	var branchesProp any = []map[string]any{}
@@ -172,10 +171,6 @@ func ShareInertiaProps(r *web.Request) (inertia.Props, error) {
 			return userFamiliesList(u), nil
 		})
 
-		webPushProp = inertia.Lazy(func(ctx context.Context) (map[string]any, error) {
-			return webPushData(ctx, u)
-		})
-
 		changelogFn := func(ctx context.Context) (githubrelease.UpdateData, error) {
 			svc := services.From(ctx)
 			if svc == nil || svc.GitHubRelease == nil {
@@ -254,7 +249,6 @@ func ShareInertiaProps(r *web.Request) (inertia.Props, error) {
 		"sidebarOpen":      sidebarOpen,
 		"impersonating":    r.HasSession() && r.Session().Has("impersonating_from"),
 		"featureFlags":     featureFlagsProp,
-		"webPush":          webPushProp,
 		"notifications":    notificationsProp,
 		"changelogUpdate":  changelogUpdateProp,
 		"aiWorkflowReview": aiWorkflowReviewProp,
@@ -359,31 +353,6 @@ func subscriptionData(ctx context.Context, family *models.Family) (map[string]an
 		"can_add_members": canAddMembers,
 		"features":        feats,
 		"trial":           access.Trial,
-	}, nil
-}
-
-func webPushData(ctx context.Context, user *models.User) (map[string]any, error) {
-	publicKey := strings.TrimSpace(services.From(ctx).Config.VAPIDPublicKey)
-	if publicKey == "" {
-		return map[string]any{
-			"enabled":    false,
-			"publicKey":  nil,
-			"subscribed": false,
-		}, nil
-	}
-
-	subscribed, err := model.Query[models.PushSubscription]().
-		WhereEq("subscribable_type", model.MorphName[models.User]()).
-		WhereEq("subscribable_id", user.ID).
-		Exists(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	return map[string]any{
-		"enabled":    true,
-		"publicKey":  publicKey,
-		"subscribed": subscribed,
 	}, nil
 }
 
