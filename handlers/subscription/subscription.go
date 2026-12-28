@@ -15,7 +15,6 @@ import (
 	"app/familymw"
 	"app/finance"
 	"app/models"
-	"app/paystack"
 	"app/plans"
 	"app/services"
 )
@@ -120,7 +119,6 @@ func Index(r *web.Request) *web.Response {
 		"current_period_end":      periodEnd,
 		"member_count":            memberCount,
 		"is_admin":                user != nil && user.IsAdmin(),
-		"paystack_public_key":     paystack.ConfigFromEnv().PublicKey,
 		"available_features":      plans.FeatureLabels(),
 	})
 }

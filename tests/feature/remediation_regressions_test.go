@@ -1108,7 +1108,7 @@ func TestAutopayRechecksPlanEntitlement(t *testing.T) {
 
 	// Configure a non-empty Paystack client so IsConfigured() returns true.
 	services.From(ctx).Paystack = paystack.NewClient(paystack.Config{
-		SecretKey: "sk_test_entitlement_guard",
+		RestrictedKey: "rk_test_entitlement_guard",
 	})
 
 	// 1. Direct job execution must bail before creating attempts or transactions.

@@ -520,7 +520,7 @@ func TestSubscriptionCheckoutVerificationAndCancellation(t *testing.T) {
 			family := createFamily(t, client, familyOpts{planID: &free.ID})
 			admin, _ := createUser(t, client, userOpts{family: &family, role: enums.RoleAdmin})
 			member, _ := createUser(t, client, userOpts{family: &family, role: enums.RoleMember})
-			services.From(ctx).Paystack = paystack.NewClient(paystack.Config{BaseURL: "https://paystack.test", SecretKey: "test-only"})
+			services.From(ctx).Paystack = paystack.NewClient(paystack.Config{BaseURL: "https://paystack.test", RestrictedKey: "rk_test_only"})
 			api := httpclienttest.New(client).
 				Respond("paystack.test/plan", httpclienttest.JSON(map[string]any{"data": map[string]string{"plan_code": "PLN_test"}})).
 				Respond("paystack.test/customer", httpclienttest.JSON(map[string]any{"data": map[string]string{"customer_code": "CUS_test"}})).
@@ -610,7 +610,7 @@ func TestSubscriptionOnlyAcceptsMatchingCharges(t *testing.T) {
 	if err := model.Create(ctx, &tx); err != nil {
 		t.Fatal(err)
 	}
-	services.From(ctx).Paystack = paystack.NewClient(paystack.Config{BaseURL: "https://paystack.test", SecretKey: "test-only"})
+	services.From(ctx).Paystack = paystack.NewClient(paystack.Config{BaseURL: "https://paystack.test", RestrictedKey: "rk_test_only"})
 	mismatch := map[string]any{"status": "success", "reference": "SUB_other", "amount": paid.Price * 100, "currency": "NGN", "paid_at": "2026-06-18T10:00:00Z"}
 	api := httpclienttest.New(client).Respond("paystack.test/transaction/verify/*", httpclienttest.JSON(map[string]any{"data": mismatch}))
 	other := createFamily(t, client, familyOpts{planID: &free.ID})
