@@ -56,16 +56,6 @@ func (f *StoreExpenseForm) Rules() validation.Rules {
 	)
 }
 
-type ReversalForm struct {
-	Reason string `json:"reason"`
-}
-
-func (f *ReversalForm) Rules() validation.Rules {
-	return validation.For(f,
-		rule.Field(&f.Reason, rule.Required, rule.Max(500)),
-	)
-}
-
 // Index lists recorded expenses for the active family.
 func Index(r *web.Request) *web.Response {
 	if err := auth.Authorize(r, policies.ViewAnyExpense()); err != nil {
@@ -315,28 +305,6 @@ func Store(r *web.Request) *web.Response {
 		return web.RedirectRoute("expenses.index", "current_family", family.Slug).With("success", msg)
 	}
 	return web.Redirect("/f/"+family.Slug+"/expenses").With("success", msg)
-}
-
-// Reverse appends an immutable reversal for a posted expense.
-func Reverse(r *web.Request) *web.Response {
-	expense, err := model.FromRoute[models.Expense](r)
-	if err != nil {
-		return web.Fail(err)
-	}
-	if err := auth.Authorize(r, policies.DeleteExpense(&expense)); err != nil {
-		return web.Fail(err)
-	}
-
-	form, err := r.Validate[ReversalForm]()
-	if err != nil {
-		return web.Fail(err)
-	}
-
-	if _, err := expenses.ReverseExpense(r, &expense, models.CurrentUser(r), form.Reason, nil); err != nil {
-		return web.Invalid("reason", err.Error())
-	}
-
-	return web.Back().With("success", "Expense reversed. The original record remains in the audit trail.")
 }
 
 var errIdempotencyConflict = errors.New("idempotency conflict")

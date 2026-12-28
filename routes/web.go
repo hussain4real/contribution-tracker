@@ -19,13 +19,20 @@ import (
 	branchactivation "app/handlers/branches/activation"
 	branchmembers "app/handlers/branches/members"
 	"app/handlers/campaigns"
+	campaignactivation "app/handlers/campaigns/activation"
+	campaigncancellation "app/handlers/campaigns/cancellation"
+	campaignclosure "app/handlers/campaigns/closure"
+	campaignpayments "app/handlers/campaigns/payments"
+	campaignwaivers "app/handlers/campaigns/waivers"
 	"app/handlers/changelog"
 	"app/handlers/contributions"
 	"app/handlers/dashboard"
 	"app/handlers/disputes"
 	"app/handlers/expenses"
+	expensereversals "app/handlers/expenses/reversals"
 	"app/handlers/family"
 	"app/handlers/fundadjustments"
+	adjustmentreversals "app/handlers/fundadjustments/reversals"
 	"app/handlers/households"
 	householdmembers "app/handlers/households/members"
 	"app/handlers/inbox"
@@ -370,12 +377,12 @@ func Web(route *routing.Router, cfg *config.Config) {
 			f.Get("/expenses", expenses.Index).Name("expenses.index")
 			f.Get("/expenses/create", expenses.Create).Name("expenses.create")
 			f.Post("/expenses", expenses.Store).Name("expenses.store")
-			f.Post("/expenses/{expense}/reverse", expenses.Reverse).Name("expenses.reverse")
+			f.Post("/expenses/{expense}/reverse", expensereversals.Store).Name("expenses.reverse")
 
 			// Fund Adjustments
 			f.Get("/fund-adjustments", fundadjustments.Index).Name("fund-adjustments.index")
 			f.Post("/fund-adjustments", fundadjustments.Store).Name("fund-adjustments.store")
-			f.Post("/fund-adjustments/{fund_adjustment}/reverse", fundadjustments.Reverse).Name("fund-adjustments.reverse")
+			f.Post("/fund-adjustments/{fund_adjustment}/reverse", adjustmentreversals.Store).Name("fund-adjustments.reverse")
 
 			// Reconciliation
 			f.Prefix("/reconciliation").
@@ -463,11 +470,11 @@ func Web(route *routing.Router, cfg *config.Config) {
 					cp.Post("/", campaigns.Store).Name("store")
 					cp.Get("/{campaign}", campaigns.Show).Name("show")
 					cp.Put("/{campaign}", campaigns.Update).Name("update")
-					cp.Post("/{campaign}/activate", campaigns.Activate).Name("activate")
-					cp.Post("/{campaign}/close", campaigns.Close).Name("close")
-					cp.Post("/{campaign}/cancel", campaigns.Cancel).Name("cancel")
-					cp.Post("/obligations/{campaign_obligation}/payments", campaigns.StorePayment).Name("obligations.payments.store")
-					cp.Post("/obligations/{campaign_obligation}/waivers", campaigns.StoreWaiver).Name("obligations.waivers.store")
+					cp.Post("/{campaign}/activate", campaignactivation.Store).Name("activate")
+					cp.Post("/{campaign}/close", campaignclosure.Store).Name("close")
+					cp.Post("/{campaign}/cancel", campaigncancellation.Store).Name("cancel")
+					cp.Post("/obligations/{campaign_obligation}/payments", campaignpayments.Store).Name("obligations.payments.store")
+					cp.Post("/obligations/{campaign_obligation}/waivers", campaignwaivers.Store).Name("obligations.waivers.store")
 				})
 
 			// Family Settings, Archive & Invitations

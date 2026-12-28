@@ -51,16 +51,6 @@ func (f *StoreForm) Rules() validation.Rules {
 	)
 }
 
-type ReversalForm struct {
-	Reason string `json:"reason"`
-}
-
-func (f *ReversalForm) Rules() validation.Rules {
-	return validation.For(f,
-		rule.Field(&f.Reason, rule.Required, rule.Max(500)),
-	)
-}
-
 type adjustmentRow struct {
 	ID             int64   `json:"id"`
 	Amount         int64   `json:"amount"`
@@ -289,29 +279,6 @@ func Store(r *web.Request) *web.Response {
 		return web.RedirectRoute("fund-adjustments.index", "current_family", family.Slug).With("success", msg)
 	}
 	return web.Redirect("/f/"+family.Slug+"/fund-adjustments").With("success", msg)
-}
-
-// Reverse appends an immutable reversal record for a fund adjustment.
-func Reverse(r *web.Request) *web.Response {
-	adj, err := model.FromRoute[models.FundAdjustment](r, "fund_adjustment")
-	if err != nil {
-		return web.Fail(err)
-	}
-	if err := auth.Authorize(r, policies.DeleteFundAdjustment(&adj)); err != nil {
-		return web.Fail(err)
-	}
-
-	form, err := r.Validate[ReversalForm]()
-	if err != nil {
-		return web.Fail(err)
-	}
-
-	user := models.CurrentUser(r)
-	if _, err := finance.ReverseFundAdjustment(r, &adj, user, form.Reason, nil); err != nil {
-		return web.Invalid("reason", err.Error())
-	}
-
-	return web.Back().With("success", "Fund adjustment reversed. The original record remains in the audit trail.")
 }
 
 var errIdempotencyConflict = errors.New("idempotency conflict")
