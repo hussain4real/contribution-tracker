@@ -354,9 +354,9 @@ export default function DashboardIndex({
 
                         {financial_overview && (
                             <Card>
-                                <CardHeader className="flex flex-row items-center justify-between gap-4 pb-3">
+                                <CardHeader className="flex flex-wrap items-center justify-between gap-4 sm:flex-row pb-3">
                                     <div>
-                                        <CardTitle>Monthly Ledger Overview</CardTitle>
+                                        <CardTitle as="h2">Monthly Ledger Overview</CardTitle>
                                         <CardDescription>
                                             Cashflow summary for {financial_overview.period}
                                         </CardDescription>
@@ -401,11 +401,11 @@ export default function DashboardIndex({
                             </Card>
                         )}
 
-                        <div className="grid gap-6 lg:grid-cols-3">
-                            <Card className="lg:col-span-2">
-                                <CardHeader className="flex flex-row items-center justify-between gap-4">
+                        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+                            <Card className="min-w-0 lg:col-span-2">
+                                <CardHeader className="items-start justify-between sm:flex-row sm:items-center sm:gap-4">
                                     <div>
-                                        <CardTitle>Current Month Member Status</CardTitle>
+                                        <CardTitle as="h2">Current Month Member Status</CardTitle>
                                         <CardDescription>
                                             Track each member&apos;s expected dues and remaining balance.
                                         </CardDescription>
@@ -419,7 +419,7 @@ export default function DashboardIndex({
                                 </CardHeader>
                                 <CardContent className="p-0">
                                     {member_statuses && member_statuses.length > 0 ? (
-                                        <Table>
+                                        <Table stackBelow="compact" aria-label="Current month member status">
                                             <TableHeader>
                                                 <TableRow>
                                                     <TableHead>Member</TableHead>
@@ -436,7 +436,7 @@ export default function DashboardIndex({
                                                         STATUS_META[row.current_month_status] ?? STATUS_META.unpaid;
                                                     return (
                                                         <TableRow key={row.id}>
-                                                            <TableCell>
+                                                            <TableCell stackLabel="Member">
                                                                 <Link
                                                                     href={routes.family.members.show(slug, row.id)}
                                                                     className="font-medium text-foreground hover:text-primary"
@@ -449,7 +449,7 @@ export default function DashboardIndex({
                                                                     </p>
                                                                 )}
                                                             </TableCell>
-                                                            <TableCell>
+                                                            <TableCell stackLabel="Status">
                                                                 <Badge variant={meta.variant}>{meta.label}</Badge>
                                                                 {row.has_overdue &&
                                                                     row.current_month_status !== 'overdue' && (
@@ -458,13 +458,22 @@ export default function DashboardIndex({
                                                                         </span>
                                                                     )}
                                                             </TableCell>
-                                                            <TableCell className="text-right tabular-money">
+                                                            <TableCell
+                                                                stackLabel="Expected"
+                                                                className="text-right tabular-money"
+                                                            >
                                                                 {formatCurrency(row.expected_amount, currency)}
                                                             </TableCell>
-                                                            <TableCell className="text-right tabular-money">
+                                                            <TableCell
+                                                                stackLabel="Paid"
+                                                                className="text-right tabular-money"
+                                                            >
                                                                 {formatCurrency(row.total_paid, currency)}
                                                             </TableCell>
-                                                            <TableCell className="text-right font-medium tabular-money">
+                                                            <TableCell
+                                                                stackLabel="Accrued"
+                                                                className="text-right font-medium tabular-money"
+                                                            >
                                                                 {formatCurrency(row.accrued_balance, currency)}
                                                             </TableCell>
                                                             <TableCell className="text-right">
@@ -473,9 +482,10 @@ export default function DashboardIndex({
                                                                         slug,
                                                                         row.contribution_id,
                                                                     )}
-                                                                    className="text-xs font-medium text-primary hover:underline"
+                                                                    className="inline-flex min-h-8 items-center text-sm font-medium text-primary hover:underline"
+                                                                    aria-label={`View contribution for ${row.name}`}
                                                                 >
-                                                                    View
+                                                                    View dues
                                                                 </Link>
                                                             </TableCell>
                                                         </TableRow>
@@ -504,10 +514,10 @@ export default function DashboardIndex({
                                 </CardContent>
                             </Card>
 
-                            <div className="space-y-6">
+                            <div className="min-w-0 space-y-6">
                                 <Card>
                                     <CardHeader className="flex flex-row items-center justify-between gap-2">
-                                        <CardTitle>Recent Payments</CardTitle>
+                                        <CardTitle as="h2">Recent Payments</CardTitle>
                                         <Link
                                             href={routes.family.payments.index(slug)}
                                             className="text-xs font-medium text-primary hover:underline"
@@ -546,7 +556,7 @@ export default function DashboardIndex({
                                 {summary.overdue_count > 0 && (
                                     <Card>
                                         <CardHeader>
-                                            <CardTitle>Overdue Follow-ups</CardTitle>
+                                            <CardTitle as="h2">Overdue Follow-ups</CardTitle>
                                             <CardDescription>
                                                 Load every overdue contribution item across prior months.
                                             </CardDescription>
@@ -604,13 +614,13 @@ export default function DashboardIndex({
                         {summary.monthly_breakdown.length > 0 && (
                             <Card>
                                 <CardHeader>
-                                    <CardTitle>Monthly Collection Breakdown</CardTitle>
+                                    <CardTitle as="h2">Monthly Collection Breakdown</CardTitle>
                                     <CardDescription>
                                         Expected vs collected amounts grouped by billing period.
                                     </CardDescription>
                                 </CardHeader>
                                 <CardContent className="p-0">
-                                    <Table>
+                                    <Table stackBelow="compact" aria-label="Monthly collection breakdown">
                                         <TableHeader>
                                             <TableRow>
                                                 <TableHead>Period</TableHead>
@@ -627,16 +637,22 @@ export default function DashboardIndex({
                                                         : 0;
                                                 return (
                                                     <TableRow key={row.period}>
-                                                        <TableCell className="font-medium">
+                                                        <TableCell stackLabel="Period" className="font-medium">
                                                             {monthLabel(row.year, row.month)}
                                                         </TableCell>
-                                                        <TableCell className="text-right tabular-money">
+                                                        <TableCell
+                                                            stackLabel="Expected"
+                                                            className="text-right tabular-money"
+                                                        >
                                                             {formatCurrency(row.expected, currency)}
                                                         </TableCell>
-                                                        <TableCell className="text-right tabular-money">
+                                                        <TableCell
+                                                            stackLabel="Collected"
+                                                            className="text-right tabular-money"
+                                                        >
                                                             {formatCurrency(row.collected, currency)}
                                                         </TableCell>
-                                                        <TableCell className="text-right">
+                                                        <TableCell stackLabel="Rate" className="text-right">
                                                             <div className="inline-flex items-center gap-2">
                                                                 <div className="hidden h-1.5 w-20 overflow-hidden rounded-full bg-muted sm:block">
                                                                     <div
@@ -710,7 +726,7 @@ export default function DashboardIndex({
                         {family_aggregate && (
                             <Card>
                                 <CardHeader>
-                                    <CardTitle>Family Collection Snapshot</CardTitle>
+                                    <CardTitle as="h2">Family Collection Snapshot</CardTitle>
                                     <CardDescription>Aggregate totals for the current month.</CardDescription>
                                 </CardHeader>
                                 <CardContent className="grid gap-4 sm:grid-cols-4">
@@ -744,7 +760,7 @@ export default function DashboardIndex({
 
                         <Card>
                             <CardHeader>
-                                <CardTitle>Quick Actions</CardTitle>
+                                <CardTitle as="h2">Quick Actions</CardTitle>
                             </CardHeader>
                             <CardContent className="flex flex-wrap gap-3">
                                 <Link href={routes.family.contributions.my(slug)} className={buttonClasses()}>

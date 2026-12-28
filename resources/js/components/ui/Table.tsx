@@ -1,10 +1,23 @@
 import type { HTMLAttributes, TdHTMLAttributes, ThHTMLAttributes } from 'react';
 import { cn } from '@/lib/utils';
 
-export function Table({ className, ...props }: HTMLAttributes<HTMLTableElement>) {
+const stackedLayout = {
+    compact: '@max-[40rem]:stacked-table',
+    register: '@max-[53rem]:stacked-table',
+    receipts: '@max-[66rem]:stacked-table',
+};
+
+interface TableProps extends HTMLAttributes<HTMLTableElement> {
+    stackBelow?: keyof typeof stackedLayout;
+}
+
+export function Table({ className, stackBelow, ...props }: TableProps) {
     return (
-        <div className="relative w-full overflow-x-auto">
-            <table className={cn('w-full caption-bottom text-sm', className)} {...props} />
+        <div className={cn('relative w-full overflow-x-auto', !!stackBelow && '@container')}>
+            <table
+                className={cn('w-full caption-bottom text-sm', stackBelow && stackedLayout[stackBelow], className)}
+                {...props}
+            />
         </div>
     );
 }
@@ -43,6 +56,24 @@ export function TableHead({ className, ...props }: ThHTMLAttributes<HTMLTableCel
     );
 }
 
-export function TableCell({ className, ...props }: TdHTMLAttributes<HTMLTableCellElement>) {
-    return <td className={cn('px-4 py-3 align-middle text-foreground', className)} {...props} />;
+interface TableCellProps extends TdHTMLAttributes<HTMLTableCellElement> {
+    stackLabel?: string;
+    stackFullWidth?: boolean;
+}
+
+export function TableCell({ className, stackLabel, stackFullWidth, children, ...props }: TableCellProps) {
+    return (
+        <td
+            className={cn('px-4 py-3 align-middle text-foreground', className)}
+            data-full-width={stackFullWidth || undefined}
+            {...props}
+        >
+            {stackLabel && (
+                <span aria-hidden="true" className="stack-label hidden">
+                    {stackLabel}
+                </span>
+            )}
+            {children}
+        </td>
+    );
 }

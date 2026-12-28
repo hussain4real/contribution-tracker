@@ -20,12 +20,13 @@ export function CardHeader({ className, ref, ...props }: CardProps) {
 }
 
 export interface CardTitleProps extends HTMLAttributes<HTMLHeadingElement> {
+    as?: 'h2' | 'h3';
     ref?: Ref<HTMLHeadingElement>;
 }
 
-export function CardTitle({ className, ref, ...props }: CardTitleProps) {
+export function CardTitle({ as: Heading = 'h3', className, ref, ...props }: CardTitleProps) {
     return (
-        <h3
+        <Heading
             ref={ref}
             className={cn('text-base leading-tight font-semibold tracking-tight text-foreground', className)}
             {...props}
