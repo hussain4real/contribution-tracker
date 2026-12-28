@@ -117,9 +117,9 @@ export function loadGoogle(id?: string) {
         ad_personalization: 'denied',
     });
     gtag('js', new Date());
+    // Each eligible visit loads a fresh document. Let the tag send its one initial view.
     gtag('config', id, {
         ...page,
-        send_page_view: false,
         allow_google_signals: false,
         allow_ad_personalization_signals: false,
         cookie_domain: 'none',
@@ -127,7 +127,6 @@ export function loadGoogle(id?: string) {
         cookie_update: false,
         cookie_flags: 'SameSite=Lax;Secure',
     });
-    gtag('event', 'page_view', { ...page, send_to: id });
     const script = document.createElement('script');
     script.src = 'https://www.googletagmanager.com/gtag/js?id=' + id;
     script.async = true;
