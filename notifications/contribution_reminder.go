@@ -3,11 +3,15 @@ package notifications
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/dustin/go-humanize"
 	"go.laravel.com/date"
 	"go.laravel.com/model"
 	"go.laravel.com/notification"
 	"go.laravel.com/urls"
-	"slices"
 
 	"app/mails"
 	"app/models"
@@ -228,11 +232,16 @@ func (n ContributionReminderNotification) Messages(ctx context.Context, user *mo
 	}
 
 	if slices.Contains(channels, "whatsapp") {
-		waMsg := whatsapp.NewTextMessage(body)
-		fid := n.Family.ID
-		uid := user.ID
-		waMsg.FamilyID = &fid
-		waMsg.UserID = &uid
+		wording := "reminder"
+		if isFollowUp {
+			wording = "follow-up"
+		}
+		// Scheduled messages can arrive outside WhatsApp's 24-hour reply window.
+		waMsg := whatsapp.NewTemplateMessage("contribution_reminder", "en",
+			user.Name, wording, periodLabel, n.Family.Name, whatsAppBalance(currency, total),
+		)
+		waMsg.FamilyID = &n.Family.ID
+		waMsg.UserID = &user.ID
 		msgs.Channels = append(msgs.Channels, waMsg)
 	}
 
@@ -279,4 +288,12 @@ func (n ContributionReminderNotification) outstandingBalances(ctx context.Contex
 
 func formatMoney(currency string, amount int64) string {
 	return fmt.Sprintf("%s %d.00", currency, amount)
+}
+
+func whatsAppBalance(currency string, amount int64) string {
+	currency = strings.TrimSpace(currency)
+	if utf8.RuneCountInString(currency) > 1 {
+		currency += " "
+	}
+	return currency + humanize.Comma(amount) + ".00"
 }
