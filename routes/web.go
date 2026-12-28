@@ -35,7 +35,10 @@ import (
 	"app/handlers/pay"
 	"app/handlers/paymentrisk"
 	"app/handlers/payments"
+	paymentdeliveryretries "app/handlers/payments/deliveryretries"
+	paymentreceipts "app/handlers/payments/receipts"
 	paymentreversals "app/handlers/payments/reversals"
+	paymentreviews "app/handlers/payments/reviews"
 	"app/handlers/platform"
 	"app/handlers/proofs"
 	"app/handlers/public"
@@ -284,11 +287,11 @@ func Web(route *routing.Router, cfg *config.Config) {
 			f.Get("/payments", payments.Index).Name("payments.index")
 			f.Get("/members/{member}/payments/create", payments.Create).Name("payments.create")
 			f.Post("/payments", payments.Store).Name("payments.store")
-			f.Post("/payments/review", payments.Review).Name("payments.review")
+			f.Post("/payments/review", paymentreviews.Store).Name("payments.review")
 			f.Post("/payment-batches/{payment_batch}/reverse", paymentreversals.Store).Name("payment-batches.reverse")
-			f.Get("/payment-batches/{payment_batch}/receipt", payments.Receipt).Name("payment-batches.receipt")
+			f.Get("/payment-batches/{payment_batch}/receipt", paymentreceipts.Show).Name("payment-batches.receipt")
 			f.Middleware(middleware.ThrottlePerMinute(10)).
-				Post("/payment-receipt-deliveries/{delivery}/retry", payments.RetryReceiptDelivery).Name("payment-receipt-deliveries.retry")
+				Post("/payment-receipt-deliveries/{delivery}/retry", paymentdeliveryretries.Store).Name("payment-receipt-deliveries.retry")
 
 			// Member Self-Pay (Paystack)
 			f.Middleware(familymw.EnsureFamilySubscription{Feature: plans.OnlinePayments}).Group(func(pg *routing.Router) {
