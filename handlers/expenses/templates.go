@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
-	"time"
 	"uuid"
 
 	"go.laravel.com/date"
@@ -42,7 +41,7 @@ func (f *StoreTemplateForm) Rules() validation.Rules {
 
 // TemplateIndex lists recurring monthly expense templates for admins on Organization plans.
 func TemplateIndex(r *web.Request) *web.Response {
-	user, family, resp := adminTemplateFamily(r)
+	user, family, resp := TemplateAdmin(r)
 	if resp != nil {
 		return resp
 	}
@@ -92,7 +91,7 @@ func TemplateIndex(r *web.Request) *web.Response {
 
 // TemplateStore creates a monthly recurring expense template idempotently.
 func TemplateStore(r *web.Request) *web.Response {
-	user, family, resp := adminTemplateFamily(r)
+	user, family, resp := TemplateAdmin(r)
 	if resp != nil {
 		return resp
 	}
@@ -108,7 +107,7 @@ func TemplateStore(r *web.Request) *web.Response {
 	desc := strings.TrimSpace(form.Description)
 
 	err = db.Transaction(r, func(ctx context.Context) error {
-		if err := lockEligibleFamily(ctx, family.ID); err != nil {
+		if err := expenses.LockTemplateFamily(ctx, family.ID); err != nil {
 			return err
 		}
 		if form.ExpenseCategoryID != nil {
@@ -171,7 +170,7 @@ func TemplateStore(r *web.Request) *web.Response {
 		})
 		return err
 	})
-	if errors.Is(err, errForbidden) {
+	if errors.Is(err, expenses.ErrForbidden) {
 		return web.Abort(http.StatusForbidden)
 	}
 	if errors.Is(err, errCategoryNotFound) {
@@ -187,97 +186,7 @@ func TemplateStore(r *web.Request) *web.Response {
 	return web.Back().With("success", "Monthly expense template saved.")
 }
 
-// TemplatePause pauses future draft generation for a recurring expense template.
-func TemplatePause(r *web.Request) *web.Response {
-	return setTemplateActive(r, false)
-}
-
-// TemplateResume resumes monthly draft generation for a paused expense template.
-func TemplateResume(r *web.Request) *web.Response {
-	return setTemplateActive(r, true)
-}
-
-func setTemplateActive(r *web.Request, active bool) *web.Response {
-	user, family, resp := adminTemplateFamily(r)
-	if resp != nil {
-		return resp
-	}
-
-	tmpl, err := model.FromRoute[models.ExpenseTemplate](r, "expense_template")
-	if err != nil {
-		return web.Fail(err)
-	}
-	if tmpl.FamilyID != family.ID {
-		return web.Abort(http.StatusForbidden)
-	}
-
-	err = db.Transaction(r, func(ctx context.Context) error {
-		if err := lockEligibleFamily(ctx, family.ID); err != nil {
-			return err
-		}
-		locked, err := model.Query[models.ExpenseTemplate]().WhereEq("id", tmpl.ID).LockForUpdate().First(ctx)
-		if err != nil {
-			return err
-		}
-		if (locked.NextRunOn != nil) == active {
-			return nil
-		}
-
-		var nextRun *date.Date
-		if active {
-			now := date.Now(ctx).UTC()
-			cand := expenses.NextRecurringDate(locked.DayOfMonth, now)
-			monthStart := date.Date{Year: cand.Year, Month: cand.Month, Day: 1}
-			exists, err := model.Query[models.ExpenseRequest]().
-				WhereEq("family_id", family.ID).
-				WhereEq("expense_template_id", locked.ID).
-				WhereEq("template_month", monthStart.String()).
-				Exists(ctx)
-			if err != nil {
-				return err
-			}
-			if exists {
-				nextMonth := time.Date(cand.Year, cand.Month+1, 1, 0, 0, 0, 0, time.UTC)
-				cand = expenses.NextRecurringDate(locked.DayOfMonth, nextMonth)
-			}
-			nextRun = &cand
-		}
-
-		if err := model.Update(ctx, &locked, db.Values{
-			"next_run_on": nextRun,
-			"updated_at":  date.Now(ctx),
-		}); err != nil {
-			return err
-		}
-		action := "expense_template.paused"
-		if active {
-			action = "expense_template.resumed"
-		}
-		fid, uid := family.ID, user.ID
-		_, err = audit.Record(ctx, audit.Entry{
-			FamilyID:      &fid,
-			ActorID:       &uid,
-			Action:        action,
-			AuditableType: "expense_template",
-			AuditableID:   locked.ID,
-		})
-		return err
-	})
-	if errors.Is(err, errForbidden) {
-		return web.Abort(http.StatusForbidden)
-	}
-	if err != nil {
-		return web.Fail(err)
-	}
-
-	msg := "Expense template paused."
-	if active {
-		msg = "Expense template resumed."
-	}
-	return web.Back().With("success", msg)
-}
-
-func adminTemplateFamily(r *web.Request) (*models.User, *models.Family, *web.Response) {
+func TemplateAdmin(r *web.Request) (*models.User, *models.Family, *web.Response) {
 	user := models.CurrentUser(r)
 	if user == nil {
 		return nil, nil, web.Abort(http.StatusForbidden)
@@ -294,22 +203,4 @@ func adminTemplateFamily(r *web.Request) (*models.User, *models.Family, *web.Res
 		return nil, nil, web.Abort(http.StatusForbidden)
 	}
 	return user, family, nil
-}
-
-func lockEligibleFamily(ctx context.Context, familyID int64) error {
-	locked, err := model.Query[models.Family]().WhereEq("id", familyID).LockForUpdate().First(ctx)
-	if err != nil {
-		return err
-	}
-	if locked.IsArchived() || locked.IsSuspended() {
-		return errForbidden
-	}
-	ok, err := expenses.SupportsApprovals(ctx, &locked)
-	if err != nil {
-		return err
-	}
-	if !ok {
-		return errForbidden
-	}
-	return nil
 }

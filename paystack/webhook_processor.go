@@ -2,12 +2,15 @@ package paystack
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"log/slog"
 
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 
+	"app/enums"
 	"app/models"
 )
 
@@ -53,13 +56,16 @@ func (p *WebhookProcessor) processSuccessfulCharge(ctx context.Context, data map
 		return nil
 	}
 
-	exists, err := model.Query[models.PaystackTransaction]().WhereEq("reference", reference).Exists(ctx)
+	tx, err := model.Query[models.PaystackTransaction]().WhereEq("reference", reference).First(ctx)
+	if errors.Is(err, sql.ErrNoRows) {
+		slog.InfoContext(ctx, "Paystack webhook ignored an unknown transaction reference.", "reference", reference)
+		return nil
+	}
 	if err != nil {
 		return err
 	}
-	if !exists {
-		slog.InfoContext(ctx, "Paystack webhook ignored an unknown transaction reference.", "reference", reference)
-		return nil
+	if tx.Type == enums.TransactionTypeSubscription {
+		return SettleSubscription(ctx, &tx, data)
 	}
 
 	_, err = p.settlement.Settle(ctx, reference, data)
@@ -72,12 +78,24 @@ func (p *WebhookProcessor) processFailedCharge(ctx context.Context, data map[str
 		return nil
 	}
 
-	exists, err := model.Query[models.PaystackTransaction]().WhereEq("reference", reference).Exists(ctx)
+	tx, err := model.Query[models.PaystackTransaction]().WhereEq("reference", reference).First(ctx)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
-	if !exists {
-		return nil
+	if tx.Type == enums.TransactionTypeSubscription {
+		now := date.Now(ctx).UTC()
+		_, err := model.Query[models.PaystackTransaction]().
+			WhereEq("id", tx.ID).
+			WhereEq("status", enums.TransactionStatusPending).
+			Update(ctx, db.Values{
+				"status":     enums.TransactionStatusFailed,
+				"failed_at":  now,
+				"updated_at": now,
+			})
+		return err
 	}
 
 	_, err = p.settlement.RecordProviderFailure(ctx, reference)

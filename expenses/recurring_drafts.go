@@ -124,3 +124,76 @@ func dateInMonth(day, year int, month time.Month) date.Date {
 	}
 	return date.Date{Year: year, Month: month, Day: day}
 }
+
+func LockTemplateFamily(ctx context.Context, familyID int64) error {
+	locked, err := model.Query[models.Family]().WhereEq("id", familyID).LockForUpdate().First(ctx)
+	if err != nil {
+		return err
+	}
+	if locked.IsArchived() || locked.IsSuspended() {
+		return ErrForbidden
+	}
+	ok, err := SupportsApprovals(ctx, &locked)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return ErrForbidden
+	}
+	return nil
+}
+
+func SetTemplateActive(ctx context.Context, tmpl *models.ExpenseTemplate, actor *models.User, active bool) error {
+	return db.Transaction(ctx, func(ctx context.Context) error {
+		if err := LockTemplateFamily(ctx, tmpl.FamilyID); err != nil {
+			return err
+		}
+		locked, err := model.Query[models.ExpenseTemplate]().WhereEq("family_id", tmpl.FamilyID).WhereEq("id", tmpl.ID).LockForUpdate().First(ctx)
+		if err != nil {
+			return err
+		}
+		if (locked.NextRunOn != nil) == active {
+			return nil
+		}
+
+		var nextRun *date.Date
+		if active {
+			now := date.Now(ctx).UTC()
+			cand := NextRecurringDate(locked.DayOfMonth, now)
+			monthStart := date.Date{Year: cand.Year, Month: cand.Month, Day: 1}
+			exists, err := model.Query[models.ExpenseRequest]().
+				WhereEq("family_id", tmpl.FamilyID).
+				WhereEq("expense_template_id", locked.ID).
+				WhereEq("template_month", monthStart.String()).
+				Exists(ctx)
+			if err != nil {
+				return err
+			}
+			if exists {
+				nextMonth := time.Date(cand.Year, cand.Month+1, 1, 0, 0, 0, 0, time.UTC)
+				cand = NextRecurringDate(locked.DayOfMonth, nextMonth)
+			}
+			nextRun = &cand
+		}
+
+		if err := model.Update(ctx, &locked, db.Values{
+			"next_run_on": nextRun,
+			"updated_at":  date.Now(ctx),
+		}); err != nil {
+			return err
+		}
+		action := "expense_template.paused"
+		if active {
+			action = "expense_template.resumed"
+		}
+		fid, uid := tmpl.FamilyID, actor.ID
+		_, err = audit.Record(ctx, audit.Entry{
+			FamilyID:      &fid,
+			ActorID:       &uid,
+			Action:        action,
+			AuditableType: "expense_template",
+			AuditableID:   locked.ID,
+		})
+		return err
+	})
+}
