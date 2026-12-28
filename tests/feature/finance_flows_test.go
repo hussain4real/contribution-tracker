@@ -9,6 +9,7 @@ import (
 	"time"
 	"uuid"
 
+	"go.laravel.com/crypt"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/httpclienttest"
@@ -18,6 +19,7 @@ import (
 	"app/audit"
 	"app/enums"
 	"app/expenses"
+	"app/features"
 	"app/jobs"
 	"app/models"
 	"app/paystack"
@@ -363,6 +365,94 @@ func TestReportsMonthlyAnnualAndCSVExport(t *testing.T) {
 	if !strings.Contains(csvRes.Body, "Period") || !strings.Contains(csvRes.Body, "4000") {
 		t.Errorf("unexpected CSV body: %q", csvRes.Body)
 	}
+}
+
+func TestFamilyActivityHonorsTransactionVisibility(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+	plan := createFamilyPlan(t, client)
+	family := createFamily(t, client, familyOpts{planID: &plan.ID})
+	admin, _ := createUser(t, client, userOpts{family: &family, role: enums.RoleAdmin})
+	officer, _ := createUser(t, client, userOpts{family: &family, role: enums.RoleFinancialSecretary})
+	member, _ := createUser(t, client, userOpts{family: &family, role: enums.RoleMember})
+	expense := models.Expense{
+		FamilyID: &family.ID, Description: "Family hall booking", Amount: 7000,
+		SpentAt: date.Of(client.Now().UTC()), RecordedBy: &admin.ID,
+	}
+	if err := model.Create(ctx, &expense); err != nil {
+		t.Fatal(err)
+	}
+	path := "/f/" + family.Slug + "/activity"
+	for _, visibility := range []string{"personal", "private", "summary", "transactions"} {
+		if err := model.Update(ctx, &family, db.Values{"member_financial_visibility": visibility}); err != nil {
+			t.Fatal(err)
+		}
+		allowed := []*models.User{&admin, &officer}
+		if visibility == "transactions" {
+			allowed = append(allowed, &member)
+		} else {
+			client.ActingAs(&member).Get(path).AssertForbidden()
+			client.ActingAs(&member).Get(path + "?period=invalid").AssertForbidden()
+		}
+		for _, reader := range allowed {
+			client.ActingAs(reader).Get(path).AssertOK().AssertInertia("Family/Activity").
+				AssertProp("entries.data.0.description", expense.Description).
+				AssertProp("entries.data.0.amount", expense.Amount)
+		}
+	}
+}
+
+func TestAutopayConsentChangesStayWithTheOwner(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+	plan := createOrganizationPlan(t, client)
+	family := createFamily(t, client, familyOpts{planID: &plan.ID})
+	if err := features.ActivateForEveryone(ctx, features.PaystackAutopay); err != nil {
+		t.Fatal(err)
+	}
+	member, membership := createUser(t, client, userOpts{family: &family, role: enums.RoleMember})
+	admin, _ := createUser(t, client, userOpts{family: &family, role: enums.RoleAdmin})
+	card := models.PaystackAuthorization{
+		FamilyID: family.ID, FamilyMembershipID: membership.ID, UserID: member.ID,
+		AuthorizationCodeEncrypted: crypt.NewEncrypted("test-card"), AuthorizationEmail: member.Email,
+		Channel: "card", Reusable: true,
+	}
+	if err := model.Create(ctx, &card); err != nil {
+		t.Fatal(err)
+	}
+	path := "/f/" + family.Slug + "/pay/autopay"
+	cardPath := path + "/authorizations/" + strconv.FormatInt(card.ID, 10)
+	client.ActingAs(&admin).Delete(cardPath).AssertForbidden()
+	for _, remove := range []string{"mandate", "card"} {
+		mandate := models.AutopayMandate{
+			FamilyID: family.ID, FamilyMembershipID: membership.ID, UserID: member.ID,
+			PaystackAuthorizationID: card.ID, Status: enums.AutopayStatusActive,
+			AmountPolicy: enums.AutopayAmountPolicyMonthlyDue, MaxChargeAmount: 50000,
+			ChargeDayOfMonth: 1, ConsentVersion: "v1", ConsentedAt: client.Now(),
+		}
+		if err := model.Create(ctx, &mandate); err != nil {
+			t.Fatal(err)
+		}
+		consent := path + "/" + strconv.FormatInt(mandate.ID, 10)
+		client.ActingAs(&admin).Post(consent+"/pause", nil).AssertForbidden()
+		client.ActingAs(&member).From(path).Post(consent+"/pause", nil).AssertRedirectBackWithoutErrors()
+		client.AssertDatabaseHas("autopay_mandates", db.Values{"id": mandate.ID, "status": enums.AutopayStatusPaused})
+		event := "revoked"
+		if remove == "mandate" {
+			client.ActingAs(&member).From(path).Post(consent+"/resume", nil).AssertRedirectBackWithoutErrors()
+			client.AssertDatabaseHas("autopay_mandates", db.Values{"id": mandate.ID, "status": enums.AutopayStatusActive})
+			client.ActingAs(&member).From(path).Post(consent+"/revoke", nil).AssertRedirectBackWithoutErrors()
+			client.AssertDatabaseHas("paystack_authorizations", db.Values{"id": card.ID, "reusable": true})
+		} else {
+			client.ActingAs(&member).From(path).Delete(cardPath).AssertRedirectBackWithoutErrors()
+			client.AssertDatabaseHas("paystack_authorizations", db.Values{"id": card.ID, "reusable": false})
+			event = "authorization_revoked"
+		}
+		client.ActingAs(&member).From(path).Post(consent+"/resume", nil).AssertRedirectBackWithoutErrors()
+		client.AssertDatabaseHas("autopay_mandates", db.Values{"id": mandate.ID, "status": enums.AutopayStatusCancelled})
+		client.AssertDatabaseHas("autopay_consent_events", db.Values{"autopay_mandate_id": mandate.ID, "event_type": event, "actor_id": member.ID})
+	}
+	client.AssertDatabaseCount("autopay_attempts", 0)
 }
 
 func TestRecurringExpenseRequiresApprovalBeforePayment(t *testing.T) {

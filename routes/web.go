@@ -15,6 +15,8 @@ import (
 	authhandlers "app/handlers/auth"
 	"app/handlers/auth/registrations"
 	"app/handlers/autopay"
+	autopayauthorizations "app/handlers/autopay/authorizations"
+	autopaymandates "app/handlers/autopay/mandates"
 	"app/handlers/branches"
 	branchactivation "app/handlers/branches/activation"
 	branchmembers "app/handlers/branches/members"
@@ -35,6 +37,7 @@ import (
 	expensereversals "app/handlers/expenses/reversals"
 	templateactivation "app/handlers/expenses/templates/activation"
 	"app/handlers/family"
+	familyactivity "app/handlers/family/activity"
 	"app/handlers/fundadjustments"
 	adjustmentreversals "app/handlers/fundadjustments/reversals"
 	"app/handlers/households"
@@ -227,7 +230,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 			familymw.EnsureFamilyActive{},
 		).
 		Group(func(f *routing.Router) {
-			f.Get("/activity", family.ActivityIndex).Name("family.activity")
+			f.Get("/activity", familyactivity.Index).Name("family.activity")
 			f.Get("/get-started", family.OnboardingIndex).Name("family.onboarding")
 			f.Patch("/get-started/reviews", family.OnboardingReview).Name("family.onboarding.review")
 			f.Get("/goals", family.GoalIndex).Name("family.goals.index")
@@ -323,10 +326,10 @@ func Web(route *routing.Router, cfg *config.Config) {
 				Group(func(ap *routing.Router) {
 					ap.Get("/", autopay.Index).Name("index")
 					ap.Post("/", autopay.Store).Name("store")
-					ap.Post("/{autopay_mandate}/pause", autopay.Pause).Name("pause")
-					ap.Post("/{autopay_mandate}/resume", autopay.Resume).Name("resume")
-					ap.Post("/{autopay_mandate}/revoke", autopay.Revoke).Name("revoke")
-					ap.Delete("/authorizations/{paystack_authorization}", autopay.RevokeAuthorization).Name("authorizations.revoke")
+					ap.Post("/{autopay_mandate}/pause", autopaymandates.Update(false)).Name("pause")
+					ap.Post("/{autopay_mandate}/resume", autopaymandates.Update(true)).Name("resume")
+					ap.Post("/{autopay_mandate}/revoke", autopaymandates.Destroy).Name("revoke")
+					ap.Delete("/authorizations/{paystack_authorization}", autopayauthorizations.Destroy).Name("authorizations.revoke")
 				})
 
 			// Payment Proofs
