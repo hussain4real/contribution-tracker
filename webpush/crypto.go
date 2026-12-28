@@ -114,11 +114,11 @@ func BuildVAPIDHeader(endpoint string, keys VAPIDKeys, now time.Time) (string, e
 
 // EncryptPayload encrypts plaintext using RFC 8291 (aes128gcm content encoding).
 func EncryptPayload(plaintext []byte, uaPublicKeyB64, authSecretB64 string) ([]byte, error) {
-	uaPubBytes, err := decodeBase64URL(uaPublicKeyB64)
+	uaPubBytes, err := decodeSubscriptionKey(uaPublicKeyB64)
 	if err != nil || len(uaPubBytes) != 65 || uaPubBytes[0] != 0x04 {
 		return nil, ErrInvalidSubscription
 	}
-	authSecret, err := decodeBase64URL(authSecretB64)
+	authSecret, err := decodeSubscriptionKey(authSecretB64)
 	if err != nil || len(authSecret) < 16 {
 		return nil, ErrInvalidSubscription
 	}
@@ -244,4 +244,12 @@ func parseVAPIDPrivateKey(privB64, pubB64 string) (*ecdsa.PrivateKey, error) {
 func decodeBase64URL(s string) ([]byte, error) {
 	s = strings.TrimRight(strings.TrimSpace(s), "=")
 	return base64.RawURLEncoding.DecodeString(s)
+}
+
+func decodeSubscriptionKey(s string) ([]byte, error) {
+	// Before switching to PushSubscription.toJSON, the browser stored standard Base64.
+	if strings.ContainsAny(s, "+/") {
+		return base64.StdEncoding.DecodeString(strings.TrimSpace(s))
+	}
+	return decodeBase64URL(s)
 }

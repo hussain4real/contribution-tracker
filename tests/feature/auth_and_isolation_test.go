@@ -54,6 +54,39 @@ func TestPasskeyWellKnownEndpoint(t *testing.T) {
 	}
 }
 
+func TestPasskeyLoginAcceptsBrowserCredentialObject(t *testing.T) {
+	client := newDefaultClient(t)
+	client.PostJSON("/passkeys/login/options", map[string]string{}).AssertOK()
+	client.PostJSON("/passkeys/login", map[string]any{
+		"credential": map[string]any{
+			"id": "unknown-passkey", "rawId": "unknown-passkey", "type": "public-key",
+			"response": map[string]string{"clientDataJSON": "sample", "authenticatorData": "sample", "signature": "sample"},
+		},
+		"remember": true,
+	}).AssertStatus(http.StatusUnprocessableEntity).
+		AssertJSONPath("errors.credential.0", "We could not verify that passkey.").
+		AssertGuest()
+}
+
+func TestPasskeyRegistrationValidatesNameAndBrowserCredential(t *testing.T) {
+	client := newDefaultClient(t)
+	family := createFamily(t, client, familyOpts{})
+	user, _ := createUser(t, client, userOpts{family: &family, password: "password123"})
+	client.Post("/login", url.Values{"email": {user.Email}, "password": {"password123"}}).
+		AssertAuthenticatedAs(&user)
+	client.Post("/user/confirm-password", url.Values{"password": {"password123"}}).AssertAuthenticatedAs(&user)
+
+	credential := map[string]any{
+		"id": "test-key", "rawId": "test-key", "type": "public-key",
+		"response": map[string]any{"clientDataJSON": "sample", "attestationObject": "sample", "transports": []string{"internal"}},
+	}
+	client.PostJSON("/passkeys/register", map[string]any{"credential": credential}).AssertInvalid("name")
+	client.PostJSON("/passkeys/register", map[string]any{"name": "Laptop", "credential": credential}).
+		AssertStatus(http.StatusUnprocessableEntity).
+		AssertJSONPath("message", authflow.ErrPasskeyChallengeMissing.Error())
+	client.AssertDatabaseCount("passkeys", 0)
+}
+
 func TestRegisterCreatesFamilyTrialAndThreeDefaultCategories(t *testing.T) {
 	client := newDefaultClient(t)
 	emails := mailtest.New(client)

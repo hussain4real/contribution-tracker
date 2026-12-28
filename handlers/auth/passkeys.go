@@ -66,9 +66,17 @@ func PasskeyRegisterOptions(r *web.Request) *web.Response {
 
 func PasskeyRegisterStore(r *web.Request) *web.Response {
 	user := r.User[models.User]()
-	form, err := r.Validate[StorePasskeyForm]()
+	// The form binder treats json.RawMessage as a list of bytes. WebAuthn sends an object.
+	form, err := r.JSON[StorePasskeyForm]()
 	if err != nil {
 		return web.Fail(err)
+	}
+	failed, err := validation.Validate(r, &form)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if len(failed) != 0 {
+		return web.InvalidErrors(failed)
 	}
 
 	credJSON := unwrapRawCredential(form.Credential)
@@ -151,7 +159,7 @@ func PasskeyLoginStore(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	form, err := r.Bind[PasskeyLoginForm]()
+	form, err := r.JSON[PasskeyLoginForm]()
 	if err != nil {
 		return web.Fail(err)
 	}
