@@ -4,7 +4,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <title>Offline - FamilyFunds</title>
+    <title>Offline - FamilyFund</title>
     <style>
         *,
         *::before,
@@ -160,13 +160,13 @@
 
 <body>
     <div class="container">
-        <img src="/pwa-192x192.png" alt="FamilyFunds" class="logo" />
+        <img src="/pwa-192x192.png" alt="FamilyFund" class="logo" />
         <h1 class="title">You're Offline</h1>
         <p class="description">
-            Check your connection and try again. Pages you've visited recently may still be available.
+            Reconnect to view your account and financial details. This page will reload when you’re back online.
         </p>
 
-        <div class="status" id="status">
+        <div class="status" id="status" role="status">
             <span class="status-dot" id="status-dot"></span>
             <span id="status-text">No connection</span>
         </div>
@@ -200,10 +200,16 @@
                 retryCount = 0;
             }
 
-            fetch(window.location.href, { cache: 'no-store' })
+            fetch('/up', { cache: 'no-store', credentials: 'omit', redirect: 'error' })
                 .then(function (r) {
                     if (r.ok) {
-                        window.location.reload();
+                        statusDot.classList.add('online');
+                        statusText.textContent = 'Back online — reloading…';
+                        if (window.location.pathname === '/offline.html') {
+                            window.location.replace('/dashboard');
+                        } else {
+                            window.location.reload();
+                        }
                     } else {
                         retryFailed();
                     }
@@ -244,10 +250,8 @@
         }
 
         window.addEventListener('online', function () {
-            statusDot.classList.add('online');
-            statusText.textContent = 'Back online — reloading…';
             clearInterval(countdownTimer);
-            window.location.reload();
+            retry();
         });
     </script>
 </body>

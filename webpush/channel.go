@@ -124,6 +124,7 @@ func SendToUser(ctx context.Context, userID int64, message Message) error {
 	}
 
 	subs, err := model.Query[models.PushSubscription]().
+		WhereEq("subscribable_type", model.MorphName[models.User]()).
 		WhereEq("subscribable_id", userID).
 		Get(ctx)
 	if err != nil {
