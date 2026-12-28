@@ -29,7 +29,11 @@ import (
 	"app/handlers/dashboard"
 	"app/handlers/disputes"
 	"app/handlers/expenses"
+	requestdecisions "app/handlers/expenses/requests/decisions"
+	requestpayments "app/handlers/expenses/requests/payments"
+	requestsubmissions "app/handlers/expenses/requests/submissions"
 	expensereversals "app/handlers/expenses/reversals"
+	templateactivation "app/handlers/expenses/templates/activation"
 	"app/handlers/family"
 	"app/handlers/fundadjustments"
 	adjustmentreversals "app/handlers/fundadjustments/reversals"
@@ -54,6 +58,8 @@ import (
 	"app/handlers/roles"
 	"app/handlers/settings"
 	"app/handlers/subscription"
+	subscriptioncancellation "app/handlers/subscription/cancellation"
+	subscriptionverification "app/handlers/subscription/verification"
 	"app/plans"
 )
 
@@ -350,9 +356,9 @@ func Web(route *routing.Router, cfg *config.Config) {
 
 			// Subscription Management
 			f.Get("/subscription", subscription.Index).Name("subscription.index")
-			f.Post("/subscription/subscribe", subscription.Subscribe).Name("subscription.subscribe")
-			f.Get("/subscription/callback", subscription.Callback).Name("subscription.callback")
-			f.Post("/subscription/cancel", subscription.Cancel).Name("subscription.cancel")
+			f.Post("/subscription/subscribe", subscription.Store).Name("subscription.subscribe")
+			f.Get("/subscription/callback", subscriptionverification.Show).Name("subscription.callback")
+			f.Post("/subscription/cancel", subscriptioncancellation.Store).Name("subscription.cancel")
 
 			// Expenses, Budgets, Requests, Templates, Documents, Governance
 			f.Get("/expense-budgets", expenses.BudgetIndex).Name("expense-budgets.index")
@@ -365,13 +371,13 @@ func Web(route *routing.Router, cfg *config.Config) {
 			f.Get("/expense-documents/{expense_document}/download", expenses.DocumentDownload).Name("expense-documents.download")
 			f.Get("/expense-requests", expenses.RequestIndex).Name("expense-requests.index")
 			f.Post("/expense-requests", expenses.RequestStore).Name("expense-requests.store")
-			f.Post("/expense-requests/{expense_request}/submit", expenses.RequestSubmitDraft).Name("expense-requests.submit")
-			f.Post("/expense-requests/{expense_request}/decision", expenses.RequestDecide).Name("expense-requests.decision")
-			f.Post("/expense-requests/{expense_request}/pay", expenses.RequestPay).Name("expense-requests.pay")
+			f.Post("/expense-requests/{expense_request}/submit", requestsubmissions.Store).Name("expense-requests.submit")
+			f.Post("/expense-requests/{expense_request}/decision", requestdecisions.Store).Name("expense-requests.decision")
+			f.Post("/expense-requests/{expense_request}/pay", requestpayments.Store).Name("expense-requests.pay")
 			f.Get("/expense-templates", expenses.TemplateIndex).Name("expense-templates.index")
 			f.Post("/expense-templates", expenses.TemplateStore).Name("expense-templates.store")
-			f.Post("/expense-templates/{expense_template}/pause", expenses.TemplatePause).Name("expense-templates.pause")
-			f.Post("/expense-templates/{expense_template}/resume", expenses.TemplateResume).Name("expense-templates.resume")
+			f.Post("/expense-templates/{expense_template}/pause", templateactivation.Update(false)).Name("expense-templates.pause")
+			f.Post("/expense-templates/{expense_template}/resume", templateactivation.Update(true)).Name("expense-templates.resume")
 			f.Put("/financial-governance", expenses.GovernanceUpdate).Name("financial-governance.update")
 
 			f.Get("/expenses", expenses.Index).Name("expenses.index")

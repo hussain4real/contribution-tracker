@@ -2,15 +2,9 @@ package subscription
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"net/http"
-	"strconv"
-	"strings"
-	"time"
 
-	"go.laravel.com/date"
-	"go.laravel.com/db"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
 	"go.laravel.com/urls"
@@ -18,7 +12,6 @@ import (
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
-	"app/enums"
 	"app/familymw"
 	"app/finance"
 	"app/models"
@@ -37,14 +30,10 @@ func (f *SubscribeForm) Rules() validation.Rules {
 	)
 }
 
-type CallbackQuery struct {
-	Reference string `json:"reference"`
-}
-
 // Index displays subscription plans and current family billing state.
 func Index(r *web.Request) *web.Response {
 	user := models.CurrentUser(r)
-	family := currentFamily(r, user)
+	family := CurrentFamily(r)
 
 	var (
 		access      *plans.Entitlements
@@ -136,15 +125,14 @@ func Index(r *web.Request) *web.Response {
 	})
 }
 
-// Subscribe initializes a Paystack subscription checkout session.
-func Subscribe(r *web.Request) *web.Response {
+func Store(r *web.Request) *web.Response {
 	form, err := r.Validate[SubscribeForm]()
 	if err != nil {
 		return web.Fail(err)
 	}
 
 	user := models.CurrentUser(r)
-	family := currentFamily(r, user)
+	family := CurrentFamily(r)
 	if family == nil {
 		return web.JSON(map[string]string{
 			"message": "You must belong to a family to subscribe.",
@@ -188,118 +176,7 @@ func Subscribe(r *web.Request) *web.Response {
 	return web.JSON(result)
 }
 
-// Callback verifies a Paystack subscription payment and activates the family plan.
-func Callback(r *web.Request) *web.Response {
-	user := models.CurrentUser(r)
-	family := currentFamily(r, user)
-	slug := ""
-	if family != nil {
-		slug = family.Slug
-	}
-
-	query, err := r.Query[CallbackQuery]()
-	if err != nil {
-		return web.Fail(err)
-	}
-	reference := strings.TrimSpace(query.Reference)
-	if reference == "" {
-		return redirectIndex(r, slug).With("error", "No payment reference received.")
-	}
-
-	tx, err := model.Query[models.PaystackTransaction]().WhereEq("reference", reference).First(r)
-	if errors.Is(err, sql.ErrNoRows) {
-		return redirectIndex(r, slug).With("error", "Payment reference not found.")
-	}
-	if err != nil {
-		return web.Fail(err)
-	}
-
-	verification, err := services.From(r).Paystack.VerifyTransaction(r, reference)
-	if err != nil {
-		r.Report(err)
-		return redirectIndex(r, slug).With("error", "Could not verify payment. Please contact support if you were charged.")
-	}
-
-	data, _ := verification["data"].(map[string]any)
-	status, _ := data["status"].(string)
-	if status != "success" {
-		return redirectIndex(r, slug).With("error", "Payment was not successful. Please try again.")
-	}
-
-	respJSON, _ := json.Marshal(data)
-	updated, err := model.Query[models.PaystackTransaction]().
-		WhereEq("reference", reference).
-		WhereEq("status", enums.TransactionStatusPending).
-		Update(r, db.Values{
-			"status":            enums.TransactionStatusSuccess,
-			"paystack_response": string(respJSON),
-			"updated_at":        date.Now(r),
-		})
-	if err != nil {
-		return web.Fail(err)
-	}
-	if updated == 0 {
-		return redirectIndex(r, slug).With("success", "Subscription is already active.")
-	}
-
-	targetFamily, err := model.Query[models.Family]().WhereEq("id", tx.FamilyID).First(r)
-	if err == nil && tx.Metadata != nil && tx.Metadata.V != nil {
-		if planID, ok := toInt64(tx.Metadata.V["plan_id"]); ok && planID > 0 {
-			var periodEnd *time.Time
-			if paidAtRaw, ok := data["paid_at"].(string); ok && paidAtRaw != "" {
-				if parsed, err := time.Parse(time.RFC3339, paidAtRaw); err == nil {
-					next := parsed.UTC().AddDate(0, 1, 0)
-					periodEnd = &next
-				}
-			}
-			_ = model.Update(r, &targetFamily, db.Values{
-				"platform_plan_id":    planID,
-				"subscription_status": "active",
-				"current_period_end":  periodEnd,
-				"updated_at":          date.Now(r),
-			})
-		}
-	}
-
-	return redirectIndex(r, slug).With("success", "Subscription activated successfully!")
-}
-
-// Cancel disables the active Paystack subscription for the family.
-func Cancel(r *web.Request) *web.Response {
-	user := models.CurrentUser(r)
-	if user == nil || !user.IsAdmin() {
-		return web.Abort(http.StatusForbidden)
-	}
-
-	family := currentFamily(r, user)
-	if family == nil || family.PaystackSubscriptionCode == nil || *family.PaystackSubscriptionCode == "" ||
-		family.PaystackSubscriptionEmailToken == nil || *family.PaystackSubscriptionEmailToken == "" {
-		slug := ""
-		if family != nil {
-			slug = family.Slug
-		}
-		return redirectIndex(r, slug).With("error", "No active subscription to cancel.")
-	}
-
-	if _, err := services.From(r).Paystack.DisableSubscription(r, map[string]any{
-		"code":  *family.PaystackSubscriptionCode,
-		"token": *family.PaystackSubscriptionEmailToken,
-	}); err != nil {
-		r.Report(err)
-		return redirectIndex(r, family.Slug).With("error", "Failed to cancel subscription. Please try again.")
-	}
-
-	if err := model.Update(r, family, db.Values{
-		"subscription_status": "cancelled",
-		"updated_at":          date.Now(r),
-	}); err != nil {
-		return web.Fail(err)
-	}
-
-	return redirectIndex(r, family.Slug).With("success", "Subscription cancelled. You will retain access until the end of the current billing period.")
-}
-
-func currentFamily(r *web.Request, _ *models.User) *models.Family {
+func CurrentFamily(r *web.Request) *models.Family {
 	family, err := familymw.RequireFamily(r)
 	if err != nil {
 		return nil
@@ -307,7 +184,7 @@ func currentFamily(r *web.Request, _ *models.User) *models.Family {
 	return family
 }
 
-func redirectIndex(r *web.Request, slug string) *web.Response {
+func RedirectIndex(r *web.Request, slug string) *web.Response {
 	if slug != "" && urls.Has(r, "subscription.index") {
 		return web.RedirectRoute("subscription.index", "current_family", slug)
 	}
@@ -315,20 +192,4 @@ func redirectIndex(r *web.Request, slug string) *web.Response {
 		return web.Redirect("/f/" + slug + "/subscription")
 	}
 	return web.Redirect("/subscription")
-}
-
-func toInt64(v any) (int64, bool) {
-	switch n := v.(type) {
-	case int:
-		return int64(n), true
-	case int64:
-		return n, true
-	case float64:
-		return int64(n), true
-	case string:
-		parsed, err := strconv.ParseInt(n, 10, 64)
-		return parsed, err == nil
-	default:
-		return 0, false
-	}
 }

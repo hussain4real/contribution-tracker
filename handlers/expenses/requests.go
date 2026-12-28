@@ -13,8 +13,6 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
-	"go.laravel.com/validation"
-	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
 	"app/audit"
@@ -24,18 +22,6 @@ import (
 
 type RequestIndexQuery struct {
 	Entry *int64 `json:"entry"`
-}
-
-type ApprovalForm struct {
-	Decision string  `json:"decision"`
-	Reason   *string `json:"reason"`
-}
-
-func (f *ApprovalForm) Rules() validation.Rules {
-	return validation.For(f,
-		rule.Field(&f.Decision, rule.Required, rule.In("approved", "rejected")),
-		rule.Field(&f.Reason, rule.Max(500)),
-	)
 }
 
 // RequestIndex lists expense requests and approval statuses.
@@ -326,62 +312,16 @@ func RequestStore(r *web.Request) *web.Response {
 	return web.Back().With("success", "Expense request submitted. The family balance changes only when payment is recorded.")
 }
 
-// RequestSubmitDraft promotes a recurring draft request into approval review.
-func RequestSubmitDraft(r *web.Request) *web.Response {
+func OfficerRequest(r *web.Request) (*models.ExpenseRequest, *models.User, *web.Response) {
 	req, err := model.FromRoute[models.ExpenseRequest](r, "expense_request")
 	if err != nil {
-		return web.Fail(err)
+		return nil, nil, web.Fail(err)
 	}
 	user, _, resp := officerFamily(r, &req.FamilyID)
 	if resp != nil {
-		return resp
+		return nil, nil, resp
 	}
-	if err := expenses.SubmitDraft(r, &req, user); err != nil {
-		return web.Invalid("request", err.Error())
-	}
-	return web.Back().With("success", "Expense draft submitted for review.")
-}
-
-// RequestDecide records an independent officer approval or rejection decision.
-func RequestDecide(r *web.Request) *web.Response {
-	req, err := model.FromRoute[models.ExpenseRequest](r, "expense_request")
-	if err != nil {
-		return web.Fail(err)
-	}
-	user, _, resp := officerFamily(r, &req.FamilyID)
-	if resp != nil {
-		return resp
-	}
-
-	form, err := r.Validate[ApprovalForm]()
-	if err != nil {
-		return web.Fail(err)
-	}
-	var reason *string
-	if form.Reason != nil && strings.TrimSpace(*form.Reason) != "" {
-		t := strings.TrimSpace(*form.Reason)
-		reason = &t
-	}
-	if err := expenses.Decide(r, &req, user, form.Decision, reason); err != nil {
-		return web.Invalid("decision", err.Error())
-	}
-	return web.Back().With("success", "Expense decision recorded.")
-}
-
-// RequestPay posts the approved expense request to the immutable ledger.
-func RequestPay(r *web.Request) *web.Response {
-	req, err := model.FromRoute[models.ExpenseRequest](r, "expense_request")
-	if err != nil {
-		return web.Fail(err)
-	}
-	user, _, resp := officerFamily(r, &req.FamilyID)
-	if resp != nil {
-		return resp
-	}
-	if _, err := expenses.Pay(r, &req, user); err != nil {
-		return web.Invalid("request", err.Error())
-	}
-	return web.Back().With("success", "Expense payment recorded.")
+	return &req, user, nil
 }
 
 var errForbidden = errors.New("forbidden")

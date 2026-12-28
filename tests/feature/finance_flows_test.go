@@ -11,13 +11,17 @@ import (
 
 	"go.laravel.com/date"
 	"go.laravel.com/db"
+	"go.laravel.com/httpclienttest"
 	"go.laravel.com/model"
 	"go.laravel.com/queuetest"
 
 	"app/audit"
 	"app/enums"
+	"app/expenses"
 	"app/jobs"
 	"app/models"
+	"app/paystack"
+	"app/services"
 )
 
 func TestContributionsGenerateAndFIFOPaymentReversalAndReceiptPDF(t *testing.T) {
@@ -359,6 +363,193 @@ func TestReportsMonthlyAnnualAndCSVExport(t *testing.T) {
 	if !strings.Contains(csvRes.Body, "Period") || !strings.Contains(csvRes.Body, "4000") {
 		t.Errorf("unexpected CSV body: %q", csvRes.Body)
 	}
+}
+
+func TestRecurringExpenseRequiresApprovalBeforePayment(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+	plan := createOrganizationPlan(t, client)
+	family := createFamily(t, client, familyOpts{planID: &plan.ID})
+	settings := db.JSON[map[string]any]{V: map[string]any{"enabled": true, "threshold": 1000, "approvers": 1}}
+	if err := model.Update(ctx, &family, db.Values{"expense_approval_settings": settings}); err != nil {
+		t.Fatal(err)
+	}
+	admin, _ := createUser(t, client, userOpts{family: &family, role: enums.RoleAdmin})
+	officer, _ := createUser(t, client, userOpts{family: &family, role: enums.RoleFinancialSecretary})
+	member, _ := createUser(t, client, userOpts{family: &family, role: enums.RoleMember})
+	now := client.Now().UTC()
+	today := date.Of(now)
+	template := models.ExpenseTemplate{
+		FamilyID: family.ID, Amount: 3000, Description: "Monthly maintenance",
+		DayOfMonth: now.Day(), NextRunOn: &today, IdempotencyKey: uuid.New(),
+	}
+	if err := model.Create(ctx, &template); err != nil {
+		t.Fatal(err)
+	}
+	templates := "/f/" + family.Slug + "/expense-templates"
+	path := templates + "/" + strconv.FormatInt(template.ID, 10)
+	client.ActingAs(&officer).Post(path+"/pause", nil).AssertForbidden()
+	client.ActingAs(&admin).From(templates).Post(path+"/pause", nil).AssertRedirectBackWithoutErrors()
+	if created, err := expenses.GenerateRecurringDraft(ctx, &template, now); err != nil || created {
+		t.Fatalf("paused template generated a draft or returned an error: %v", err)
+	}
+	client.ActingAs(&admin).From(templates).Post(path+"/resume", nil).AssertRedirectBackWithoutErrors()
+	if created, err := expenses.GenerateRecurringDraft(ctx, &template, now); err != nil || !created {
+		t.Fatalf("expected resumed template to generate a draft: %v", err)
+	}
+	draft, err := model.Query[models.ExpenseRequest]().WhereEq("expense_template_id", template.ID).First(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requests := "/f/" + family.Slug + "/expense-requests"
+	request := requests + "/" + strconv.FormatInt(draft.ID, 10)
+	client.ActingAs(&member).Post(request+"/submit", nil).AssertForbidden()
+	client.ActingAs(&officer).From(requests).Post(request+"/submit", nil).AssertRedirectBackWithoutErrors()
+	client.ActingAs(&officer).From(requests).Post(request+"/pay", nil).AssertRedirectBackWithErrors("request")
+	client.AssertDatabaseCount("expenses", 0)
+	client.ActingAs(&admin).From(requests).Post(request+"/decision", url.Values{
+		"decision": {"approved"},
+	}).AssertRedirectBackWithoutErrors()
+	client.ActingAs(&member).Post(request+"/pay", nil).AssertForbidden()
+	for range 2 {
+		client.ActingAs(&officer).From(requests).Post(request+"/pay", nil).AssertRedirectBackWithoutErrors()
+	}
+	client.AssertDatabaseCount("expenses", 1)
+	client.AssertDatabaseHas("expenses", db.Values{"expense_request_id": draft.ID, "amount": template.Amount})
+	client.AssertDatabaseHas("expense_requests", db.Values{"id": draft.ID, "status": "paid"})
+}
+
+func TestSubscriptionCheckoutVerificationAndCancellation(t *testing.T) {
+	for _, first := range []string{"callback", "webhook"} {
+		t.Run(first+" first", func(t *testing.T) {
+			webhookFirst := first == "webhook"
+			client := newDefaultClient(t)
+			ctx := client.Context()
+			free := createFreePlan(t, client)
+			paid := createFamilyPlan(t, client)
+			family := createFamily(t, client, familyOpts{planID: &free.ID})
+			admin, _ := createUser(t, client, userOpts{family: &family, role: enums.RoleAdmin})
+			member, _ := createUser(t, client, userOpts{family: &family, role: enums.RoleMember})
+			services.From(ctx).Paystack = paystack.NewClient(paystack.Config{BaseURL: "https://paystack.test", SecretKey: "test-only"})
+			api := httpclienttest.New(client).
+				Respond("paystack.test/plan", httpclienttest.JSON(map[string]any{"data": map[string]string{"plan_code": "PLN_test"}})).
+				Respond("paystack.test/customer", httpclienttest.JSON(map[string]any{"data": map[string]string{"customer_code": "CUS_test"}})).
+				Respond("paystack.test/transaction/initialize", httpclienttest.JSON(map[string]any{
+					"data": map[string]string{"access_code": "checkout", "authorization_url": "https://paystack.test/start"},
+				})).
+				Respond("paystack.test/subscription/disable", httpclienttest.JSON(map[string]bool{"status": true}))
+			path := "/f/" + family.Slug + "/subscription"
+			client.ActingAs(&admin).PostJSON(path+"/subscribe", map[string]any{"plan_id": paid.ID}).
+				AssertOK().AssertJSONPath("access_code", "checkout")
+			tx, err := model.Query[models.PaystackTransaction]().WhereEq("family_id", family.ID).First(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			api.AssertSent(func(req *httpclienttest.Request) bool {
+				callback, _ := req.Data()["callback_url"].(string)
+				return req.Data()["reference"] == tx.Reference && strings.HasSuffix(callback, path+"/callback")
+			})
+			charge := map[string]any{
+				"reference": tx.Reference,
+				"amount":    paid.Price * 100,
+				"currency":  "NGN",
+				"status":    "success",
+				"paid_at":   "2026-06-18T10:00:00Z",
+			}
+			api.Respond("paystack.test/transaction/verify/"+tx.Reference, httpclienttest.JSON(map[string]any{"data": charge}))
+			webhook := jobs.ProcessPaystackWebhook{Payload: map[string]any{"event": "charge.success", "data": charge}}
+			if webhookFirst {
+				if err := webhook.Handle(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+			callback := path + "/callback?reference=" + url.QueryEscape(tx.Reference)
+			client.ActingAs(&admin).Get(callback).AssertRedirectContains(path)
+			client.Refresh(&tx)
+			if tx.Status != enums.TransactionStatusSuccess || tx.PaystackResponse == nil || tx.PaystackResponse.V["reference"] != tx.Reference || tx.VerifiedAt == nil {
+				t.Fatal("expected the verified charge to be stored as structured data")
+			}
+			client.Refresh(&family)
+			if family.CurrentPeriodEnd == nil || family.CurrentPeriodEnd.UTC().Format(time.RFC3339) != "2026-07-18T10:00:00Z" {
+				t.Fatalf("unexpected paid period end: %v", family.CurrentPeriodEnd)
+			}
+			client.AssertDatabaseHas("families", db.Values{"id": family.ID, "platform_plan_id": paid.ID, "subscription_status": "active"})
+			if err := model.Update(ctx, &family, db.Values{
+				"paystack_subscription_code": "SUB_test", "paystack_subscription_email_token": "test-token",
+			}); err != nil {
+				t.Fatal(err)
+			}
+			client.ActingAs(&member).Post(path+"/cancel", nil).AssertForbidden()
+			if webhookFirst {
+				api.AssertSentCount(3)
+			} else {
+				api.AssertSentCount(4)
+			}
+			client.ActingAs(&admin).Post(path+"/cancel", nil).AssertRedirectContains(path)
+			api.AssertSent(func(req *httpclienttest.Request) bool {
+				return req.URL == "https://paystack.test/subscription/disable" && req.Data()["code"] == "SUB_test"
+			})
+			if err := webhook.Handle(ctx); err != nil {
+				t.Fatal(err)
+			}
+			failure := jobs.ProcessPaystackWebhook{Payload: map[string]any{"event": "charge.failed", "data": map[string]any{"reference": tx.Reference}}}
+			if err := failure.Handle(ctx); err != nil {
+				t.Fatal(err)
+			}
+			client.ActingAs(&admin).Get(callback).AssertRedirectContains(path)
+			client.AssertDatabaseHas("families", db.Values{"id": family.ID, "subscription_status": "cancelled"})
+			client.AssertDatabaseHas("paystack_transactions", db.Values{"id": tx.ID, "status": enums.TransactionStatusSuccess})
+			client.AssertDatabaseCount("paystack_transactions", 1)
+			client.AssertDatabaseCount("payments", 0)
+		})
+	}
+}
+
+func TestSubscriptionOnlyAcceptsMatchingCharges(t *testing.T) {
+	client := newDefaultClient(t)
+	ctx := client.Context()
+	free := createFreePlan(t, client)
+	paid := createFamilyPlan(t, client)
+	family := createFamily(t, client, familyOpts{planID: &free.ID})
+	admin, _ := createUser(t, client, userOpts{family: &family, role: enums.RoleAdmin})
+	tx := models.PaystackTransaction{
+		FamilyID: family.ID, UserID: admin.ID, Type: enums.TransactionTypeSubscription,
+		Status: enums.TransactionStatusPending, Reference: "SUB_test", Amount: paid.Price,
+		Metadata: &db.JSON[map[string]any]{V: map[string]any{"plan_id": paid.ID}},
+	}
+	if err := model.Create(ctx, &tx); err != nil {
+		t.Fatal(err)
+	}
+	services.From(ctx).Paystack = paystack.NewClient(paystack.Config{BaseURL: "https://paystack.test", SecretKey: "test-only"})
+	mismatch := map[string]any{"status": "success", "reference": "SUB_other", "amount": paid.Price * 100, "currency": "NGN", "paid_at": "2026-06-18T10:00:00Z"}
+	api := httpclienttest.New(client).Respond("paystack.test/transaction/verify/*", httpclienttest.JSON(map[string]any{"data": mismatch}))
+	other := createFamily(t, client, familyOpts{planID: &free.ID})
+	otherAdmin, _ := createUser(t, client, userOpts{family: &other, role: enums.RoleAdmin})
+	client.ActingAs(&otherAdmin).Get("/f/" + other.Slug + "/subscription/callback?reference=SUB_test").AssertRedirectContains("/f/" + other.Slug + "/subscription")
+	api.AssertSentCount(0)
+	path := "/f/" + family.Slug + "/subscription"
+	client.ActingAs(&admin).Get(path + "/callback?reference=SUB_test").AssertRedirectContains(path)
+	api.AssertSentCount(1)
+	mismatch["reference"] = tx.Reference
+	job := jobs.ProcessPaystackWebhook{Payload: map[string]any{"event": "charge.success", "data": mismatch}}
+	for _, amount := range []any{paid.Price*100 - 1, float64(paid.Price*100) + 0.5} {
+		mismatch["amount"] = amount
+		if err := job.Handle(ctx); err == nil {
+			t.Errorf("accepted invalid subscription charge %v", amount)
+		}
+	}
+	mismatch["amount"] = paid.Price * 100
+	mismatch["currency"] = "USD"
+	if err := job.Handle(ctx); err == nil {
+		t.Fatal("accepted charge in another currency")
+	}
+	client.AssertDatabaseHas("paystack_transactions", db.Values{"id": tx.ID, "status": enums.TransactionStatusPending})
+	failure := jobs.ProcessPaystackWebhook{Payload: map[string]any{"event": "charge.failed", "data": map[string]any{"reference": tx.Reference}}}
+	if err := failure.Handle(ctx); err != nil {
+		t.Fatal(err)
+	}
+	client.AssertDatabaseHas("paystack_transactions", db.Values{"id": tx.ID, "status": enums.TransactionStatusFailed})
+	client.AssertDatabaseHas("families", db.Values{"id": family.ID, "platform_plan_id": free.ID})
 }
 
 func TestCampaignCreateActivatePayWaiveAndClose(t *testing.T) {
