@@ -1,5 +1,5 @@
 import { Link, router } from '@inertiajs/react';
-import { CalendarCheck2, Download, Filter, RotateCcw, Sparkles, Users } from 'lucide-react';
+import { CalendarCheck2, ChevronDown, Download, Filter, RotateCcw, Sparkles, Users } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import {
     Alert,
@@ -7,7 +7,6 @@ import {
     Button,
     buttonClasses,
     Card,
-    CardContent,
     Dialog,
     EmptyState,
     Input,
@@ -27,7 +26,7 @@ import {
 import { useAppProps } from '@/hooks/useAppProps';
 import { AppLayout } from '@/layouts/AppLayout';
 import { routes } from '@/lib/routes';
-import { formatCurrency, formatDate } from '@/lib/utils';
+import { cn, formatCurrency, formatDate } from '@/lib/utils';
 
 type PaymentStatusValue = 'paid' | 'partial' | 'unpaid' | 'overdue';
 
@@ -99,6 +98,15 @@ function draftString(draft: Record<string, unknown> | null | undefined, key: str
     return undefined;
 }
 
+function focusMobileFilters() {
+    requestAnimationFrame(() => {
+        const toggle = document.getElementById('contribution-filter-toggle');
+        if (!toggle?.offsetWidth) return;
+        toggle.focus({ preventScroll: true });
+        toggle.scrollIntoView({ block: 'start' });
+    });
+}
+
 export default function ContributionsIndex({
     aiDraft,
     contributions,
@@ -112,6 +120,7 @@ export default function ContributionsIndex({
     const slug = family?.slug ?? '';
     const currency = family?.currency ?? 'NGN';
 
+    const [filtersOpen, setFiltersOpen] = useState(Boolean(aiDraft));
     const [dateFrom, setDateFrom] = useState(draftString(aiDraft, 'date_from') ?? filters.date_from);
     const [dateTo, setDateTo] = useState(draftString(aiDraft, 'date_to') ?? filters.date_to);
     const [memberId, setMemberId] = useState(
@@ -120,7 +129,7 @@ export default function ContributionsIndex({
     const [category, setCategory] = useState(draftString(aiDraft, 'category') ?? filters.category ?? '');
     const [status, setStatus] = useState(draftString(aiDraft, 'status') ?? filters.status ?? '');
     const [minOutstanding, setMinOutstanding] = useState(
-        draftString(aiDraft, 'min_outstanding') ?? (filters.min_outstanding ? String(filters.min_outstanding) : ''),
+        draftString(aiDraft, 'min_outstanding') ?? String(filters.min_outstanding ?? ''),
     );
     const [branchId, setBranchId] = useState(filters.branch_id ? String(filters.branch_id) : '');
     const [search, setSearch] = useState(draftString(aiDraft, 'search') ?? filters.search ?? '');
@@ -132,8 +141,22 @@ export default function ContributionsIndex({
     const [genMonth, setGenMonth] = useState(String(now.getUTCMonth() + 1));
     const [generating, setGenerating] = useState(false);
 
-    const buildFilterUrl = (page = 1) =>
-        routes.withQuery(routes.family.contributions.index(slug), {
+    const indexUrl = routes.family.contributions.index(slug);
+    const pageUrl = (page: number) => routes.withQuery(indexUrl, { ...filters, page });
+    const activeFilters = [
+        filters.date_from !== `${now.getUTCFullYear()}-01-01` || filters.date_to !== `${now.getUTCFullYear()}-12-31`,
+        filters.member_id,
+        filters.category,
+        filters.status,
+        filters.min_outstanding != null,
+        filters.branch_id,
+        filters.search,
+    ].filter(Boolean).length;
+    const dateFormat: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' };
+
+    const handleApplyFilters = (event: FormEvent) => {
+        event.preventDefault();
+        const url = routes.withQuery(indexUrl, {
             date_from: dateFrom || undefined,
             date_to: dateTo || undefined,
             member_id: memberId || undefined,
@@ -143,16 +166,12 @@ export default function ContributionsIndex({
             branch_id: branchId || undefined,
             search: search.trim() || undefined,
             per_page: perPage,
-            page: page > 1 ? page : undefined,
         });
-
-    const handleApplyFilters = (event: FormEvent) => {
-        event.preventDefault();
-        router.visit(buildFilterUrl(1), { preserveScroll: true });
+        router.visit(url, { preserveScroll: true, onSuccess: focusMobileFilters });
     };
 
     const handleReset = () => {
-        router.visit(routes.family.contributions.index(slug));
+        router.visit(indexUrl, { onSuccess: focusMobileFilters });
     };
 
     const handleGenerate = (event: FormEvent) => {
@@ -176,11 +195,9 @@ export default function ContributionsIndex({
 
     const paginatedWithUrls = {
         ...contributions,
-        prev_page_url: contributions.current_page > 1 ? buildFilterUrl(contributions.current_page - 1) : null,
+        prev_page_url: contributions.current_page > 1 ? pageUrl(contributions.current_page - 1) : null,
         next_page_url:
-            contributions.current_page < contributions.last_page
-                ? buildFilterUrl(contributions.current_page + 1)
-                : null,
+            contributions.current_page < contributions.last_page ? pageUrl(contributions.current_page + 1) : null,
     };
 
     const exportUrl = routes.withQuery(routes.family.reports.export(slug), {
@@ -234,14 +251,9 @@ export default function ContributionsIndex({
                     </Alert>
                 )}
 
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="grid grid-cols-2 gap-2 max-md:[&>div]:min-h-22 max-md:[&>div]:gap-1 max-md:[&>div]:p-3 max-md:[&_.tabular-money]:text-base max-md:[&_.tabular-money]:[overflow-wrap:anywhere] md:gap-4 lg:grid-cols-4">
                     {summary === undefined ? (
-                        <>
-                            <Skeleton className="h-28 rounded-lg" />
-                            <Skeleton className="h-28 rounded-lg" />
-                            <Skeleton className="h-28 rounded-lg" />
-                            <Skeleton className="h-28 rounded-lg" />
-                        </>
+                        Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="rounded-lg md:h-28" />)
                     ) : (
                         <>
                             <StatCard
@@ -275,8 +287,40 @@ export default function ContributionsIndex({
                 </div>
 
                 <Card>
-                    <CardContent className="p-4 sm:p-5">
-                        <form onSubmit={handleApplyFilters} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    <div className="px-4 py-2.5 md:p-5">
+                        <button
+                            id="contribution-filter-toggle"
+                            type="button"
+                            aria-expanded={filtersOpen}
+                            aria-controls="contribution-filters"
+                            onClick={() => setFiltersOpen(!filtersOpen)}
+                            className="app-tap flex min-h-11 w-full scroll-mt-24 items-center gap-3 rounded-md text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:hidden"
+                        >
+                            <Filter className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                            <span className="min-w-0 flex-1">
+                                <span className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+                                    Filters
+                                    {activeFilters > 0 && <Badge variant="success">{activeFilters} applied</Badge>}
+                                </span>
+                                <span className="mt-1 block text-xs text-muted-foreground">
+                                    {formatDate(filters.date_from, dateFormat)} –{' '}
+                                    {formatDate(filters.date_to, dateFormat)}
+                                </span>
+                            </span>
+                            <ChevronDown
+                                className={cn('size-4 shrink-0', filtersOpen && 'rotate-180')}
+                                aria-hidden="true"
+                            />
+                        </button>
+                        <form
+                            id="contribution-filters"
+                            aria-label="Contribution filters"
+                            onSubmit={handleApplyFilters}
+                            className={cn(
+                                'gap-3 sm:grid-cols-2 md:grid lg:grid-cols-4',
+                                filtersOpen ? 'grid max-md:mt-4' : 'hidden',
+                            )}
+                        >
                             <div className="space-y-1">
                                 <Label htmlFor="filter-search">Search</Label>
                                 <Input
@@ -402,12 +446,13 @@ export default function ContributionsIndex({
                                 </Button>
                             </div>
                         </form>
-                    </CardContent>
+                    </div>
                 </Card>
 
                 {contributions.data.length === 0 ? (
                     <EmptyState
                         icon={<Users className="h-5 w-5" />}
+                        headingAs="h2"
                         title="No contributions match these filters"
                         description="Try another search or reset the filters to see the full register."
                         action={

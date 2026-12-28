@@ -86,12 +86,6 @@ export interface FeatureFlags {
     predictive_analytics: boolean;
 }
 
-export interface WebPushConfig {
-    enabled: boolean;
-    publicKey: string | null;
-    subscribed: boolean;
-}
-
 export interface NotificationItem {
     id: string;
     type: string;
@@ -138,7 +132,6 @@ export interface SharedProps {
     sidebarOpen: boolean;
     impersonating: boolean;
     featureFlags?: FeatureFlags;
-    webPush?: WebPushConfig;
     notifications?: NotificationsSharedProp;
     errors?: Record<string, string>;
 }

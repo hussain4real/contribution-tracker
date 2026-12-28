@@ -4,12 +4,20 @@ import { cn } from '@/lib/utils';
 export interface EmptyStateProps {
     icon?: ReactNode;
     title: ReactNode;
+    headingAs?: 'h2' | 'h3';
     description?: ReactNode;
     action?: ReactNode;
     className?: string;
 }
 
-export function EmptyState({ icon, title, description, action, className }: EmptyStateProps) {
+export function EmptyState({
+    icon,
+    title,
+    headingAs: Heading = 'h3',
+    description,
+    action,
+    className,
+}: EmptyStateProps) {
     return (
         <div
             className={cn(
@@ -22,7 +30,7 @@ export function EmptyState({ icon, title, description, action, className }: Empt
                     {icon}
                 </div>
             )}
-            <h3 className="text-sm font-semibold text-foreground">{title}</h3>
+            <Heading className="text-sm font-semibold text-foreground">{title}</Heading>
             {description && (
                 <p className="mt-1 max-w-md text-sm leading-relaxed text-muted-foreground">{description}</p>
             )}

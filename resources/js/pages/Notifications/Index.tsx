@@ -1,10 +1,9 @@
 import { Link, router, useForm } from '@inertiajs/react';
-import { Bell, BellOff, CheckCheck, CheckCircle2, Clock, MailCheck, Settings2 } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { Bell, CheckCheck, CheckCircle2, Clock, MailCheck, Settings2 } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
+import { BrowserPushCard } from '@/components/BrowserPushCard';
 import { InputError } from '@/components/InputError';
 import {
-    Alert,
-    Badge,
     Button,
     Card,
     CardContent,
@@ -72,7 +71,7 @@ interface NotificationsIndexProps {
 const CHANNEL_OPTIONS = [
     { value: 'mail', label: 'Email', description: 'Receipts, reminders, and summaries' },
     { value: 'whatsapp', label: 'WhatsApp', description: 'Requires verified WhatsApp number' },
-    { value: 'webpush', label: 'Browser push', description: 'Instant desktop or mobile alerts' },
+    { value: 'webpush', label: 'Browser push', description: 'Send reminders to browsers you’ve connected' },
 ];
 
 const TYPE_OPTIONS = [
@@ -85,103 +84,18 @@ const TYPE_OPTIONS = [
     { value: 'autopay_notice', label: 'Autopay notices' },
 ];
 
-function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
-    const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
-    const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
-    const rawData = window.atob(base64);
-    const buffer = new ArrayBuffer(rawData.length);
-    const outputArray = new Uint8Array(buffer);
-    for (let i = 0; i < rawData.length; ++i) {
-        outputArray[i] = rawData.charCodeAt(i);
-    }
-    return outputArray;
-}
-
-const SERVICE_WORKER_URL = '/web-push-sw.js';
-const SERVICE_WORKER_READY_TIMEOUT_MS = 8000;
-
-async function currentPushSubscription(): Promise<PushSubscription | null> {
-    // Before the Go release, push could belong to a separate registration.
-    const registrations = await navigator.serviceWorker.getRegistrations();
-    for (const registration of registrations) {
-        if (!['/', '/web-push/', '/build/'].includes(new URL(registration.scope).pathname)) continue;
-        const subscription = await registration.pushManager.getSubscription();
-        if (subscription) return subscription;
-    }
-    return null;
-}
-
-async function getServiceWorkerRegistration(): Promise<ServiceWorkerRegistration> {
-    const existing = await navigator.serviceWorker.getRegistration();
-    if (!existing) {
-        await navigator.serviceWorker.register(SERVICE_WORKER_URL, { updateViaCache: 'none' });
-    }
-
-    let timeoutId: number | undefined;
-    const timeout = new Promise<never>((_, reject) => {
-        timeoutId = window.setTimeout(() => {
-            reject(
-                new Error(
-                    'Browser push service worker took too long to become ready. Please refresh the page and try again.',
-                ),
-            );
-        }, SERVICE_WORKER_READY_TIMEOUT_MS);
-    });
-
-    try {
-        return await Promise.race([navigator.serviceWorker.ready, timeout]);
-    } finally {
-        if (timeoutId !== undefined) {
-            window.clearTimeout(timeoutId);
-        }
-    }
-}
-
 export default function NotificationsIndex({
     notificationFeed,
     notificationSummary,
     notificationFilters,
     notificationPreferences,
 }: NotificationsIndexProps) {
-    const { family, webPush } = useAppProps();
+    const { family, auth } = useAppProps();
     const slug = family?.slug ?? '';
 
     const [markingAll, setMarkingAll] = useState(false);
     const [markingId, setMarkingId] = useState<string | null>(null);
-    const [pushSupported, setPushSupported] = useState(false);
-    const [pushSubscribed, setPushSubscribed] = useState(false);
-    const [pushLoading, setPushLoading] = useState(false);
-    const [pushError, setPushError] = useState<string | null>(null);
     const [prefsOpen, setPrefsOpen] = useState(false);
-
-    useEffect(() => {
-        setPushSupported(
-            typeof window !== 'undefined' &&
-                'Notification' in window &&
-                'serviceWorker' in navigator &&
-                'PushManager' in window,
-        );
-    }, []);
-
-    useEffect(() => {
-        if (!pushSupported || !webPush?.subscribed || Notification.permission !== 'granted') {
-            setPushSubscribed(false);
-            return;
-        }
-
-        // The account may have enabled notifications on another device.
-        let current = true;
-        void currentPushSubscription()
-            .then((subscription) => {
-                if (current) setPushSubscribed(Boolean(subscription));
-            })
-            .catch(() => {
-                if (current) setPushSubscribed(false);
-            });
-        return () => {
-            current = false;
-        };
-    }, [pushSupported, webPush?.subscribed]);
 
     const prefsForm = useForm({
         channels: notificationPreferences.channels ?? [],
@@ -244,79 +158,6 @@ export default function NotificationsIndex({
                 onFinish: () => setMarkingAll(false),
             },
         );
-    };
-
-    const handleToggleWebPush = async () => {
-        if (!pushSupported) {
-            setPushError('Browser push notifications are not supported in this browser.');
-            return;
-        }
-        if (!webPush?.enabled || !webPush?.publicKey) {
-            setPushError('Browser push notifications are not configured on the server.');
-            return;
-        }
-
-        setPushError(null);
-        setPushLoading(true);
-
-        try {
-            if (!pushSubscribed && (await Notification.requestPermission()) !== 'granted') {
-                throw new Error('Notification permission was denied in your browser settings.');
-            }
-            const existing = await currentPushSubscription();
-
-            if (pushSubscribed) {
-                if (existing) {
-                    const endpoint = existing.endpoint;
-                    router.delete(routes.settings.webPush.destroy(), {
-                        data: { endpoint },
-                        preserveScroll: true,
-                        onSuccess: async () => {
-                            setPushSubscribed(false);
-                            await existing
-                                .unsubscribe()
-                                .catch(() => setPushError('Unable to unsubscribe this browser.'));
-                        },
-                        onError: () => setPushError('Unable to disable browser notifications. Please try again.'),
-                        onFinish: () => setPushLoading(false),
-                    });
-                    return;
-                }
-                setPushSubscribed(false);
-                setPushLoading(false);
-                return;
-            }
-
-            let subscription = existing;
-            if (!subscription) {
-                const registration = await getServiceWorkerRegistration();
-                subscription = await registration.pushManager.subscribe({
-                    userVisibleOnly: true,
-                    applicationServerKey: urlBase64ToUint8Array(webPush.publicKey),
-                });
-            }
-
-            const { p256dh, auth } = subscription.toJSON().keys ?? {};
-            if (!p256dh || !auth) throw new Error('This browser did not provide push subscription keys.');
-
-            router.post(
-                routes.settings.webPush.store(),
-                {
-                    endpoint: subscription.endpoint,
-                    keys: { p256dh, auth },
-                    contentEncoding: 'aes128gcm',
-                },
-                {
-                    preserveScroll: true,
-                    onSuccess: () => setPushSubscribed(true),
-                    onError: () => setPushError('Unable to save this browser subscription. Please try again.'),
-                    onFinish: () => setPushLoading(false),
-                },
-            );
-        } catch (err) {
-            setPushError(err instanceof Error ? err.message : 'Unable to update browser push subscription.');
-            setPushLoading(false);
-        }
     };
 
     const pageUrl = (page: number) =>
@@ -409,49 +250,7 @@ export default function NotificationsIndex({
                     ))}
                 </dl>
 
-                {/* Browser Push card */}
-                <Card>
-                    <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-                        <div className="flex items-start gap-3">
-                            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent text-accent-foreground">
-                                {pushSubscribed ? <Bell className="h-4 w-4" /> : <BellOff className="h-4 w-4" />}
-                            </div>
-                            <div>
-                                <div className="flex flex-wrap items-center gap-2">
-                                    <h2 className="text-sm font-semibold text-foreground">Browser notifications</h2>
-                                    <Badge variant={pushSubscribed ? 'success' : 'secondary'}>
-                                        {pushSubscribed ? 'Active' : 'Off'}
-                                    </Badge>
-                                </div>
-                                <p className="mt-0.5 text-xs text-muted-foreground">
-                                    {!webPush?.enabled
-                                        ? 'Browser push is currently disabled by your server administrator.'
-                                        : !pushSupported
-                                          ? 'Your browser does not support Web Push subscriptions.'
-                                          : 'Get reminders on this device even when the tab is closed.'}
-                                </p>
-                            </div>
-                        </div>
-                        <Button
-                            type="button"
-                            size="sm"
-                            variant={pushSubscribed ? 'outline' : 'primary'}
-                            disabled={!webPush?.enabled || !pushSupported}
-                            loading={pushLoading}
-                            onClick={handleToggleWebPush}
-                            className="shrink-0"
-                        >
-                            {pushSubscribed ? 'Disable push' : 'Enable push'}
-                        </Button>
-                    </div>
-                    {pushError && (
-                        <div className="px-5 pb-4">
-                            <Alert variant="warning" onDismiss={() => setPushError(null)}>
-                                {pushError}
-                            </Alert>
-                        </div>
-                    )}
-                </Card>
+                {auth.user && <BrowserPushCard key={auth.user.id} userId={auth.user.id} />}
 
                 {/* Reminder preferences */}
                 {prefsOpen && (

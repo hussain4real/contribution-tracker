@@ -328,10 +328,10 @@ func Show(r *web.Request) *web.Response {
 		}
 	}
 
-	webPushSubscribed, _ := model.Query[models.PushSubscription]().
-		WhereEq("subscribable_type", model.MorphName[models.User]()).
-		WhereEq("subscribable_id", member.ID).
-		Exists(r)
+	webPushSubscribed, err := models.RegisteredPushDevices(member.ID).Exists(r)
+	if err != nil {
+		return web.Fail(err)
+	}
 
 	canRec := canRecordPayments(user, family)
 	ent, _ := plans.ForFamily(r, family)
