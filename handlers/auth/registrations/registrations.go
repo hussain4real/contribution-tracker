@@ -91,11 +91,20 @@ func Store(r *web.Request) *web.Response {
 		r.Report(err)
 	}
 
-	if strings.TrimSpace(form.InvitationToken) != "" && r.HasSession() {
-		r.Session().Forget("url.intended")
+	if strings.TrimSpace(form.InvitationToken) != "" {
+		if r.HasSession() {
+			r.Session().Forget("url.intended")
+		}
+	} else if r.Header.Get("X-Inertia") != "" {
+		// Discard the public document and its analytics before entering the account.
+		return inertia.Location("/register/complete")
 	}
 
 	return authflow.RedirectHome(r, &user)
+}
+
+func Show(r *web.Request) *web.Response {
+	return authflow.RedirectHome(r, models.CurrentUser(r))
 }
 
 func createUserWithNewFamily(ctx context.Context, form StoreInput, hashedPassword string) (models.User, error) {

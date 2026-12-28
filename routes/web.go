@@ -120,6 +120,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 	// Authenticated Routes
 	// =========================================================================
 	route.Middleware(auth.Authenticate{}).Group(func(authed *routing.Router) {
+		authed.Get("/register/complete", registrations.Show).Name("register.complete")
 		authed.Post("/logout", authhandlers.Destroy).Name("logout")
 
 		authed.Get("/email/verify", authhandlers.VerifyEmailNotice).Name("verification.notice")

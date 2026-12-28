@@ -1,8 +1,10 @@
-import { Link, useForm, usePage } from '@inertiajs/react';
-import { useMemo, type FormEvent } from 'react';
+import { Link, router, useForm, usePage } from '@inertiajs/react';
+import { useMemo, useRef, type FormEvent } from 'react';
 import { InputError } from '@/components/InputError';
+import { PublicAnalytics } from '@/components/PublicAnalytics';
 import { Alert, Button, Input, Label } from '@/components/ui';
 import { AuthLayout } from '@/layouts/AuthLayout';
+import { recordSignup } from '@/lib/publicAnalytics';
 import { routes } from '@/lib/routes';
 
 export default function Register() {
@@ -26,15 +28,26 @@ export default function Register() {
         invitation_token: initialInvitationToken,
     });
 
+    const pending = useRef(false);
     const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
         e.preventDefault();
+        if (pending.current) return;
+        pending.current = true;
+        const stop = router.on('location', ({ detail }) => {
+            if (!hasInvitation && !detail.versionChange) recordSignup(detail.url, routes.registrationComplete());
+        });
         post(routes.register(), {
-            onFinish: () => reset('password', 'password_confirmation'),
+            onFinish: () => {
+                stop();
+                pending.current = false;
+                reset('password', 'password_confirmation');
+            },
         });
     };
 
     return (
         <AuthLayout
+            notice={<PublicAnalytics />}
             title={hasInvitation ? 'Join family' : 'Create account'}
             heading={hasInvitation ? 'Create your account to join' : 'Start your family fund'}
             description={

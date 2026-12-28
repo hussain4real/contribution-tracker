@@ -10,10 +10,11 @@ export interface AuthLayoutProps {
     heading?: string;
     description?: string;
     children: ReactNode;
+    notice?: ReactNode;
     footer?: ReactNode;
 }
 
-export function AuthLayout({ title, heading, description, children, footer }: AuthLayoutProps) {
+export function AuthLayout({ title, heading, description, children, footer, notice }: AuthLayoutProps) {
     return (
         <>
             <Head title={title} />
@@ -25,6 +26,7 @@ export function AuthLayout({ title, heading, description, children, footer }: Au
                     </Link>
                     <ThemeToggle />
                 </header>
+                {notice}
 
                 <main className="flex flex-1 flex-col items-center justify-center px-4 py-8 sm:px-6">
                     <div className="w-full max-w-md space-y-6">

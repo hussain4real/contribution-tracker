@@ -3422,7 +3422,7 @@ func TestInvitationRegistrationLocksAndRejectsReusedWhatsAppInvite(t *testing.T)
 	}
 
 	browser1 := client.NewBrowser().WithoutRedirects()
-	browser1.From("/register").
+	browser1.WithHeader("X-Inertia", "true").From("/register").
 		Post("/register", url.Values{
 			"name":                  {"First Invitee"},
 			"email":                 {"first.wa@familyfund.test"},
@@ -3430,6 +3430,7 @@ func TestInvitationRegistrationLocksAndRejectsReusedWhatsAppInvite(t *testing.T)
 			"password_confirmation": {"StrongPass123!@#"},
 			"invitation_token":      {waInv.Token},
 		}).
+		AssertHeaderMissing("X-Inertia-Location").
 		AssertStatus(http.StatusFound)
 
 	reloadedInv, err := model.Find[models.FamilyInvitation](ctx, waInv.ID)

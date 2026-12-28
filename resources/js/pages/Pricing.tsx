@@ -1,6 +1,7 @@
 import { Head, Link } from '@inertiajs/react';
 import { ArrowRight, Check, Minus, ShieldCheck } from 'lucide-react';
 import { AppLogo } from '@/components/AppLogo';
+import { PublicAnalytics } from '@/components/PublicAnalytics';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { Badge, buttonClasses } from '@/components/ui';
 import { useAppProps } from '@/hooks/useAppProps';
@@ -88,6 +89,7 @@ export default function Pricing({ plans, available_features, canRegister, curren
                         </div>
                     </div>
                 </header>
+                <PublicAnalytics />
 
                 <main className="flex-1">
                     <section className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-20 lg:px-8">
