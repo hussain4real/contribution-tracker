@@ -25,6 +25,12 @@ git archive origin/dev deployment |
 
 The server must report `x86_64`. The archive includes the shared Nginx rules for legacy links. The installer selects staging by default. Keep the private key on the workstation until you save it in GitHub. The deploy key accepts only the release command. Use your administrator key for server maintenance.
 
+## WhatsApp voice runtime
+
+The fresh server installer includes the offline speech engine. On an existing staging server, copy the reviewed deployment bundle as above, then run `sudo bash /root/ff-setup/deployment/setup-voice.sh staging`. Run this again when the renderer, model or requirements change. It checks the pinned wheels and [Piper LJSpeech model](https://huggingface.co/rhasspy/piper-voices/tree/b35e8d70c72a6e090b48d2886a80bce91d8a9593/en/en_US/ljspeech/medium), renders a sample as the staging user and sets `WHATSAPP_VOICE_DIR` to `/opt/familyfund-staging-voice/current` through systemd. The next deployment restarts the web and queue services with that setting.
+
+For an integration test, use a disposable database, synthetic members and simulated WhatsApp and transcription endpoints. Verify a signed short mono Ogg Opus note gets private text by default, opt-in adds a playable audio reply and disabling it stops the audio. Keep production credentials out of staging. Without a renderer, the assistant still answers in text.
+
 ## 2. Install TLS and provision staging
 
 1. SSH to the VPS as root. Generate the staging private key and certificate request once.

@@ -2,6 +2,16 @@
 
 Choose **Settings → Profile → WhatsApp Assistant**. Verify your email and WhatsApp number, then connect using the one-time message shown in your profile. An existing connection stays linked. Send `FAMILIES` to see the available families and `SWITCH` followed by the family slug to change the chat. The family selected in your browser stays the same.
 
+## Ask by voice
+
+After you connect, hold the microphone in the FamilyFund chat and ask one question. Try “What do I owe?” or “What was my last payment?” Record a fresh WhatsApp voice note, up to 60 seconds and 2 MB. Forwarded recordings and audio files are unsupported.
+
+FamilyFund answers in private text by default. For five minutes after checking a balance, unpaid months, payments, a summary or a report, you can follow up by voice or text with “What about last month?” The assistant checks that period in the same family using your current permissions. After a family switch, ask the full question again.
+
+For audio as well, open **Settings → Profile → WhatsApp Assistant**. Check the family name and choose **Enable spoken replies**. Each family has its own preference. Voice questions about your own records or permitted family totals can receive a short, AI-generated voice note after the text. Listen privately because it can include amounts. Each audio reply uses one additional WhatsApp message. Choose **Disable spoken replies** to return to text only.
+
+Typed messages, individual member lookups, lists of people, previews and confirmations stay in text. A voice note can start a draft within your existing permissions. Check every detail, especially the amount, name and payment method. Type the exact confirmation from the preview. Use text for account changes, approvals, rejections, posting expenses, cancellations and contacting an officer.
+
 ## Send a contribution receipt
 
 Attach your own JPG, PNG or PDF (up to 10 MB) with a caption such as `PROOF 4000`. You can also send “I just transferred ₦4,000” and attach the file when prompted. Check the amount, date, payment method and family. Once you confirm, FamilyFund shares the receipt with reviewing officers. Your balance changes only after approval. You can follow its status in **Payment Proofs**.
@@ -32,4 +42,6 @@ If a reply is delayed, check the ledger before creating a new draft. A repeated 
 
 ## Privacy
 
-Use commands to skip AI interpretation. For questions in your own words, the AI provider interprets the text and may suggest a draft. It receives no receipt files or ledger query results. Confirmation is handled directly by FamilyFund. Private assistant messages stay out of the family inbox. Submitted proofs, approved records, audit entries and ordinary payment notifications follow the same visibility rules as in FamilyFund. Never share passwords, one-time login codes or card details in chat.
+Typed commands such as `BALANCE` skip AI. The AI provider transcribes voice notes and may interpret questions in your own words or suggest a draft. It receives no receipt files or ledger query results. Voice notes use your family’s AI allowance. FamilyFund generates spoken summaries on its own server and sends the audio through WhatsApp.
+
+FamilyFund keeps private assistant messages out of the shared family inbox. It remembers the topic, membership and message time briefly for date follow-ups. It does not save a transcript or recording to the ledger. Submitted proofs, approved records, audit entries and ordinary payment notifications follow the same visibility rules as in FamilyFund. Never share passwords, one-time login codes or card details in chat.

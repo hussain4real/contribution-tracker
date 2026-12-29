@@ -34,6 +34,7 @@ type turn struct {
 	member   *agents.WhatsAppMember
 	reply    string
 	question bool
+	speechID int64
 }
 
 // Handle claims private messages before the shared inbox can save their bodies.
@@ -149,10 +150,24 @@ func (t *turn) route(ctx context.Context, now time.Time) error {
 	switch {
 	case cancel:
 		t.reply = "🗑️ *Draft cleared*\n\nThere is no pending confirmation. Posted records are unchanged."
+	case t.message.Type == "audio":
+		if !t.message.VoiceNote {
+			t.reply = voiceHint
+			return nil
+		}
+		t.question = true
+		if speechAvailable(ctx) {
+			t.speechID, err = db.Table("whatsapp_spoken_replies").
+				WhereEq("link_id", t.link.ID).WhereEq("membership_id", t.member.ID).
+				WhereLe("enabled_at", t.message.SentAt).Value[int64](ctx, "id")
+			if err != nil && !db.IsNotFound(err) {
+				return err
+			}
+		}
 	case t.message.Type == "image" || t.message.Type == "document":
 		t.question = true
 	case t.message.Type != "text":
-		t.reply = "💬 *Unsupported attachment*\n\nType a message or send a receipt as a JPG, PNG or PDF. Send *HELP* for commands."
+		t.reply = "💬 *Unsupported attachment*\n\nType a message, record a short voice note or send a receipt as a JPG, PNG or PDF. Send *HELP* for commands."
 	case linkCommand.MatchString(t.message.Text) || command == "link" || strings.HasPrefix(command, "link "):
 		t.reply = "✅ *You’re already linked*\n\nSend *HELP* for commands or *UNLINK* to disconnect."
 	case command == "families" || command == "switch":

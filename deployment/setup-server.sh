@@ -34,7 +34,7 @@ systemctl enable --now postgresql nginx snapd.socket
 snap wait system seed.loaded
 snap list chromium >/dev/null 2>&1 || snap install chromium
 
-# The Go executable and public assets are built in CI. Only offline ML needs Python.
+# The Go executable and public assets are built in CI. Offline ML and speech use Python.
 python3.12 -m venv "/opt/${user}-uv"
 "/opt/${user}-uv/bin/pip" install --only-binary=:all: --require-hashes -r /dev/stdin <<'REQUIREMENTS'
 uv==0.11.21 \
@@ -107,6 +107,7 @@ Wants=user@$uid.service
 Slice=user-$uid.slice
 Environment=XDG_RUNTIME_DIR=/run/user/$uid DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus
 EOF
+bash "$dir/setup-voice.sh" "$target"
 for action in restart stop; do
     echo "$user ALL=(root) NOPASSWD: /usr/bin/systemctl $action $user-web.service $user-queue.service $user-schedule.timer"
     if [[ $target == production ]]; then

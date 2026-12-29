@@ -25,7 +25,7 @@ export default function Privacy() {
                         <h1 className="font-serif text-3xl tracking-tight text-foreground sm:text-4xl">
                             Privacy Policy
                         </h1>
-                        <p className="mt-2 text-sm text-muted-foreground">Last updated: December 28, 2026</p>
+                        <p className="mt-2 text-sm text-muted-foreground">Last updated: December 29, 2026</p>
                     </div>
 
                     <div className="mt-8 space-y-8 text-sm leading-relaxed text-muted-foreground">
@@ -57,8 +57,16 @@ export default function Privacy() {
                                 Your financial data and personal information are shared only with authorized members of
                                 your family group according to your family’s visibility settings. We do not sell, trade,
                                 or transfer your personal information to third parties for advertising. We use service
-                                providers for email, WhatsApp, payment processing and the public site analytics
-                                described below. We may also share information when required by law.
+                                providers for email, WhatsApp, AI assistance, payment processing and the public site
+                                analytics described below. We may also share information when required by law.
+                            </p>
+                            <p>
+                                When you send a voice note to the linked WhatsApp Assistant, our AI provider processes
+                                the recording to transcribe your question and may interpret the text. FamilyFund keeps
+                                assistant questions and replies out of the shared family inbox. If you enable spoken
+                                replies in your profile, FamilyFund generates short audio summaries on its own server
+                                and sends them through WhatsApp. These summaries can include financial amounts. You can
+                                turn them off at any time.
                             </p>
                         </section>
 

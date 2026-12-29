@@ -161,6 +161,16 @@ func (q WhatsAppQuestion) withDefaultPeriod(now time.Time) WhatsAppQuestion {
 	return q
 }
 
+func WhatsAppFollowUpPeriod(text string, now time.Time) (int, int, bool) {
+	text = strings.ToLower(strings.TrimSpace(strings.TrimRight(text, ".?!")))
+	for _, prefix := range []string{"what about ", "how about ", "and "} {
+		if period, ok := strings.CutPrefix(text, prefix); ok {
+			return treasurerPeriod(strings.TrimSpace(strings.TrimPrefix(period, "in ")), now)
+		}
+	}
+	return 0, 0, false
+}
+
 func treasurerPeriod(input string, now time.Time) (int, int, bool) {
 	switch strings.ToLower(input) {
 	case "this month":
@@ -204,29 +214,31 @@ const noTreasurerAccess = "🔒 *Access restricted*\n\nThat lookup isn’t avail
 const invalidMemberName = "🔎 *Check the member’s name*\n\nUse the name shown in this family, for example *MEMBER Ada Okafor* or *MEMBER Ada Okafor 2026-03*."
 const invalidTreasurerPeriod = "📅 *Check the period*\n\nUse a month like *SUMMARY 2026-03* or a year like *REPORT 2026*. Years must be between 2000 and 2100."
 
-func (m *WhatsAppMember) treasurerAnswer(ctx context.Context, q WhatsAppQuestion) (string, error) {
+func (m *WhatsAppMember) treasurerAnswer(ctx context.Context, q WhatsAppQuestion) (WhatsAppAnswer, error) {
 	if !m.reports || (q.Intent == "fund" && !m.fund) ||
 		((q.Intent == "unpaid" || q.Intent == "member" || q.Intent == "invalid_member") && !m.members) {
-		return noTreasurerAccess, nil
+		return WhatsAppAnswer{Text: noTreasurerAccess}, nil
 	}
 	if q.Intent == "invalid_member" {
-		return invalidMemberName, nil
+		return WhatsAppAnswer{Text: invalidMemberName}, nil
 	}
 	if q.Intent == "invalid_period" || (q.Year != 0 && (q.Year < 2000 || q.Year > 2100)) ||
 		(q.Intent == "unpaid" && q.Year != 0 && q.Month == 0) || (q.Intent == "fund" && q.Year != 0) {
-		return invalidTreasurerPeriod, nil
+		return WhatsAppAnswer{Text: invalidTreasurerPeriod}, nil
 	}
 	if q.Receipt != 0 || (q.Member != "" && q.Intent != "member") {
-		return m.Help(), nil
+		return WhatsAppAnswer{Text: m.Help()}, nil
 	}
 	switch q.Intent {
 	case "fund":
 		return m.fundBalance(ctx)
 	case "member":
-		return m.memberContributions(ctx, q)
+		text, err := m.memberContributions(ctx, q)
+		return WhatsAppAnswer{Text: text}, err
 	}
 	if q.Intent == "unpaid" {
-		return m.unpaidMembers(ctx, q)
+		text, err := m.unpaidMembers(ctx, q)
+		return WhatsAppAnswer{Text: text}, err
 	}
 	return m.contributionReport(ctx, q)
 }

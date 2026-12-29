@@ -18,6 +18,7 @@ type Inbound struct {
 	SentAt                    time.Time
 	ReplyPending              bool
 	Media                     Media
+	VoiceNote                 bool
 	Caption                   string
 }
 
@@ -162,12 +163,18 @@ func recordInboundMessage(ctx context.Context, businessID, phoneNumberID string,
 	if body != nil {
 		inbound.Text = *body
 	}
-	if msgType == "image" || msgType == "document" {
+	if msgType == "image" || msgType == "document" || msgType == "audio" {
 		attachment, _ := msg[msgType].(map[string]any)
 		inbound.Media.ID, _ = attachment["id"].(string)
 		inbound.Media.MimeType, _ = attachment["mime_type"].(string)
 		inbound.Media.SHA256, _ = attachment["sha256"].(string)
 		inbound.Caption, _ = attachment["caption"].(string)
+		if msgType == "audio" {
+			meta, _ := msg["context"].(map[string]any)
+			voice, marked := attachment["voice"]
+			inbound.VoiceNote = (!marked || voice == true) && meta["forwarded"] != true && meta["frequently_forwarded"] != true
+			inbound.Caption = ""
+		}
 	}
 	if waTS != nil {
 		inbound.SentAt = *waTS

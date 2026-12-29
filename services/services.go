@@ -23,6 +23,7 @@ type AppConfig struct {
 	PasskeysAllowedOrigins   string
 	GA4MeasurementID         string
 	CloudflareAnalyticsToken string
+	WhatsAppVoiceDirectory   string
 
 	BackupArchivePassword string
 	BackupName            string
@@ -73,6 +74,7 @@ func New(env *config.Env, app *laravel.App) Services {
 		PasskeysAllowedOrigins:   strings.TrimSpace(env.String("PASSKEYS_ALLOWED_ORIGINS")),
 		GA4MeasurementID:         strings.TrimSpace(env.String("GA4_MEASUREMENT_ID")),
 		CloudflareAnalyticsToken: strings.TrimSpace(env.String("CLOUDFLARE_ANALYTICS_TOKEN")),
+		WhatsAppVoiceDirectory:   strings.TrimSpace(env.String("WHATSAPP_VOICE_DIR")),
 
 		BackupArchivePassword: env.String("BACKUP_ARCHIVE_PASSWORD"),
 		BackupName:            strings.TrimSpace(env.String("BACKUP_NAME", "familyfund")),

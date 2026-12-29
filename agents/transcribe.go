@@ -37,6 +37,7 @@ type TranscriptionResult struct {
 type transcribeConfig struct {
 	language   string
 	audioLevel *float64
+	duration   time.Duration
 	timeout    time.Duration
 	provider   *ai.ProviderTarget
 	model      string
@@ -54,6 +55,12 @@ func WithTranscriptionLanguage(lang string) TranscribeOption {
 // short non-silent clips are not mistakenly rejected.
 func WithAudioLevel(level float64) TranscribeOption {
 	return func(c *transcribeConfig) { c.audioLevel = &level }
+}
+
+// WithAudioDuration supplies the duration read from a validated audio container.
+// A short Opus question can be smaller than a browser's microphone startup data.
+func WithAudioDuration(d time.Duration) TranscribeOption {
+	return func(c *transcribeConfig) { c.duration = d }
 }
 
 // WithTranscriptionTimeout overrides the default 30-second transcription timeout.
@@ -136,7 +143,7 @@ func TranscribeAudio(ctx context.Context, data []byte, filename, mimeType string
 	if cfg.audioLevel != nil {
 		audioLevel = *cfg.audioLevel
 	}
-	if len(data) < MinTranscriptionAudioBytes && audioLevel < MinTranscriptionAudioLevel {
+	if len(data) < MinTranscriptionAudioBytes && audioLevel < MinTranscriptionAudioLevel && cfg.duration < 250*time.Millisecond {
 		slog.WarnContext(ctx, "AI Transcription skipped because uploaded audio was too small",
 			"file_size", len(data),
 			"mime_type", normalizedMime,
