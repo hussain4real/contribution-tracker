@@ -194,6 +194,34 @@ func TestWhatsAppAssistantDropsFailedReplyWhenDisconnectedBeforeRetry(t *testing
 	f.client.AssertDatabaseHas("whatsapp_messages", db.Values{"wa_message_id": "retry-me", "pending_assistant_reply": nil, "body": nil})
 }
 
+func TestWhatsAppAssistantKeepsDelayedQuestionsOutOfTheInboxAfterDisconnect(t *testing.T) {
+	f := newAssistantFixture(t)
+	f.connect(t)
+	c := f.client
+	ctx := c.Context()
+	job := f.queuedMessage(t, "How much is left on my March contribution?")
+	c.Travel(time.Minute)
+	c.ActingAs(&f.user).DeleteJSON(waSettings, map[string]any{"userId": f.user.ID}).AssertOK()
+	if err := job.Handle(ctx); err != nil {
+		t.Fatal(err)
+	}
+	c.AssertDatabaseMissing("whatsapp_messages", db.Values{"wa_message_id": "retry-me", "type": "text"})
+	f.ai.AssertNothingPrompted()
+	f.api.AssertSentCount(1)
+}
+
+func TestWhatsAppAssistantNewMessagesAfterDisconnectGoToInbox(t *testing.T) {
+	f := newAssistantFixture(t)
+	f.connect(t)
+	f.send(t, "UNLINK")
+	f.client.Travel(2 * time.Second)
+	f.send(t, "Please ask an officer to contact me")
+	f.client.AssertDatabaseHas("whatsapp_messages", db.Values{
+		"body": "Please ask an officer to contact me", "family_id": f.family.ID, "user_id": f.user.ID,
+	})
+	f.api.AssertSentCount(2)
+}
+
 func (f assistantFixture) connect(t *testing.T) {
 	t.Helper()
 	code := f.code(t)
@@ -497,6 +525,16 @@ func TestWhatsAppAssistantHonorsAIAndWhatsAppQuotas(t *testing.T) {
 	}
 	f.ai.AssertNothingPrompted()
 	f.api.AssertSentCount(3)
+	second := createFamily(t, c, familyOpts{name: "Second Family", slug: "second", planID: f.family.PlatformPlanID})
+	addMembership(t, c, &second, &f.user, enums.RoleMember, nil)
+	if got := f.send(t, "SWITCH second"); !strings.Contains(got, "This chat now uses Second Family") {
+		t.Fatalf("switch from exhausted family failed: %s", got)
+	}
+	c.AssertDatabaseHas("whatsapp_messages", db.Values{"direction": "outbound", "family_id": second.ID, "status": "sent"})
+	if got := f.send(t, "SWITCH first-family"); !strings.Contains(got, "reached its monthly WhatsApp limit") {
+		t.Fatalf("switch into exhausted family: %s", got)
+	}
+	c.AssertDatabaseHas("whatsapp_assistant_links", db.Values{"user_id": f.user.ID, "family_id": second.ID})
 	f.send(t, "UNLINK")
 	c.AssertDatabaseCount("whatsapp_assistant_links", 0)
 }

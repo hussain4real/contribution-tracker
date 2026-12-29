@@ -91,6 +91,7 @@ func TestMigrationsCreateExpectedTablesAndColumns(t *testing.T) {
 		"payment_risk_predictions",
 		"whatsapp_messages",
 		"whatsapp_assistant_links",
+		"whatsapp_assistant_disconnects",
 		"ai_usage_events",
 	}
 

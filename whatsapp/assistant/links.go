@@ -3,6 +3,7 @@ package assistant
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"math/big"
@@ -137,8 +138,28 @@ func Issue(ctx context.Context, userID int64) (Status, error) {
 }
 
 func Disconnect(ctx context.Context, userID int64) error {
-	_, err := db.Table("whatsapp_assistant_links").WhereEq("user_id", userID).Delete(ctx)
-	return err
+	return db.Transaction(ctx, func(ctx context.Context) error {
+		link, err := model.Query[models.WhatsAppAssistantLink]().WhereEq("user_id", userID).LockForUpdate().First(ctx)
+		if db.IsNotFound(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		// A delayed webhook must keep the privacy of the chat at send time.
+		_, err = db.Table("whatsapp_assistant_disconnects").Upsert(ctx,
+			[]db.Values{{"phone_hash": phoneHash(link.Phone), "private_through": date.Now(ctx).Unix()}},
+			[]string{"phone_hash"}, []string{"private_through"})
+		if err != nil {
+			return err
+		}
+		_, err = db.Table("whatsapp_assistant_links").WhereEq("id", link.ID).Delete(ctx)
+		return err
+	})
+}
+
+func phoneHash(phone string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(phone)))
 }
 
 func verifiedOwner(ctx context.Context, phone string) (*models.User, error) {

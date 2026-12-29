@@ -53,7 +53,8 @@ func Handle(ctx context.Context, message whatsapp.Inbound) (bool, error) {
 		return true, err
 	}
 	if len(links) == 0 && !privateCommand.MatchString(message.Text) {
-		return false, nil
+		return db.Table("whatsapp_assistant_disconnects").WhereEq("phone_hash", phoneHash(phone)).
+			WhereGe("private_through", message.SentAt.Unix()).Exists(ctx)
 	}
 	now := date.Now(ctx).UTC()
 	if cfg.AppSecret == "" || cfg.AccessToken == "" || cfg.PhoneNumberID == "" || message.ID == "" ||
@@ -123,6 +124,10 @@ func (t *turn) route(ctx context.Context, now time.Time) error {
 		t.reply = "WhatsApp Assistant is no longer available for this family. Check your profile settings.\n" + urls.To(ctx, "/settings/profile")
 		return model.Update(ctx, &t.link, db.Values{"code_hash": nil, "expires_at": now})
 	}
+	// A successful switch uses only the destination family's allowance.
+	if t.link.LinkedAt != nil && t.message.Type == "text" && strings.HasPrefix(command, "switch ") {
+		return t.familyCommand(ctx, user, strings.TrimSpace(strings.TrimPrefix(command, "switch ")))
+	}
 	quota, err := plans.WhatsAppQuotaError(ctx, t.member.Family)
 	if err != nil || quota != nil {
 		return err
@@ -141,8 +146,6 @@ func (t *turn) route(ctx context.Context, now time.Time) error {
 		t.reply = "Your account is already linked. Send HELP to see what I can do."
 	case command == "families" || command == "switch":
 		return t.familyCommand(ctx, user, "")
-	case strings.HasPrefix(command, "switch "):
-		return t.familyCommand(ctx, user, strings.TrimSpace(strings.TrimPrefix(command, "switch ")))
 	case command == "human":
 		t.reply = "I asked a family officer to contact you. Your private questions and answers were not shared."
 		_, err = db.Table("whatsapp_messages").WhereEq("wa_message_id", t.message.ID).Update(ctx, db.Values{
