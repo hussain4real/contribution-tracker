@@ -31,7 +31,7 @@ var (
 type turn struct {
 	message  whatsapp.Inbound
 	link     models.WhatsAppAssistantLink
-	member   *models.FamilyMembership
+	member   *agents.WhatsAppMember
 	reply    string
 	question bool
 }
@@ -52,11 +52,11 @@ func Handle(ctx context.Context, message whatsapp.Inbound) (bool, error) {
 	if err != nil {
 		return true, err
 	}
-	if len(links) == 0 && !privateCommand.MatchString(message.Text) {
+	now := date.Now(ctx).UTC()
+	if len(links) == 0 && !privateCommand.MatchString(message.Text) && !agents.IsTreasurerCommand(message.Text, now) {
 		return db.Table("whatsapp_assistant_disconnects").WhereEq("phone_hash", phoneHash(phone)).
 			WhereGe("private_through", message.SentAt.Unix()).Exists(ctx)
 	}
-	now := date.Now(ctx).UTC()
 	if cfg.AppSecret == "" || cfg.AccessToken == "" || cfg.PhoneNumberID == "" || message.ID == "" ||
 		!phoneDigits.MatchString(message.From) || message.SentAt.After(now.Add(time.Minute)) ||
 		!message.SentAt.After(now.Add(-24*time.Hour)) {
@@ -178,7 +178,7 @@ func (t *turn) connect(ctx context.Context, now time.Time) error {
 		}
 		return model.Update(ctx, &t.link, updates)
 	}
-	t.reply = "✅ *WhatsApp Assistant connected*\n\nYou’ll stay connected until you send *UNLINK*, disconnect in your profile or change your WhatsApp number. Your questions stay out of the family inbox.\n\n" + agents.WhatsAppHelp
+	t.reply = "✅ *WhatsApp Assistant connected*\n\nYou’ll stay connected until you send *UNLINK*, disconnect in your profile or change your WhatsApp number. Your questions stay out of the family inbox.\n\n" + t.member.Help()
 	return model.Update(ctx, &t.link, db.Values{
 		"code_hash": nil, "linked_at": now, "expires_at": nil,
 	})
@@ -207,7 +207,7 @@ func (t *turn) familyCommand(ctx context.Context, user *models.User, requested s
 				return nil
 			}
 			t.member = member
-			t.reply = "✅ *Family switched*\n\nThis chat now uses " + agents.WhatsAppLabel(member.Family.Name) + ". Your selection in the app is unchanged."
+			t.reply = "✅ *Family switched*\n\nThis chat now uses " + agents.WhatsAppLabel(member.Family.Name) + ". Your selection in the app is unchanged. Send *HELP* for the commands available here."
 			return model.Update(ctx, &t.link, db.Values{"family_id": member.FamilyID})
 		}
 		lines = append(lines, "• "+agents.WhatsAppLabel(member.Family.Name)+" · *SWITCH "+member.Family.Slug+"*")

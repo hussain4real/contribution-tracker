@@ -67,56 +67,76 @@ func CanViewTransactions(ctx context.Context, user *models.User, family *models.
 	return family.MemberFinancialVisibility == "transactions", nil
 }
 
-// MonthlyOverview holds opening, period flows, closing balance, and outstanding contributions for a month.
+// FundActivity separates cash movement by posting date from obligations by contribution month.
+type FundActivity struct {
+	Received       int64 `json:"received"`
+	Expenses       int64 `json:"expenses"`
+	Adjustments    int64 `json:"adjustments"`
+	OpeningBalance int64 `json:"opening_balance"`
+	ClosingBalance int64 `json:"closing_balance"`
+}
+
 type MonthlyOverview struct {
-	Period         string `json:"period"`
-	Received       int64  `json:"received"`
-	Expenses       int64  `json:"expenses"`
-	Adjustments    int64  `json:"adjustments"`
-	OpeningBalance int64  `json:"opening_balance"`
-	ClosingBalance int64  `json:"closing_balance"`
-	Outstanding    int64  `json:"outstanding"`
+	Period string `json:"period"`
+	FundActivity
+	Outstanding int64 `json:"outstanding"`
+}
+
+// FundActivityForPeriod computes effective ledger movement from start through the day before endExclusive.
+func FundActivityForPeriod(ctx context.Context, familyID int64, start, endExclusive time.Time, branchIDs []int64) (FundActivity, error) {
+	from := start.Format("2006-01-02")
+	end := endExclusive.Format("2006-01-02")
+
+	payBefore, err := effectivePaymentsSum(ctx, familyID, branchIDs, "", from)
+	if err != nil {
+		return FundActivity{}, err
+	}
+	campBefore, err := effectiveCampaignAllocationsSum(ctx, familyID, branchIDs, "", from)
+	if err != nil {
+		return FundActivity{}, err
+	}
+	adjBefore, err := effectiveAdjustmentsSum(ctx, familyID, branchIDs, "", from)
+	if err != nil {
+		return FundActivity{}, err
+	}
+	expBefore, err := effectiveExpensesSum(ctx, familyID, branchIDs, "", from)
+	if err != nil {
+		return FundActivity{}, err
+	}
+	opening := payBefore + campBefore + adjBefore - expBefore
+
+	payments, err := effectivePaymentsSum(ctx, familyID, branchIDs, from, end)
+	if err != nil {
+		return FundActivity{}, err
+	}
+	campaigns, err := effectiveCampaignAllocationsSum(ctx, familyID, branchIDs, from, end)
+	if err != nil {
+		return FundActivity{}, err
+	}
+	received := payments + campaigns
+
+	spent, err := effectiveExpensesSum(ctx, familyID, branchIDs, from, end)
+	if err != nil {
+		return FundActivity{}, err
+	}
+	adjusted, err := effectiveAdjustmentsSum(ctx, familyID, branchIDs, from, end)
+	if err != nil {
+		return FundActivity{}, err
+	}
+
+	return FundActivity{
+		Received:       received,
+		Expenses:       spent,
+		Adjustments:    adjusted,
+		OpeningBalance: opening,
+		ClosingBalance: opening + received + adjusted - spent,
+	}, nil
 }
 
 // OverviewForMonth computes the effective ledger overview for the calendar month starting at monthStart.
 func OverviewForMonth(ctx context.Context, familyID int64, monthStart time.Time, branchIDs []int64) (MonthlyOverview, error) {
 	start := time.Date(monthStart.Year(), monthStart.Month(), 1, 0, 0, 0, 0, time.UTC)
-	from := start.Format("2006-01-02")
-	end := start.AddDate(0, 1, 0).Format("2006-01-02")
-
-	payBefore, err := effectivePaymentsSum(ctx, familyID, branchIDs, "", from)
-	if err != nil {
-		return MonthlyOverview{}, err
-	}
-	campBefore, err := effectiveCampaignAllocationsSum(ctx, familyID, branchIDs, "", from)
-	if err != nil {
-		return MonthlyOverview{}, err
-	}
-	adjBefore, err := effectiveAdjustmentsSum(ctx, familyID, branchIDs, "", from)
-	if err != nil {
-		return MonthlyOverview{}, err
-	}
-	expBefore, err := effectiveExpensesSum(ctx, familyID, branchIDs, "", from)
-	if err != nil {
-		return MonthlyOverview{}, err
-	}
-	opening := payBefore + campBefore + adjBefore - expBefore
-
-	payMonth, err := effectivePaymentsSum(ctx, familyID, branchIDs, from, end)
-	if err != nil {
-		return MonthlyOverview{}, err
-	}
-	campMonth, err := effectiveCampaignAllocationsSum(ctx, familyID, branchIDs, from, end)
-	if err != nil {
-		return MonthlyOverview{}, err
-	}
-	received := payMonth + campMonth
-
-	spent, err := effectiveExpensesSum(ctx, familyID, branchIDs, from, end)
-	if err != nil {
-		return MonthlyOverview{}, err
-	}
-	adjusted, err := effectiveAdjustmentsSum(ctx, familyID, branchIDs, from, end)
+	activity, err := FundActivityForPeriod(ctx, familyID, start, start.AddDate(0, 1, 0), branchIDs)
 	if err != nil {
 		return MonthlyOverview{}, err
 	}
@@ -148,13 +168,9 @@ func OverviewForMonth(ctx context.Context, familyID int64, monthStart time.Time,
 	}
 
 	return MonthlyOverview{
-		Period:         fmt.Sprintf("%04d-%02d", start.Year(), start.Month()),
-		Received:       received,
-		Expenses:       spent,
-		Adjustments:    adjusted,
-		OpeningBalance: opening,
-		ClosingBalance: opening + received + adjusted - spent,
-		Outstanding:    outstanding,
+		Period:       fmt.Sprintf("%04d-%02d", start.Year(), start.Month()),
+		FundActivity: activity,
+		Outstanding:  outstanding,
 	}, nil
 }
 

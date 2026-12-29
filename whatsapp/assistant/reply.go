@@ -106,11 +106,12 @@ func (p pendingReply) send(ctx context.Context, message whatsapp.Inbound) error 
 			if err != nil {
 				return err
 			}
-			// The sender may have disconnected or switched families while waiting for AI.
-			member, err = p.currentMember(ctx, message.From)
-			if err != nil || member == nil {
+			// The link, permissions or branch assignments can change during classification and lookup.
+			fresh, err := p.currentMember(ctx, message.From)
+			if err != nil || fresh == nil || !member.SameAccess(fresh) {
 				return err
 			}
+			member = fresh
 		}
 		familyID = &member.FamilyID
 		body = "🏠 *" + agents.WhatsAppLabel(member.Family.Name) + "*\n\n" + body
@@ -124,7 +125,7 @@ func (p pendingReply) send(ctx context.Context, message whatsapp.Inbound) error 
 	return nil
 }
 
-func (p pendingReply) currentMember(ctx context.Context, from string) (*models.FamilyMembership, error) {
+func (p pendingReply) currentMember(ctx context.Context, from string) (*agents.WhatsAppMember, error) {
 	link, err := model.Query[models.WhatsAppAssistantLink]().WhereEq("id", p.LinkID).
 		WhereEq("family_id", p.FamilyID).WhereNotNull("linked_at").First(ctx)
 	if db.IsNotFound(err) {

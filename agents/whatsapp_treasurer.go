@@ -1,0 +1,223 @@
+package agents
+
+import (
+	"context"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+
+	"app/enums"
+	"app/finance"
+	"app/models"
+	"app/plans"
+)
+
+// WhatsAppMember is scoped to the linked family, independently of the user's web session.
+type WhatsAppMember struct {
+	*models.FamilyMembership
+	reports, fund, members, activity bool
+	branches, reportBranches         []int64
+}
+
+func NewWhatsAppMember(ctx context.Context, member *models.FamilyMembership, ent plans.Entitlements) (*WhatsAppMember, error) {
+	m := &WhatsAppMember{FamilyMembership: member}
+	if !plans.AllowsStrict(ent, plans.Reports) || !membershipHasPermission(member, enums.FamilyPermissionReportsView) {
+		return m, nil
+	}
+	if member.FamilyRoleID != nil && (member.FamilyRole == nil || member.FamilyRole.FamilyID != member.FamilyID) {
+		return m, nil
+	}
+	var err error
+	m.branches, err = finance.ResolveReadBranchIDs(ctx, member.User, member.Family, nil, false)
+	if err != nil {
+		return nil, err
+	}
+	// Cross-branch reporting never expands individual lookups or the dashboard balance.
+	m.reportBranches, err = finance.ResolveReadBranchIDs(ctx, member.User, member.Family, nil, true)
+	if err != nil {
+		return nil, err
+	}
+	m.reports = m.reportBranches == nil || len(m.reportBranches) > 0
+	if !m.reports || (m.branches != nil && len(m.branches) == 0) {
+		return m, nil
+	}
+	m.members = membershipHasPermission(member, enums.FamilyPermissionMembersView)
+	m.fund, err = finance.CanViewTotals(ctx, member.User, member.Family)
+	if err != nil {
+		return nil, err
+	}
+	m.activity, err = finance.CanViewTransactions(ctx, member.User, member.Family)
+	return m, err
+}
+
+func (m *WhatsAppMember) CanReport() bool {
+	return m.reports
+}
+
+func (m *WhatsAppMember) SameAccess(other *WhatsAppMember) bool {
+	return m.reports == other.reports && m.members == other.members && m.fund == other.fund && m.activity == other.activity &&
+		(m.branches == nil) == (other.branches == nil) && slices.Equal(m.branches, other.branches) &&
+		(m.reportBranches == nil) == (other.reportBranches == nil) && slices.Equal(m.reportBranches, other.reportBranches)
+}
+
+func (m *WhatsAppMember) Help() string {
+	sections := []string{personalHelp}
+	privacy := "🔒 _I can only look up your records. Never send passwords, PINs or card details._"
+	if m.reports {
+		lines := []string{"📊 *Treasurer tools*"}
+		if m.fund {
+			lines = append(lines, "• *FUND* · Current fund balance")
+		}
+		lines = append(lines, "• *SUMMARY* · This month’s contributions", "• *REPORT* · Monthly report, or *REPORT 2026* for the year")
+		if m.members {
+			lines = append(lines, "• *UNPAID* · Who still owes this month", "• *MEMBER Ada Okafor* · One member’s contributions across all months")
+		}
+		lines = append(lines, "_For another month, try SUMMARY 2026-03._")
+		sections = append(sections, strings.Join(lines, "\n"))
+		privacy = "🔒 _Read-only. Keep members’ information private. Never send passwords, PINs or card details._"
+	}
+	return strings.Join(append(sections, chatHelp, privacy), "\n\n")
+}
+
+func (m *WhatsAppMember) treasurerInstructions() string {
+	if !m.reports {
+		return "Use help for other people, group totals and reports."
+	}
+	allowed := "Use summary for group contributions and report for a monthly or annual financial report. For an annual report without a specified year, use the current year and month 0. "
+	if m.fund {
+		allowed += "Use fund only for the current group fund balance, never a personal balance. "
+	}
+	if m.members {
+		allowed += "Use unpaid for who still owes or has not fully paid in one month. Use member for a single named person's contributions, copying their name verbatim without any possessive. "
+	}
+	return allowed + "Use help for any other family or member requests. Only use the listed intents."
+}
+
+var treasurerPrefix = regexp.MustCompile("(?i)^/?(fund|summary|report|unpaid|member)(?:[[:space:]]|$)")
+
+// Keep named enquiries private before linking, without swallowing ordinary messages such as "report a problem".
+func IsTreasurerCommand(text string, now time.Time) bool {
+	q, ok := treasurerCommand(text, now)
+	return ok && (q.Intent != "invalid_period" || strings.HasPrefix(text, "/") ||
+		strings.HasPrefix(strings.ToLower(text), "member") || strings.ContainsAny(text, "0123456789"))
+}
+
+func treasurerCommand(text string, now time.Time) (WhatsAppQuestion, bool) {
+	match := treasurerPrefix.FindStringSubmatch(text)
+	if match == nil {
+		return WhatsAppQuestion{}, false
+	}
+	q := WhatsAppQuestion{Intent: strings.ToLower(match[1])}
+	args := strings.Fields(text[len(match[0]):])
+	if q.Intent == "fund" && strings.EqualFold(strings.Join(args, " "), "balance") {
+		return q, true
+	}
+	if q.Intent != "member" && len(args) > 1 && strings.EqualFold(args[0], "for") {
+		args = args[1:]
+	}
+	if q.Intent == "member" {
+		if len(args) == 0 {
+			return WhatsAppQuestion{Intent: "invalid_member"}, true
+		}
+		n := len(args)
+		if n > 2 {
+			if _, _, valid := treasurerPeriod(strings.Join(args[n-2:], " "), now); valid {
+				n -= 2
+			}
+		}
+		if n == len(args) && strings.ContainsAny(args[n-1], "0123456789") {
+			n--
+		}
+		q.Member = strings.Join(args[:n], " ")
+		args = args[n:]
+	}
+	if len(args) == 0 {
+		return q, true
+	}
+	year, month, ok := treasurerPeriod(strings.Join(args, " "), now)
+	if !ok || q.Intent == "fund" || (q.Intent == "unpaid" && month == 0) {
+		return WhatsAppQuestion{Intent: "invalid_period"}, true
+	}
+	q.Year, q.Month = year, month
+	return q, true
+}
+
+// Keep the selected period stable across delivery retries at a month boundary.
+func (q WhatsAppQuestion) withDefaultPeriod(now time.Time) WhatsAppQuestion {
+	if q.Year == 0 && q.Month == 0 && (q.Intent == "summary" || q.Intent == "report" || q.Intent == "unpaid") {
+		q.Year, q.Month = now.Year(), int(now.Month())
+	}
+	return q
+}
+
+func treasurerPeriod(input string, now time.Time) (int, int, bool) {
+	switch strings.ToLower(input) {
+	case "this month":
+		return now.Year(), int(now.Month()), true
+	case "last month":
+		last := time.Date(now.Year(), now.Month()-1, 1, 0, 0, 0, 0, time.UTC)
+		return last.Year(), int(last.Month()), true
+	case "this year":
+		return now.Year(), 0, true
+	case "last year":
+		return now.Year() - 1, 0, true
+	}
+	for _, layout := range []string{"2006-01", "January 2006", "Jan 2006", "2006", "January", "Jan"} {
+		if d, err := time.Parse(layout, input); err == nil {
+			if layout == "January" || layout == "Jan" {
+				return now.Year(), int(d.Month()), true
+			}
+			if layout == "2006" {
+				return d.Year(), 0, d.Year() >= 2000 && d.Year() <= 2100
+			}
+			return d.Year(), int(d.Month()), d.Year() >= 2000 && d.Year() <= 2100
+		}
+	}
+	return 0, 0, false
+}
+
+func nameInQuestion(name, text string) bool {
+	if strings.TrimSpace(name) == "" {
+		return false
+	}
+	words := func(s string) string {
+		parts := strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
+			return !unicode.IsLetter(r) && !unicode.IsMark(r) && !unicode.IsNumber(r)
+		})
+		return " " + strings.Join(parts, " ") + " "
+	}
+	return strings.Contains(words(text), words(name))
+}
+
+const noTreasurerAccess = "🔒 *Access restricted*\n\nThat lookup isn’t available for your role in this family. Send *HELP* for available commands."
+const invalidMemberName = "🔎 *Check the member’s name*\n\nUse the name shown in this family, for example *MEMBER Ada Okafor* or *MEMBER Ada Okafor 2026-03*."
+const invalidTreasurerPeriod = "📅 *Check the period*\n\nUse a month like *SUMMARY 2026-03* or a year like *REPORT 2026*. Years must be between 2000 and 2100."
+
+func (m *WhatsAppMember) treasurerAnswer(ctx context.Context, q WhatsAppQuestion) (string, error) {
+	if !m.reports || (q.Intent == "fund" && !m.fund) ||
+		((q.Intent == "unpaid" || q.Intent == "member" || q.Intent == "invalid_member") && !m.members) {
+		return noTreasurerAccess, nil
+	}
+	if q.Intent == "invalid_member" {
+		return invalidMemberName, nil
+	}
+	if q.Intent == "invalid_period" || (q.Year != 0 && (q.Year < 2000 || q.Year > 2100)) ||
+		(q.Intent == "unpaid" && q.Year != 0 && q.Month == 0) || (q.Intent == "fund" && q.Year != 0) {
+		return invalidTreasurerPeriod, nil
+	}
+	if q.Receipt != 0 || (q.Member != "" && q.Intent != "member") {
+		return m.Help(), nil
+	}
+	switch q.Intent {
+	case "fund":
+		return m.fundBalance(ctx)
+	case "member":
+		return m.memberContributions(ctx, q)
+	}
+	if q.Intent == "unpaid" {
+		return m.unpaidMembers(ctx, q)
+	}
+	return m.contributionReport(ctx, q)
+}
