@@ -157,7 +157,7 @@ func (c *Client) Send(ctx context.Context, to string, message Message, familyID,
 	}
 
 	payload := message.ToPayload(to)
-	res := c.post(ctx, "messages", payload)
+	res := c.post(ctx, "messages", payload, message.private)
 
 	var waMessageID string
 	if res.Success {
@@ -220,25 +220,30 @@ type apiResponse struct {
 	ErrorCode string
 }
 
-func (c *Client) post(ctx context.Context, endpoint string, payload map[string]any) apiResponse {
+func (c *Client) post(ctx context.Context, endpoint string, payload map[string]any, private bool) apiResponse {
 	targetURL := fmt.Sprintf("%s/%s/%s/%s", c.cfg.BaseURL, c.cfg.APIVersion, c.cfg.PhoneNumberID, endpoint)
 	resp, err := httpclient.Token(c.cfg.AccessToken).
+		CheckRedirect(refuseRedirect).
 		AcceptJSON().
 		JSON(payload).
 		Timeout(15*time.Second).
 		Post(ctx, targetURL)
 	if err != nil {
+		if private {
+			slog.WarnContext(ctx, "Private WhatsApp request failed", "endpoint", endpoint)
+			return apiResponse{Error: "Private WhatsApp request failed"}
+		}
 		slog.ErrorContext(ctx, "WhatsApp request failed", "endpoint", endpoint, "error", err)
 		return apiResponse{Error: err.Error()}
 	}
 
 	data, _ := resp.JSON[map[string]any]()
 
-	if resp.Status >= 400 {
+	if resp.Status < 200 || resp.Status >= 300 {
 		errMsg := "WhatsApp API request failed"
 		errCode := ""
 		if errData, ok := data["error"].(map[string]any); ok {
-			if m, ok := errData["message"].(string); ok && m != "" {
+			if m, ok := errData["message"].(string); !private && ok && m != "" {
 				errMsg = m
 			}
 			switch code := errData["code"].(type) {

@@ -17,6 +17,12 @@ The production workflow runs the full test suite on each main push. The [same te
 | R2 backups | `familyfunds-go-production-backups` | `familyfunds-go-staging` |
 | Aggregate memory cap | 1792 MiB | 1152 MiB |
 
+## WhatsApp voice runtime
+
+After verifying the same bundle on staging, run `sudo bash deployment/setup-voice.sh production` from a root-owned copy of the reviewed repository on an existing host. Fresh installs include this step. Repeat after changes to the renderer, model or requirements. Installation verifies the pinned dependencies, renders a synthetic sample as the production user and selects a version under `/opt/familyfund-production-voice/current`. The next deployment applies the systemd `WHATSAPP_VOICE_DIR` setting to the web and queue processes.
+
+Voice notes use the existing WhatsApp credentials and AI transcription provider. The optional local voice needs no additional API key. Check the deployed revision, migration, renderer directory and queue health. Test the binary with an isolated database and fake providers before any approved live message. To pause spoken summaries while retaining text answers, remove only the `voice.conf` drop-in in `/etc/systemd/system/familyfund-production-.service.d/`, reload systemd and restart the production web and queue services during an approved release.
+
 ## Prepare a closed origin
 
 1. On the CX23, restrict inbound HTTP and HTTPS to Cloudflare's published networks. Preserve administrative SSH. Generate a separate RSA key and CSR with the exact apex as the subject and SAN. Follow the [Origin CA instructions](https://developers.cloudflare.com/ssl/origin-configuration/origin-ca/) to install the certificate and key in `/etc/nginx/tls/familyfunds.app.{pem,key}`. Keep the key root-only.

@@ -26,10 +26,12 @@ type pendingReply struct {
 	Notice                                 string
 	Question                               *agents.WhatsAppQuestion
 	Guard                                  *transactionGuard
+	SpeechID                               int64
+	VoiceDraft                             *transactionInput
 }
 
 func (t *turn) saveReply(ctx context.Context) error {
-	reply := pendingReply{UserID: t.link.UserID, LinkID: t.link.ID, VerifiedAt: t.link.VerifiedAt, Notice: t.reply}
+	reply := pendingReply{UserID: t.link.UserID, LinkID: t.link.ID, VerifiedAt: t.link.VerifiedAt, Notice: t.reply, SpeechID: t.speechID}
 	if t.member != nil {
 		reply.FamilyID, reply.MembershipID = t.member.FamilyID, t.member.ID
 	}
@@ -47,7 +49,8 @@ func (p pendingReply) save(ctx context.Context, messageID string) error {
 }
 
 func deliver(ctx context.Context, message whatsapp.Inbound) error {
-	acquired, err := cache.Lock("wa-assistant-reply:"+message.ID, time.Minute).Run(ctx, func(ctx context.Context) error {
+	var spoken *spokenReply
+	acquired, err := cache.Lock("wa-assistant-reply:"+message.ID, 90*time.Second).Run(ctx, func(ctx context.Context) error {
 		row, err := model.Query[models.WhatsAppMessage]().WhereEq("wa_message_id", message.ID).
 			WhereNotNull("pending_assistant_reply").First(ctx)
 		if db.IsNotFound(err) {
@@ -60,7 +63,8 @@ func deliver(ctx context.Context, message whatsapp.Inbound) error {
 		if err != nil {
 			return err
 		}
-		if err := reply.send(ctx, message); err != nil {
+		spoken, err = reply.send(ctx, message)
+		if err != nil {
 			return err
 		}
 		_, err = db.Table("whatsapp_messages").WhereEq("id", row.ID).Update(ctx, db.Values{"pending_assistant_reply": nil})
@@ -69,77 +73,108 @@ func deliver(ctx context.Context, message whatsapp.Inbound) error {
 	if err == nil && !acquired {
 		return errors.New("WhatsApp private reply already in progress")
 	}
+	// Speech is optional. Clear the pending text first so an audio failure never repeats it.
+	if err == nil && spoken != nil {
+		spoken.send(ctx, message)
+	}
 	return err
 }
 
-func (p pendingReply) send(ctx context.Context, message whatsapp.Inbound) error {
+func (p *pendingReply) send(ctx context.Context, message whatsapp.Inbound) (*spokenReply, error) {
 	client := services.From(ctx).WhatsApp
 	cfg := client.Config()
 	if cfg.AppSecret == "" || cfg.AccessToken == "" || cfg.PhoneNumberID == "" ||
 		!message.SentAt.After(date.Now(ctx).Add(-24*time.Hour)) {
-		return nil
+		return nil, nil
 	}
+	var spoken *spokenReply
+	var topic string
 	body := p.Notice
 	var familyID *int64
 	if p.MembershipID == 0 {
 		user, err := verifiedOwner(ctx, message.From)
 		if err != nil || user == nil || user.ID != p.UserID || !p.VerifiedAt.Equal(*user.WhatsappVerifiedAt) {
-			return err
+			return nil, err
 		}
 	} else {
 		member, err := p.currentMember(ctx, message.From)
 		if err != nil || member == nil {
-			return err
+			return nil, err
 		}
 		if body == "" {
-			body, err = p.answer(ctx, member, message)
+			answer, err := p.answer(ctx, member, message)
+			body = answer.Text
 			if err != nil || body == "" {
-				return err
+				return nil, err
 			}
 			// The link, permissions or branch assignments can change during classification and lookup.
 			fresh, err := p.currentMember(ctx, message.From)
 			if err != nil || fresh == nil || !member.SameAccess(fresh) {
-				return err
+				return nil, err
 			}
 			member = fresh
+			topic = answer.FollowUp
+			if message.Type == "audio" && p.SpeechID > 0 && answer.Spoken != "" {
+				spoken = &spokenReply{pending: p, member: member, summary: answer.Spoken}
+			}
 		}
 		if p.Guard != nil {
 			ok, err := p.Guard.valid(ctx, member, p.LinkID)
 			if err != nil || !ok {
-				return err
+				return nil, err
 			}
 		}
 		familyID = &member.FamilyID
 		body = "🏠 *" + agents.WhatsAppLabel(member.Family.Name) + "*\n\n" + body
 	}
 	if !message.SentAt.After(date.Now(ctx).Add(-24 * time.Hour)) {
-		return nil
+		return nil, nil
 	}
 	if result := client.SendPrivateText(ctx, message.From, body, familyID); !result.Success {
-		return errors.New("WhatsApp private reply failed")
+		return nil, errors.New("WhatsApp private reply failed")
 	}
-	return nil
+	p.rememberLookup(ctx, topic, message.SentAt)
+	return spoken, nil
 }
 
-func (p *pendingReply) answer(ctx context.Context, member *agents.WhatsAppMember, message whatsapp.Inbound) (string, error) {
+func (p *pendingReply) answer(ctx context.Context, member *agents.WhatsAppMember, message whatsapp.Inbound) (agents.WhatsAppAnswer, error) {
+	transaction := func(action transactionInput) (agents.WhatsAppAnswer, error) {
+		text, err := p.transaction(ctx, member, message, action)
+		return agents.WhatsAppAnswer{Text: text}, err
+	}
 	if action, ok := transactionCommand(message, member.Family.Currency); ok {
-		return p.transaction(ctx, member, message, action)
+		return transaction(action)
+	}
+	if p.Question == nil && p.VoiceDraft == nil {
+		if message.Type == "audio" {
+			if err := p.interpretVoice(ctx, member, message); err != nil {
+				return agents.WhatsAppAnswer{}, err
+			}
+		} else {
+			question, err := p.interpret(ctx, member, message)
+			if err != nil {
+				return agents.WhatsAppAnswer{}, err
+			}
+			p.Question = &question
+		}
+		// Retries repeat only the authorized lookup, never transcription or classification.
+		if err := p.save(ctx, message.ID); err != nil {
+			return agents.WhatsAppAnswer{}, err
+		}
+	}
+	if p.Notice != "" {
+		return agents.WhatsAppAnswer{Text: p.Notice}, nil
+	}
+	if p.VoiceDraft != nil {
+		return transaction(*p.VoiceDraft)
 	}
 	if p.Question == nil {
-		question, err := agents.InterpretWhatsApp(ctx, member, message.Text)
-		if err != nil {
-			return "", err
-		}
-		// Retry the lookup against fresh data without charging a second AI request.
-		p.Question = &question
-		if err := p.save(ctx, message.ID); err != nil {
-			return "", err
-		}
+		return agents.WhatsAppAnswer{}, nil
 	}
 	if action, ok := suggestedAction(*p.Question, message, member.Family.Currency); ok {
-		return p.transaction(ctx, member, message, action)
+		return transaction(action)
 	}
-	return p.Question.Answer(ctx, member)
+	return p.Question.Answer(ctx, member, message.Type == "audio")
 }
 
 func (p pendingReply) currentMember(ctx context.Context, from string) (*agents.WhatsAppMember, error) {

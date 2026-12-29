@@ -88,7 +88,7 @@ func (f assistantFixture) inbound(t *testing.T, id, from, phoneID, body string, 
 	return f.incoming(t, from, phoneID, msg)
 }
 
-func (f assistantFixture) incoming(t *testing.T, from, phoneID string, msg map[string]any) string {
+func (f assistantFixture) postWebhook(t *testing.T, phoneID string, msg map[string]any) {
 	t.Helper()
 	value := map[string]any{"metadata": map[string]string{"phone_number_id": phoneID}, "messages": []any{msg}}
 	change := map[string]any{"field": "messages", "value": value}
@@ -98,8 +98,13 @@ func (f assistantFixture) incoming(t *testing.T, from, phoneID string, msg map[s
 	}
 	mac := hmac.New(sha256.New, []byte(waSecret))
 	mac.Write(payload)
-	before := len(f.api.Recorded())
 	f.client.WithHeader("X-Hub-Signature-256", "sha256="+hex.EncodeToString(mac.Sum(nil))).PostBody("/webhooks/whatsapp", "application/json", payload).AssertOK()
+}
+
+func (f assistantFixture) incoming(t *testing.T, from, phoneID string, msg map[string]any) string {
+	t.Helper()
+	before := len(f.api.Recorded())
+	f.postWebhook(t, phoneID, msg)
 	var data map[string]any
 	for _, call := range f.api.Recorded()[before:] {
 		if call.Request.Method != "POST" || !strings.HasSuffix(call.Request.URL, "/messages") {

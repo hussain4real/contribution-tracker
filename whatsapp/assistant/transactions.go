@@ -117,6 +117,9 @@ func (d *draft) confirmed(in transactionInput, sent time.Time) bool {
 }
 
 func (p *pendingReply) transaction(ctx context.Context, member *agents.WhatsAppMember, msg whatsapp.Inbound, in transactionInput) (string, error) {
+	if in.Kind == "confirm" && msg.Type != "text" {
+		return typedAction, nil
+	}
 	switch in.Kind {
 	case "invalid":
 		return invalidInput, nil
@@ -177,7 +180,7 @@ func (p *pendingReply) transaction(ctx context.Context, member *agents.WhatsAppM
 			return err
 		}
 		// A failed outbound send retries only this encrypted response, never the financial operation.
-		p.Notice, p.Question, p.Guard = body, nil, &guard
+		p.Notice, p.Question, p.VoiceDraft, p.Guard = body, nil, nil, &guard
 		return p.save(ctx, msg.ID)
 	})
 	if err != nil {

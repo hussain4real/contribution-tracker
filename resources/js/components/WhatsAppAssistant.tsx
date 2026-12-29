@@ -1,4 +1,4 @@
-import { Bot, Check, Copy, ExternalLink } from 'lucide-react';
+import { Bot, Check, Copy, ExternalLink, Volume2 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Badge, Button, buttonClasses } from '@/components/ui';
 import { routes } from '@/lib/routes';
@@ -14,6 +14,8 @@ interface LinkStatus {
     canSubmitProof: boolean;
     canTransact: boolean;
     transactionsEnabled: boolean;
+    spokenReplies: boolean;
+    speechAvailable: boolean;
     expired?: boolean;
     expiresAt?: string;
     unavailable?: string;
@@ -21,13 +23,15 @@ interface LinkStatus {
 }
 
 type Action = 'GET' | 'POST' | 'DELETE' | 'PUT';
-type TransactionChange = Pick<LinkStatus, 'linkId' | 'familyId'> & { action: 'enable' | 'disable' };
+type PreferenceChange = Pick<LinkStatus, 'linkId' | 'familyId'> & {
+    action: 'enable' | 'disable' | 'enable_spoken_replies' | 'disable_spoken_replies';
+};
 
 async function requestStatus(
     method: Action,
     userId: number,
     signal: AbortSignal,
-    change?: TransactionChange,
+    change?: PreferenceChange,
 ): Promise<LinkStatus> {
     const token = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
     const response = await fetch(routes.settings.whatsapp.assistant(), {
@@ -65,7 +69,7 @@ export function WhatsAppAssistant({ userId, verified }: { userId: number; verifi
     const current = useRef<AbortController | null>(null);
 
     const update = useCallback(
-        async (method: Action, change?: TransactionChange) => {
+        async (method: Action, change?: PreferenceChange) => {
             current.current?.abort();
             const controller = new AbortController();
             current.current = controller;
@@ -188,6 +192,11 @@ export function WhatsAppAssistant({ userId, verified }: { userId: number; verifi
                         Ask about your balance, unpaid months, payments and receipts in{' '}
                         <strong className="text-foreground">{state.family}</strong>.
                     </p>
+                    <p>
+                        You can type or record a WhatsApp voice note up to 60 seconds (2 MB). Our AI provider
+                        transcribes the recording. Your questions stay out of the family inbox. Always type transaction
+                        confirmations.
+                    </p>
                     {state.treasurer && (
                         <p>
                             Send <strong>SUMMARY</strong> for this month’s contributions or <strong>REPORT</strong> for
@@ -209,10 +218,72 @@ export function WhatsAppAssistant({ userId, verified }: { userId: number; verifi
                     ) : (
                         <p>
                             Only link a private device. Our AI provider interprets questions written in your own words.
-                            Commands such as BALANCE skip AI. Your chat stays out of the family inbox. Replies count
-                            toward your family’s WhatsApp allowance.
+                            Typed commands such as BALANCE skip AI. Replies count toward your family’s WhatsApp
+                            allowance.
                         </p>
                     )}
+                </div>
+            )}
+            {state?.linked && ((state.speechAvailable && !state.unavailable) || state.spokenReplies) && (
+                <div className="space-y-2 rounded-lg border border-border p-3 text-sm">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <h4 className="flex items-center gap-2 font-medium">
+                            <Volume2 aria-hidden="true" className="h-4 w-4 text-primary" />
+                            Spoken replies
+                        </h4>
+                        <span role="status">
+                            <Badge
+                                variant={
+                                    state.spokenReplies && state.speechAvailable && !state.unavailable
+                                        ? 'success'
+                                        : 'secondary'
+                                }
+                            >
+                                {state.spokenReplies
+                                    ? state.speechAvailable && !state.unavailable
+                                        ? 'On'
+                                        : 'Paused'
+                                    : 'Off'}
+                            </Badge>
+                        </span>
+                    </div>
+                    <p id="spoken-replies-description" className="text-muted-foreground">
+                        {state.spokenReplies ? (
+                            <>
+                                Your voice notes can receive an extra audio summary
+                                {state.family && (
+                                    <>
+                                        {' '}
+                                        for <strong>{state.family}</strong>
+                                    </>
+                                )}
+                                . Turn this off for text only.
+                            </>
+                        ) : (
+                            <>
+                                Get a short audio summary alongside the private text answer when you ask about{' '}
+                                <strong>{state.family}</strong> by voice.
+                            </>
+                        )}{' '}
+                        The AI voice can read financial amounts aloud. Listen in private. Each audio reply counts as
+                        another WhatsApp message.
+                    </p>
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        aria-describedby="spoken-replies-description"
+                        loading={busy}
+                        disabled={busy || (!state.spokenReplies && !!state.unavailable)}
+                        onClick={() =>
+                            void update('PUT', {
+                                linkId: state.linkId,
+                                familyId: state.familyId,
+                                action: state.spokenReplies ? 'disable_spoken_replies' : 'enable_spoken_replies',
+                            })
+                        }
+                    >
+                        {state.spokenReplies ? 'Disable spoken replies' : 'Enable spoken replies'}
+                    </Button>
                 </div>
             )}
             {state?.linked && (state.canTransact || state.transactionsEnabled) && (

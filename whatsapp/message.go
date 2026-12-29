@@ -4,6 +4,7 @@ import "errors"
 
 type Message struct {
 	private      bool
+	voiceID      string
 	Kind         string   `json:"kind"`
 	TextBody     string   `json:"text_body,omitempty"`
 	TemplateName string   `json:"template_name,omitempty"`
@@ -43,8 +44,12 @@ func (m Message) Validate() error {
 		if m.TemplateName == "" {
 			return errors.New("whatsapp template name is required")
 		}
+	case "audio":
+		if !m.private || !mediaID.MatchString(m.voiceID) {
+			return errMedia
+		}
 	default:
-		return errors.New("whatsapp message kind must be text or template")
+		return errors.New("unknown WhatsApp message kind")
 	}
 
 	return nil
@@ -57,6 +62,11 @@ func (m Message) ToPayload(to string) map[string]any {
 		"to":                to,
 	}
 
+	if m.Kind == "audio" {
+		payload["type"] = "audio"
+		payload["audio"] = map[string]any{"id": m.voiceID, "voice": true}
+		return payload
+	}
 	if m.Kind == "template" {
 		lang := m.LanguageCode
 		if lang == "" {

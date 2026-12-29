@@ -41,6 +41,8 @@ type Status struct {
 	CanSubmitProof      bool       `json:"canSubmitProof"`
 	CanTransact         bool       `json:"canTransact"`
 	TransactionsEnabled bool       `json:"transactionsEnabled"`
+	SpokenReplies       bool       `json:"spokenReplies"`
+	SpeechAvailable     bool       `json:"speechAvailable"`
 	Expired             bool       `json:"expired,omitempty"`
 	ExpiresAt           *time.Time `json:"expiresAt,omitempty"`
 	Unavailable         string     `json:"unavailable,omitempty"`
@@ -64,6 +66,15 @@ func Profile(ctx context.Context, user *models.User) (Status, error) {
 				state.ExpiresAt = link.ExpiresAt
 			}
 			familyID = link.FamilyID
+		}
+	}
+	if state.Linked {
+		state.LinkID, state.FamilyID = link.ID, familyID
+		state.SpeechAvailable = speechAvailable(ctx)
+		state.SpokenReplies, err = db.Table("whatsapp_spoken_replies").WhereEq("link_id", link.ID).
+			WhereRaw("membership_id IN (SELECT id FROM family_members WHERE user_id = ? AND family_id = ?)", user.ID, familyID).Exists(ctx)
+		if err != nil {
+			return state, err
 		}
 	}
 	if cfg.PhoneNumberID == "" || cfg.AccessToken == "" || cfg.AppSecret == "" {
@@ -97,8 +108,6 @@ func Profile(ctx context.Context, user *models.User) (Status, error) {
 	state.Treasurer = member.CanReport()
 	state.CanSubmitProof = member.Transactions.Proof
 	if state.Linked {
-		state.LinkID = link.ID
-		state.FamilyID = member.FamilyID
 		state.CanTransact = member.Transactions.Eligible()
 		state.TransactionsEnabled = member.Transactions.GrantID > 0
 	}
