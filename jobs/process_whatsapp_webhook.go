@@ -17,7 +17,7 @@ type ProcessWhatsAppWebhook struct {
 }
 
 func (ProcessWhatsAppWebhook) JobOptions() queue.Options {
-	return queue.Options{Tries: 3, Backoff: []time.Duration{10 * time.Second, time.Minute}}
+	return queue.Options{Tries: 3, Backoff: []time.Duration{10 * time.Second, time.Minute}, Timeout: 85 * time.Second}
 }
 
 func (j ProcessWhatsAppWebhook) Handle(ctx context.Context) error {

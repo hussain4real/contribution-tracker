@@ -35,18 +35,23 @@ func (m Media) matches(data []byte) bool {
 	return strings.EqualFold(m.SHA256, hex.EncodeToString(sum[:])) || m.SHA256 == base64.StdEncoding.EncodeToString(sum[:])
 }
 
-// Resolve the signed URL only when the sender confirms. Never forward the access token to a redirect.
 func (c *Client) Download(ctx context.Context, attachment Media, limit int64) ([]byte, error) {
-	if !attachment.Valid() || c.cfg.AccessToken == "" || c.cfg.PhoneNumberID == "" {
+	if !attachment.Valid() {
+		return nil, errMedia
+	}
+	return c.download(ctx, attachment, limit)
+}
+
+// Never forward the access token to a redirect. Check the metadata and the downloaded bytes independently.
+func (c *Client) download(ctx context.Context, attachment Media, limit int64) ([]byte, error) {
+	if c.cfg.AccessToken == "" || c.cfg.PhoneNumberID == "" {
 		return nil, errMedia
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	target := c.cfg.BaseURL + "/" + c.cfg.APIVersion + "/" + attachment.ID + "?phone_number_id=" + url.QueryEscape(c.cfg.PhoneNumberID)
 	get := func(address string, max int64) ([]byte, error) {
-		res, err := httpclient.Token(c.cfg.AccessToken).CheckRedirect(func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		}).Stream(ctx, http.MethodGet, address)
+		res, err := httpclient.Token(c.cfg.AccessToken).CheckRedirect(refuseRedirect).Stream(ctx, http.MethodGet, address)
 		if err != nil {
 			return nil, errMedia
 		}
@@ -69,13 +74,22 @@ func (c *Client) Download(ctx context.Context, attachment Media, limit int64) ([
 		URL  string `json:"url"`
 		Size int64  `json:"file_size"`
 	}
-	if json.Unmarshal(raw, &info) != nil || info.ID != attachment.ID || info.MimeType != attachment.MimeType ||
+	if json.Unmarshal(raw, &info) != nil || info.ID != attachment.ID ||
 		info.Size < 1 || info.Size > limit || !c.mediaURL(info.URL) {
 		return nil, errMedia
 	}
+	if attachment.MimeType == "audio/ogg" && opusMime(info.MimeType) {
+		info.MimeType = "audio/ogg"
+	}
+	if info.MimeType != attachment.MimeType {
+		return nil, errMedia
+	}
 	data, err := get(info.URL, limit)
-	if err != nil || int64(len(data)) != info.Size || http.DetectContentType(data) != info.MimeType ||
+	if err != nil || int64(len(data)) != info.Size ||
 		!info.matches(data) || (attachment.SHA256 != "" && !attachment.matches(data)) {
+		return nil, errMedia
+	}
+	if info.MimeType != "audio/ogg" && http.DetectContentType(data) != info.MimeType {
 		return nil, errMedia
 	}
 	return data, nil

@@ -23,7 +23,10 @@ import (
 const WhatsAppAssistantName = "whatsapp_assistant"
 
 const personalHelp = `💬 *How can I help?*
-Ask “What do I owe?” or “Did I pay last month?” You can also send a command.
+Ask “What do I owe?” or “Did I pay last month?” Try “What about November?” to check another month.
+
+🎙️ *Voice notes*
+Send a short note (up to 60 seconds) for private AI transcription. I’ll reply in text. You can enable spoken summaries in your profile. Always type confirmation codes.
 
 💰 *Your contributions*
 • *BALANCE* · What you owe
@@ -107,28 +110,30 @@ func InterpretWhatsApp(ctx context.Context, member *WhatsAppMember, text string)
 	return question.withDefaultPeriod(now), nil
 }
 
-func (question WhatsAppQuestion) Answer(ctx context.Context, member *WhatsAppMember) (string, error) {
+func (question WhatsAppQuestion) Answer(ctx context.Context, member *WhatsAppMember, voice bool) (WhatsAppAnswer, error) {
 	if question.Year < 0 || question.Year > 9998 || (question.Year > 0 && question.Year < 1900) ||
 		question.Month < 0 || question.Month > 12 || (question.Month != 0 && question.Year == 0) || question.Receipt < 0 {
-		return member.Help(), nil
+		return WhatsAppAnswer{Text: member.Help()}, nil
 	}
 	switch question.Intent {
 	case "balance", "dues":
-		return personalContributions(ctx, member.FamilyMembership, question)
+		return personalContributions(ctx, member.FamilyMembership, question, voice)
 	case "payments", "receipt":
-		return personalPayments(ctx, member.FamilyMembership, question)
+		return personalPayments(ctx, member.FamilyMembership, question, voice)
 	case "fund", "summary", "unpaid", "member", "report", "invalid_period", "invalid_member":
 		return member.treasurerAnswer(ctx, question)
+	case "clarify_period":
+		return WhatsAppAnswer{Text: "📅 *Which records should I check?*\n\nAsk a full question like “What did I pay in March?” or “Did I owe anything last month?”"}, nil
 	case "invalid_receipt":
-		return "🧾 *Check the receipt number*\n\nUse a positive number, for example *RECEIPT 42*.", nil
+		return WhatsAppAnswer{Text: "🧾 *Check the receipt number*\n\nUse a positive number, for example *RECEIPT 42*."}, nil
 	case "privacy":
-		return "🔒 *Protect your privacy*\n\nKeep codes, passwords and card numbers out of chat. Send *HELP* for commands.", nil
+		return WhatsAppAnswer{Text: "🔒 *Protect your privacy*\n\nKeep codes, passwords and card numbers out of chat. Send *HELP* for commands."}, nil
 	case "quota":
-		return "⏸️ *AI paused*\n\nYour family has reached its monthly AI limit. You can still use these commands.\n\n" + member.Help(), nil
+		return WhatsAppAnswer{Text: "⏸️ *AI paused*\n\nYour family has reached its monthly AI limit. You can still use these commands.\n\n" + member.Help()}, nil
 	case "unavailable":
-		return "💡 *Try a command*\n\nI couldn’t interpret your question just now.\n\n" + member.Help(), nil
+		return WhatsAppAnswer{Text: "💡 *Try a command*\n\nI couldn’t interpret your question just now.\n\n" + member.Help()}, nil
 	default:
-		return member.Help(), nil
+		return WhatsAppAnswer{Text: member.Help()}, nil
 	}
 }
 
@@ -159,17 +164,18 @@ func (q WhatsAppQuestion) period() string {
 	return ""
 }
 
-func personalContributions(ctx context.Context, member *models.FamilyMembership, question WhatsAppQuestion) (string, error) {
+func personalContributions(ctx context.Context, member *models.FamilyMembership, question WhatsAppQuestion, voice bool) (WhatsAppAnswer, error) {
 	contributions, err := model.Query[models.Contribution]().
 		WhereEq("family_id", member.FamilyID).WhereEq("user_id", member.UserID).
 		WhereEqIf(question.Year != 0, "year", question.Year).
 		WhereEqIf(question.Month != 0, "month", question.Month).
 		With("payments").OrderBy("year").OrderBy("month").OrderBy("id").Get(ctx)
 	if err != nil {
-		return "", err
+		return WhatsAppAnswer{}, err
 	}
 	if len(contributions) == 0 {
-		return "📅 *No contributions scheduled*\n\nI couldn’t find any contributions scheduled for you" + question.period() + ".", nil
+		notice := "I couldn’t find any contributions scheduled for you" + question.period() + "."
+		return WhatsAppAnswer{Text: "📅 *No contributions scheduled*\n\n" + notice, Spoken: notice, FollowUp: question.Intent}, nil
 	}
 	now := date.Now(ctx).UTC()
 	currency := WhatsAppLabel(familyCurrency(member.Family))
@@ -191,10 +197,20 @@ func personalContributions(ctx context.Context, member *models.FamilyMembership,
 			lines = append(lines, fmt.Sprintf("• %s · *%s*\n  Due %s", c.PeriodLabel(), formatCurrency(remaining, currency), c.EffectiveDueDate().Format("2 Jan 2006")))
 		}
 	}
+	spoken := contributionSpeech(question, currency, paid, outstanding, unpaid)
 	if outstanding == 0 {
-		return fmt.Sprintf("✅ *Fully paid*\n\nYour contributions%s are paid in full.\nTotal paid · *%s*", question.period(), formatCurrency(paid, currency)), nil
+		return WhatsAppAnswer{Text: fmt.Sprintf("✅ *Fully paid*\n\nYour contributions%s are paid in full.\nTotal paid · *%s*", question.period(), formatCurrency(paid, currency)), Spoken: spoken, FollowUp: question.Intent}, nil
 	}
 	summary := fmt.Sprintf("💰 *Your contributions%s*\n\nOutstanding · *%s*\nOverdue · %s\nPaid · %s", question.period(), formatCurrency(outstanding, currency), formatCurrency(overdue, currency), formatCurrency(paid, currency))
+	if voice {
+		summary = fmt.Sprintf("💰 *Your contributions%s*\n\nYou have *%s* left to pay.", question.period(), formatCurrency(outstanding, currency))
+		if paid > 0 {
+			summary += " You’ve paid " + formatCurrency(paid, currency) + " so far."
+		}
+		if overdue > 0 {
+			summary += "\n⏰ Overdue · *" + formatCurrency(overdue, currency) + "*"
+		}
+	}
 	if len(lines) > 0 {
 		summary += "\n\n📅 *Unpaid months*\n" + strings.Join(lines, "\n")
 		if unpaid > len(lines) {
@@ -203,12 +219,12 @@ func personalContributions(ctx context.Context, member *models.FamilyMembership,
 	}
 	link, err := urls.Route(ctx, "contributions.my", member.Family.Slug)
 	if err != nil {
-		return "", err
+		return WhatsAppAnswer{}, err
 	}
-	return summary + "\n\n🔗 *View my contributions*\n" + link, nil
+	return WhatsAppAnswer{Text: summary + "\n\n🔗 *View my contributions*\n" + link, Spoken: spoken, FollowUp: question.Intent}, nil
 }
 
-func personalPayments(ctx context.Context, member *models.FamilyMembership, question WhatsAppQuestion) (string, error) {
+func personalPayments(ctx context.Context, member *models.FamilyMembership, question WhatsAppQuestion, voice bool) (WhatsAppAnswer, error) {
 	legacy := model.Query[models.Payment]().WhereNull("payment_batch_id").
 		WhereRaw("contribution_id IN (SELECT id FROM contributions WHERE family_id = ? AND user_id = ?)", member.FamilyID, member.UserID)
 	query := model.Query[models.PaymentBatch]().
@@ -231,24 +247,35 @@ func personalPayments(ctx context.Context, member *models.FamilyMembership, ques
 	}
 	batches, err := query.OrderByDesc("paid_at").OrderByDesc("id").Limit(limit).Get(ctx)
 	if err != nil {
-		return "", err
+		return WhatsAppAnswer{}, err
 	}
 	currency := WhatsAppLabel(familyCurrency(member.Family))
 	if question.Intent == "receipt" {
 		if len(batches) == 0 {
-			return "🧾 *Receipt unavailable*\n\nI couldn't find a matching receipt for you" + question.period() + ". Send *PAYMENTS* to check your recent payments.", nil
+			notice := "I couldn't find a matching receipt for you" + question.period() + "."
+			return WhatsAppAnswer{Text: "🧾 *Receipt unavailable*\n\n" + notice + " Send *PAYMENTS* to check your recent payments.", Spoken: notice}, nil
 		}
 		batch := batches[0]
 		link, err := urls.Route(ctx, "payment-batches.receipt", "current_family", member.Family.Slug, "payment_batch", batch.ID)
 		if err != nil {
-			return "", err
+			return WhatsAppAnswer{}, err
 		}
-		return fmt.Sprintf("🧾 *Receipt #%d*\n\nAmount · *%s*\nPaid on · %s\n\n🔗 *Sign in to download your receipt*\n%s", batch.ReceiptNumber, formatCurrency(batch.TotalAmount, currency), batch.PaidAt.Format("2 Jan 2006"), link), nil
+		var spoken string
+		if amount := spokenAmount(batch.TotalAmount, currency); amount != "" {
+			spoken = "Your receipt is for " + amount + ", paid on " + batch.PaidAt.Format("2 January 2006") + ". I sent the download link in the chat."
+		}
+		text := fmt.Sprintf("🧾 *Receipt #%d*\n\n", batch.ReceiptNumber)
+		if voice {
+			text += fmt.Sprintf("You paid *%s* on %s.", formatCurrency(batch.TotalAmount, currency), batch.PaidAt.Format("2 Jan 2006"))
+		} else {
+			text += fmt.Sprintf("Amount · *%s*\nPaid on · %s", formatCurrency(batch.TotalAmount, currency), batch.PaidAt.Format("2 Jan 2006"))
+		}
+		return WhatsAppAnswer{Text: text + "\n\n🔗 *Sign in to download your receipt*\n" + link, Spoken: spoken}, nil
 	}
 	// Migrated payments can predate receipt batches. Include them once, without inventing a receipt.
 	unbatched, err := legacy.OrderByDesc("paid_at").OrderByDesc("id").Limit(limit).Get(ctx)
 	if err != nil {
-		return "", err
+		return WhatsAppAnswer{}, err
 	}
 	type entry struct {
 		date            date.Date
@@ -262,10 +289,14 @@ func personalPayments(ctx context.Context, member *models.FamilyMembership, ques
 		payments = append(payments, entry{payment.PaidAt, payment.Amount, 0})
 	}
 	if len(payments) == 0 {
-		return "💳 *No payments found*\n\nI couldn’t find a posted payment for you" + question.period() + ".", nil
+		notice := "I couldn’t find a posted payment for you" + question.period() + "."
+		return WhatsAppAnswer{Text: "💳 *No payments found*\n\n" + notice, Spoken: notice, FollowUp: question.Intent}, nil
 	}
 	slices.SortStableFunc(payments, func(a, b entry) int { return a.date.DaysUntil(b.date) })
 	lines := []string{"💳 *Your recent payments" + question.period() + "*\n"}
+	if voice {
+		lines = append(lines, "Here’s what I found, starting with your latest payment.")
+	}
 	var tip string
 	for _, payment := range payments[:min(limit, len(payments))] {
 		label := "No digital receipt"
@@ -277,5 +308,9 @@ func personalPayments(ctx context.Context, member *models.FamilyMembership, ques
 		}
 		lines = append(lines, fmt.Sprintf("• %s · *%s* · %s", payment.date.Format("2 Jan 2006"), formatCurrency(payment.amount, currency), label))
 	}
-	return strings.Join(lines, "\n") + tip, nil
+	var spoken string
+	if amount := spokenAmount(payments[0].amount, currency); amount != "" {
+		spoken = "Your most recent payment" + question.period() + " was " + amount + " on " + payments[0].date.Format("2 January 2006") + "."
+	}
+	return WhatsAppAnswer{Text: strings.Join(lines, "\n") + tip, Spoken: spoken, FollowUp: question.Intent}, nil
 }
