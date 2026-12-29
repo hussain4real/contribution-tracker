@@ -353,10 +353,13 @@ func TestInvitationTwoFactorAndWhatsAppOTPDeliveries(t *testing.T) {
 		if !regexp.MustCompile(`verification code is \d{6}`).MatchString(capturedBody) {
 			t.Errorf("expected WhatsApp payload to contain 6-digit OTP, got: %s", capturedBody)
 		}
+		if !strings.Contains(capturedBody, "2348099998888") {
+			t.Fatal("OTP was addressed to the wrong phone")
+		}
 		client.AssertDatabaseHas("whatsapp_messages", db.Values{
 			"direction": string(models.WhatsAppDirectionOutbound),
-			"to":        "2348099998888",
-			"status":    "sent",
+			"type":      models.WhatsAppPrivate, "to": nil, "body": nil, "payload": nil, "user_id": nil,
+			"status": "sent",
 		})
 	})
 }

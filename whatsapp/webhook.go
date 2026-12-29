@@ -12,7 +12,15 @@ import (
 	"app/models"
 )
 
-func ProcessWebhookPayload(ctx context.Context, payload map[string]any) error {
+type Inbound struct {
+	ID, From, Type, Text      string
+	BusinessID, PhoneNumberID string
+	SentAt                    time.Time
+}
+
+type PrivateHandler func(context.Context, Inbound) (bool, error)
+
+func ProcessWebhookPayload(ctx context.Context, payload map[string]any, handle PrivateHandler) error {
 	entries, ok := payload["entry"].([]any)
 	if !ok {
 		return nil
@@ -40,7 +48,8 @@ func ProcessWebhookPayload(ctx context.Context, payload map[string]any) error {
 
 			switch field {
 			case "messages":
-				if err := handleMessagesChange(ctx, value); err != nil {
+				businessID, _ := entry["id"].(string)
+				if err := handleMessagesChange(ctx, businessID, value, handle); err != nil {
 					return err
 				}
 			case "message_template_status_update":
@@ -56,7 +65,7 @@ func ProcessWebhookPayload(ctx context.Context, payload map[string]any) error {
 	return nil
 }
 
-func handleMessagesChange(ctx context.Context, value map[string]any) error {
+func handleMessagesChange(ctx context.Context, businessID string, value map[string]any, handle PrivateHandler) error {
 	metadata, _ := value["metadata"].(map[string]any)
 	phoneNumberID, _ := metadata["phone_number_id"].(string)
 
@@ -73,7 +82,7 @@ func handleMessagesChange(ctx context.Context, value map[string]any) error {
 	if messages, ok := value["messages"].([]any); ok {
 		for _, raw := range messages {
 			if msg, ok := raw.(map[string]any); ok {
-				if err := recordInboundMessage(ctx, phoneNumberID, msg); err != nil {
+				if err := recordInboundMessage(ctx, businessID, phoneNumberID, msg, handle); err != nil {
 					return err
 				}
 			}
@@ -109,7 +118,7 @@ func updateDeliveryStatus(ctx context.Context, status map[string]any) error {
 	return err
 }
 
-func recordInboundMessage(ctx context.Context, phoneNumberID string, msg map[string]any) error {
+func recordInboundMessage(ctx context.Context, businessID, phoneNumberID string, msg map[string]any, handle PrivateHandler) error {
 	waID, _ := msg["id"].(string)
 	from, _ := msg["from"].(string)
 	msgType, _ := msg["type"].(string)
@@ -142,6 +151,17 @@ func recordInboundMessage(ctx context.Context, phoneNumberID string, msg map[str
 			t := time.Unix(sec, 0).UTC()
 			waTS = &t
 		}
+	}
+
+	inbound := Inbound{ID: waID, From: from, Type: msgType, BusinessID: businessID, PhoneNumberID: phoneNumberID}
+	if body != nil {
+		inbound.Text = *body
+	}
+	if waTS != nil {
+		inbound.SentAt = *waTS
+	}
+	if handled, err := handle(ctx, inbound); handled || err != nil {
+		return err
 	}
 
 	var userID, familyID *int64

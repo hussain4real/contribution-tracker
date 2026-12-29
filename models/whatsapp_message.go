@@ -10,6 +10,7 @@ import (
 type WhatsAppDirection string
 
 const (
+	WhatsAppPrivate                             = "private"
 	WhatsAppDirectionInbound  WhatsAppDirection = "inbound"
 	WhatsAppDirectionOutbound WhatsAppDirection = "outbound"
 )

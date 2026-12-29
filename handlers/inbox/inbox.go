@@ -71,6 +71,7 @@ func Index(r *web.Request) *web.Response {
 
 	messages, err := model.Query[models.WhatsAppMessage]().
 		WhereEq("family_id", family.ID).
+		Where("type", "!=", models.WhatsAppPrivate).
 		OrderByDesc("created_at").
 		OrderByDesc("id").
 		Get(r)

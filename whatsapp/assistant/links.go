@@ -1,0 +1,182 @@
+package assistant
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"math/big"
+	"net/http"
+	"regexp"
+	"time"
+
+	"go.laravel.com/date"
+	"go.laravel.com/db"
+	"go.laravel.com/hash"
+	"go.laravel.com/model"
+
+	"app/agents"
+	"app/models"
+	"app/plans"
+	"app/services"
+	"app/whatsapp"
+)
+
+const (
+	codeTTL     = 10 * time.Minute
+	linkTTL     = 30 * 24 * time.Hour
+	maxAttempts = 5
+)
+
+var phoneDigits = regexp.MustCompile(`^[1-9][0-9]{6,14}$`)
+
+type Status struct {
+	UserID        int64      `json:"userId"`
+	BusinessPhone string     `json:"businessPhone,omitempty"`
+	Family        string     `json:"family,omitempty"`
+	Linked        bool       `json:"linked"`
+	Expired       bool       `json:"expired,omitempty"`
+	ExpiresAt     *time.Time `json:"expiresAt,omitempty"`
+	Unavailable   string     `json:"unavailable,omitempty"`
+	Code          string     `json:"code,omitempty"`
+	familyID      int64
+}
+
+func Profile(ctx context.Context, user *models.User) (Status, error) {
+	cfg := services.From(ctx).WhatsApp.Config()
+	state := Status{UserID: user.ID}
+	link, err := model.Query[models.WhatsAppAssistantLink]().WhereEq("user_id", user.ID).First(ctx)
+	if err != nil && !db.IsNotFound(err) {
+		return state, err
+	}
+	familyID, _ := user.CurrentFamilyIDOrDefault()
+	if link.ID != 0 && matches(&link, user) {
+		state.Expired = !link.ExpiresAt.After(date.Now(ctx))
+		if !state.Expired {
+			state.Linked = link.LinkedAt != nil
+			state.ExpiresAt = &link.ExpiresAt
+			familyID = link.FamilyID
+		}
+	}
+	if cfg.PhoneNumberID == "" || cfg.AccessToken == "" || cfg.AppSecret == "" {
+		state.Unavailable = "WhatsApp Assistant is unavailable in this environment."
+		return state, nil
+	}
+	if number := whatsapp.NormalisePhone(cfg.DisplayPhone); phoneDigits.MatchString(number) {
+		state.BusinessPhone = number
+	}
+	if !user.HasVerifiedEmail() || !user.HasVerifiedWhatsApp() || user.IsArchived() || user.MustChangePassword() {
+		state.Unavailable = "Verify your email and WhatsApp number before linking."
+		return state, nil
+	}
+	owner, err := verifiedOwner(ctx, whatsapp.NormalisePhone(*user.WhatsappPhone))
+	if err != nil {
+		return state, err
+	}
+	if owner == nil || owner.ID != user.ID {
+		state.Unavailable = "Use a WhatsApp number verified on only one FamilyFund account."
+		return state, nil
+	}
+	member, err := access(ctx, owner, familyID)
+	if err != nil {
+		return state, err
+	}
+	if member == nil {
+		state.Unavailable = "This family needs access to both AI Assistant and WhatsApp messaging."
+		return state, nil
+	}
+	state.Family = member.Family.Name
+	state.familyID = member.FamilyID
+	quota, err := plans.WhatsAppQuotaError(ctx, member.Family)
+	if err != nil {
+		return state, err
+	}
+	if quota != nil {
+		state.Unavailable = *quota
+	}
+	return state, nil
+}
+
+func Issue(ctx context.Context, userID int64) (Status, error) {
+	var state Status
+	err := db.Transaction(ctx, func(ctx context.Context) error {
+		user, err := model.Query[models.User]().WhereEq("id", userID).LockForUpdate().First(ctx)
+		if err != nil {
+			return err
+		}
+		state, err = Profile(ctx, &user)
+		if err != nil || state.Unavailable != "" || state.Linked {
+			return err
+		}
+		n, err := rand.Int(rand.Reader, big.NewInt(1_000_000))
+		if err != nil {
+			return err
+		}
+		code := fmt.Sprintf("%06d", n.Int64())
+		digest, err := hash.Make(ctx, code)
+		if err != nil {
+			return err
+		}
+		if err := Disconnect(ctx, userID); err != nil {
+			return err
+		}
+		link := models.WhatsAppAssistantLink{
+			UserID: userID, FamilyID: state.familyID,
+			Phone: whatsapp.NormalisePhone(*user.WhatsappPhone), VerifiedAt: *user.WhatsappVerifiedAt,
+			CodeHash: &digest, ExpiresAt: date.Now(ctx).UTC().Add(codeTTL),
+		}
+		if err := model.Create(ctx, &link); err != nil {
+			return err
+		}
+		state.Expired = false
+		state.Code = code
+		state.ExpiresAt = &link.ExpiresAt
+		return nil
+	})
+	return state, err
+}
+
+func Disconnect(ctx context.Context, userID int64) error {
+	_, err := db.Table("whatsapp_assistant_links").WhereEq("user_id", userID).Delete(ctx)
+	return err
+}
+
+func verifiedOwner(ctx context.Context, phone string) (*models.User, error) {
+	if !phoneDigits.MatchString(phone) {
+		return nil, nil
+	}
+	users, err := model.Query[models.User]().
+		WhereIn("whatsapp_phone", []string{"+" + phone, phone}).
+		WhereNotNull("whatsapp_verified_at").WhereNull("archived_at").Limit(2).Get(ctx)
+	if err != nil || len(users) != 1 || !users[0].HasVerifiedEmail() || users[0].MustChangePassword() {
+		return nil, err
+	}
+	return &users[0], nil
+}
+
+func matches(link *models.WhatsAppAssistantLink, user *models.User) bool {
+	return user != nil && user.ID == link.UserID && user.HasVerifiedWhatsApp() &&
+		whatsapp.NormalisePhone(*user.WhatsappPhone) == link.Phone && link.VerifiedAt.Equal(*user.WhatsappVerifiedAt)
+}
+
+// The chat's family is independent of the workspace selected in the browser.
+func access(ctx context.Context, user *models.User, familyID int64) (*models.FamilyMembership, error) {
+	if familyID == 0 {
+		return nil, nil
+	}
+	scoped := *user
+	scoped.CurrentFamilyID = &familyID
+	family, member, err := agents.CheckAccess(ctx, &scoped)
+	if err != nil {
+		var denied *agents.StatusError
+		if errors.As(err, &denied) && denied.StatusCode() == http.StatusForbidden {
+			return nil, nil
+		}
+		return nil, err
+	}
+	ent, err := plans.ForFamily(ctx, family)
+	if err != nil || !plans.AllowsStrict(ent, plans.WhatsappMessaging) || !plans.AllowsStrict(ent, plans.AiAssistant) {
+		return nil, err
+	}
+	return member, nil
+}

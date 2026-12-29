@@ -1,0 +1,235 @@
+import { Bot, Check, Copy, ExternalLink } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Alert, Badge, Button, buttonClasses } from '@/components/ui';
+import { routes } from '@/lib/routes';
+
+interface LinkStatus {
+    userId: number;
+    businessPhone?: string;
+    family?: string;
+    linked: boolean;
+    expired?: boolean;
+    expiresAt?: string;
+    unavailable?: string;
+    code?: string;
+}
+
+type Action = 'GET' | 'POST' | 'DELETE';
+
+async function requestStatus(method: Action, userId: number, signal: AbortSignal): Promise<LinkStatus> {
+    const token = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
+    const response = await fetch(routes.settings.whatsapp.assistant(), {
+        method,
+        credentials: 'same-origin',
+        redirect: 'error',
+        cache: 'no-store',
+        headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+            'X-XSRF-TOKEN': token ? decodeURIComponent(token[1]) : '',
+        },
+        body: method === 'GET' ? undefined : JSON.stringify({ userId }),
+        signal,
+    });
+    if (response.status === 429)
+        throw new Error('Too many attempts. Wait a few minutes before requesting another code.');
+    if (response.status === 422) {
+        const { errors } = await response.json();
+        throw new Error(errors?.whatsapp?.[0] ?? 'Check your profile and try again.');
+    }
+    if (!response.ok) throw new Error('Unable to check your WhatsApp connection. Reload the page and try again.');
+    const state: LinkStatus = await response.json();
+    if (state.userId !== userId) throw new Error('Your account has changed. Reload this page.');
+    return state;
+}
+
+export function WhatsAppAssistant({ userId, verified }: { userId: number; verified: boolean }) {
+    const [state, setState] = useState<LinkStatus>();
+    const [error, setError] = useState('');
+    const [busy, setBusy] = useState(false);
+    const [copied, setCopied] = useState(false);
+    const current = useRef<AbortController | null>(null);
+
+    const update = useCallback(
+        async (method: Action) => {
+            current.current?.abort();
+            const controller = new AbortController();
+            current.current = controller;
+            if (method !== 'GET') {
+                setBusy(true);
+                setCopied(false);
+            }
+            try {
+                const next = await requestStatus(
+                    method,
+                    userId,
+                    AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]),
+                );
+                if (controller.signal.aborted) return;
+                setState((previous) => {
+                    if (
+                        method === 'GET' &&
+                        !next.linked &&
+                        !next.unavailable &&
+                        next.expiresAt &&
+                        previous?.expiresAt === next.expiresAt
+                    ) {
+                        return { ...next, code: previous.code };
+                    }
+                    return next;
+                });
+                setError('');
+            } catch (err) {
+                if (controller.signal.aborted) return;
+                setState(undefined);
+                setError(err instanceof Error ? err.message : 'Unable to check your WhatsApp connection.');
+            } finally {
+                if (!controller.signal.aborted) {
+                    current.current = null;
+                    setBusy(false);
+                }
+            }
+        },
+        [userId],
+    );
+
+    const pending = Boolean(state?.expiresAt && !state.linked);
+    useEffect(() => {
+        void update('GET');
+        return () => current.current?.abort();
+    }, [update]);
+
+    useEffect(() => {
+        const refresh = () => {
+            if (!document.hidden && !current.current) void update('GET');
+        };
+        window.addEventListener('focus', refresh);
+        const timer = pending || state?.linked ? window.setInterval(refresh, pending ? 5000 : 60000) : undefined;
+        return () => {
+            window.removeEventListener('focus', refresh);
+            window.clearInterval(timer);
+        };
+    }, [pending, state?.linked, update]);
+
+    const openChat = state?.businessPhone && (
+        <a
+            href={`https://wa.me/${state.businessPhone}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={buttonClasses({ variant: 'outline', size: 'sm' })}
+        >
+            Open WhatsApp <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+        </a>
+    );
+
+    if (!verified) {
+        return openChat ? (
+            <div className="space-y-2 text-sm text-muted-foreground">
+                <p>
+                    Before requesting a code, send “Hi” to FamilyFund on WhatsApp from the number above so we can reply.
+                </p>
+                {openChat}
+            </div>
+        ) : null;
+    }
+
+    const copy = async () => {
+        if (!state?.code) return;
+        try {
+            await navigator.clipboard.writeText(`LINK ${state.code}`);
+            setCopied(true);
+        } catch {
+            setError('Select and copy the message manually.');
+        }
+    };
+
+    return (
+        <section aria-labelledby="whatsapp-assistant-title" className="space-y-3 border-t border-border pt-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 id="whatsapp-assistant-title" className="flex items-center gap-2 text-sm font-semibold">
+                    <Bot aria-hidden="true" className="h-4 w-4 text-primary" />
+                    WhatsApp Assistant
+                </h3>
+                <span role="status">
+                    {state?.linked && !state.unavailable && <Badge variant="success">Connected</Badge>}
+                    {state?.linked && state.unavailable && <Badge variant="secondary">Paused</Badge>}
+                    {state?.expired && <Badge variant="secondary">Link expired</Badge>}
+                    {pending && !state?.unavailable && <Badge variant="secondary">Waiting for your message</Badge>}
+                </span>
+            </div>
+            {error && <Alert variant="destructive">{error}</Alert>}
+            {!state &&
+                (error ? (
+                    <Button variant="outline" size="sm" onClick={() => void update('GET')}>
+                        Retry
+                    </Button>
+                ) : (
+                    <p className="text-sm text-muted-foreground">Checking connection…</p>
+                ))}
+            {state?.unavailable && <p className="text-sm text-muted-foreground">{state.unavailable}</p>}
+            {state && !state.unavailable && (
+                <div className="space-y-2 text-sm text-muted-foreground">
+                    <p>
+                        Ask about your balance, unpaid months, payments and receipts in{' '}
+                        <strong className="text-foreground">{state.family}</strong>.
+                    </p>
+                    {state.linked ? (
+                        <p>
+                            Send <strong>HELP</strong> for commands, <strong>FAMILIES</strong> to switch or{' '}
+                            <strong>HUMAN</strong> to request a reply from a family officer. Your link expires on{' '}
+                            {new Date(state.expiresAt!).toLocaleDateString(undefined, { dateStyle: 'medium' })}.
+                        </p>
+                    ) : (
+                        <p>
+                            Link for 30 days on a private device. Our AI provider interprets questions written in your
+                            own words. Commands such as BALANCE skip AI. Your chat stays out of the family inbox.
+                            Replies count toward your family’s WhatsApp allowance.
+                        </p>
+                    )}
+                </div>
+            )}
+            {(state?.linked || state?.expired) && (
+                <p className="text-xs text-muted-foreground">
+                    After you disconnect, regular messages go to the family inbox. Reminder settings stay the same.
+                </p>
+            )}
+            {state?.code && (
+                <div className="space-y-3 rounded-lg border border-border bg-muted/40 p-4 text-sm">
+                    <p>
+                        Send this exact message from your verified number to FamilyFund on WhatsApp within 10 minutes.
+                        Never share it with anyone else.
+                    </p>
+                    <div className="flex flex-wrap items-center gap-3">
+                        <code className="select-all font-mono text-lg font-semibold tracking-wide">
+                            LINK {state.code}
+                        </code>
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => void copy()}
+                            leftIcon={copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                        >
+                            {copied ? 'Copied' : 'Copy message'}
+                        </Button>
+                    </div>
+                </div>
+            )}
+            {state && (
+                <div className="flex flex-wrap items-center gap-2">
+                    {(state.linked || state.code) && openChat}
+                    {!state.linked && !state.unavailable && !state.code && (
+                        <Button size="sm" loading={busy} onClick={() => void update('POST')}>
+                            {pending ? 'Get a new code' : 'Get a link code'}
+                        </Button>
+                    )}
+                    {(state.linked || pending || state.expired) && (
+                        <Button variant="outline" size="sm" loading={busy} onClick={() => void update('DELETE')}>
+                            {state.linked || state.expired ? 'Disconnect assistant' : 'Cancel link'}
+                        </Button>
+                    )}
+                </div>
+            )}
+        </section>
+    );
+}
