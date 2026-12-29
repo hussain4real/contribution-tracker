@@ -21,12 +21,12 @@ import (
 	"app/models"
 	"app/services"
 	"app/whatsapp"
+	"app/whatsapp/assistant"
 )
 
 const whatsAppOTPTTL = 10 * time.Minute
 
 // WhatsAppCodeSender delivers a 6-digit OTP to the normalized E.164 phone number.
-// Wire this hook from bootstrap/app.go once the Wave 2 WhatsApp service package is merged.
 var WhatsAppCodeSender func(ctx context.Context, phone, code string) error
 
 type SendWhatsAppCodeForm struct {
@@ -66,6 +66,11 @@ func WhatsAppSendCode(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	client := services.From(r).WhatsApp
+	if WhatsAppCodeSender == nil && (client == nil || client.Config().AccessToken == "" || client.Config().PhoneNumberID == "") {
+		return web.Invalid("whatsapp_phone", "WhatsApp verification is currently unavailable.")
+	}
+
 	n, err := rand.Int(rand.Reader, big.NewInt(900000))
 	if err != nil {
 		return web.Fail(err)
@@ -86,16 +91,12 @@ func WhatsAppSendCode(r *web.Request) *web.Response {
 			_ = cache.Forget(r, key)
 			return web.Invalid("whatsapp_phone", "Could not send verification code. Please check the number and try again.")
 		}
-	} else if svc := services.From(r); svc != nil && svc.WhatsApp != nil {
-		cfg := svc.WhatsApp.Config()
-		if cfg.AccessToken != "" && cfg.PhoneNumberID != "" {
-			body := fmt.Sprintf("Your FamilyFund verification code is %s. It expires in 10 minutes.", code)
-			uid := user.ID
-			res := svc.WhatsApp.Send(r, whatsapp.NormalisePhone(form.WhatsappPhone), whatsapp.NewTextMessage(body), user.CurrentFamilyID, &uid)
-			if !res.Success {
-				_ = cache.Forget(r, key)
-				return web.Invalid("whatsapp_phone", "Could not send verification code. Please check the number and try again.")
-			}
+	} else {
+		body := fmt.Sprintf("Your FamilyFund verification code is %s. It expires in 10 minutes.", code)
+		res := client.SendPrivateText(r, whatsapp.NormalisePhone(form.WhatsappPhone), body, user.CurrentFamilyID)
+		if !res.Success {
+			_ = cache.Forget(r, key)
+			return web.Invalid("whatsapp_phone", "Could not send verification code. Message FamilyFund on WhatsApp first, then try again.")
 		}
 	}
 
@@ -122,10 +123,7 @@ func WhatsAppVerify(r *web.Request) *web.Response {
 	}
 
 	now := date.Now(r).UTC()
-	if err := model.Update(r, user, db.Values{
-		"whatsapp_phone":       cached.Phone,
-		"whatsapp_verified_at": now,
-	}); err != nil {
+	if err := updateWhatsAppPhone(r, user, &cached.Phone, &now); err != nil {
 		return web.Fail(err)
 	}
 
@@ -139,10 +137,7 @@ func WhatsAppVerify(r *web.Request) *web.Response {
 
 func WhatsAppDestroy(r *web.Request) *web.Response {
 	user := r.User[models.User]()
-	if err := model.Update(r, user, db.Values{
-		"whatsapp_phone":       nil,
-		"whatsapp_verified_at": nil,
-	}); err != nil {
+	if err := updateWhatsAppPhone(r, user, nil, nil); err != nil {
 		return web.Fail(err)
 	}
 
@@ -156,4 +151,16 @@ func WhatsAppDestroy(r *web.Request) *web.Response {
 
 func whatsAppOTPCacheKey(userID int64) string {
 	return fmt.Sprintf("whatsapp_otp:%d", userID)
+}
+
+func updateWhatsAppPhone(ctx context.Context, user *models.User, phone *string, verifiedAt *time.Time) error {
+	return db.Transaction(ctx, func(ctx context.Context) error {
+		if err := model.Update(ctx, user, db.Values{
+			"whatsapp_phone":       phone,
+			"whatsapp_verified_at": verifiedAt,
+		}); err != nil {
+			return err
+		}
+		return assistant.Disconnect(ctx, user.ID)
+	})
 }

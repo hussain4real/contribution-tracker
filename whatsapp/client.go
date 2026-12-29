@@ -38,6 +38,7 @@ type Config struct {
 	BaseURL            string
 	APIVersion         string
 	PhoneNumberID      string
+	DisplayPhone       string
 	BusinessAccountID  string
 	AccessToken        string
 	WebhookVerifyToken string
@@ -68,6 +69,7 @@ func ConfigFromEnv() Config {
 		BaseURL:            strings.TrimRight(baseURL, "/"),
 		APIVersion:         apiVersion,
 		PhoneNumberID:      os.Getenv("WHATSAPP_PHONE_NUMBER_ID"),
+		DisplayPhone:       os.Getenv("WHATSAPP_DISPLAY_PHONE"),
 		BusinessAccountID:  os.Getenv("WHATSAPP_BUSINESS_ACCOUNT_ID"),
 		AccessToken:        os.Getenv("WHATSAPP_ACCESS_TOKEN"),
 		WebhookVerifyToken: os.Getenv("WHATSAPP_WEBHOOK_VERIFY_TOKEN"),
@@ -186,6 +188,13 @@ func (c *Client) SendText(ctx context.Context, to, body string) SendResult {
 	return c.Send(ctx, to, NewTextMessage(body), nil, nil)
 }
 
+// Retain only delivery and quota metadata for private replies and verification codes.
+func (c *Client) SendPrivateText(ctx context.Context, to, body string, familyID *int64) SendResult {
+	message := NewTextMessage(body)
+	message.private = true
+	return c.Send(ctx, to, message, familyID, nil)
+}
+
 func (c *Client) SendInvitation(ctx context.Context, to, familyName, roleLabel, acceptURL string) SendResult {
 	if c.cfg.Invitation.Name == "" {
 		slog.WarnContext(ctx, "WhatsApp invitation template is not configured")
@@ -285,8 +294,12 @@ func (c *Client) recordOutbound(ctx context.Context, to string, message Message,
 		row.ErrorMessage = &res.Error
 	}
 
+	if message.private {
+		row.Type = models.WhatsAppPrivate
+		row.From, row.To, row.Body, row.Payload, row.ErrorMessage = nil, nil, nil, nil, nil
+	}
 	if err := model.Create(ctx, &row); err != nil {
-		slog.WarnContext(ctx, "Failed to record outbound WhatsApp message", "to", to, "error", err)
+		slog.WarnContext(ctx, "Failed to record outbound WhatsApp message", "error", err)
 	}
 }
 

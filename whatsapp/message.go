@@ -3,6 +3,7 @@ package whatsapp
 import "errors"
 
 type Message struct {
+	private      bool
 	Kind         string   `json:"kind"`
 	TextBody     string   `json:"text_body,omitempty"`
 	TemplateName string   `json:"template_name,omitempty"`

@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"go.laravel.com/config"
+	"go.laravel.com/crypt"
 	"go.laravel.com/queue"
 	"go.laravel.com/web"
 
@@ -76,7 +77,11 @@ func WhatsAppHandle(r *web.Request) *web.Response {
 		return web.JSON(map[string]string{"message": "Ignored"})
 	}
 
-	if _, err := queue.Dispatch(r, jobs.ProcessWhatsAppWebhook{Payload: payload}); err != nil {
+	encrypted, err := crypt.Encrypt(r, payload)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if _, err := queue.Dispatch(r, jobs.ProcessWhatsAppWebhook{EncryptedPayload: encrypted}); err != nil {
 		return web.Fail(err)
 	}
 

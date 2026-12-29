@@ -136,7 +136,7 @@ func TestWhatsAppWebhookVerifyAndSignatureCheck(t *testing.T) {
 		AssertOK()
 
 	queued.AssertPushed(func(job queuetest.Job[jobs.ProcessWhatsAppWebhook]) bool {
-		return job.Job.Payload["object"] == "whatsapp_business_account"
+		return job.Job.EncryptedPayload != "" && len(job.Job.Payload) == 0
 	})
 }
 

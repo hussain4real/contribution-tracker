@@ -277,7 +277,7 @@ func WhatsAppQuotaError(ctx context.Context, family *models.Family) (*string, er
 	used, err := db.Table("whatsapp_messages").
 		WhereEq("family_id", family.ID).
 		WhereEq("direction", "outbound").
-		WhereEq("status", "sent").
+		WhereIn("status", []string{"sent", "delivered", "read"}).
 		Where("created_at", ">=", monthStart).
 		Count(ctx)
 	if err != nil {

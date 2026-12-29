@@ -79,6 +79,7 @@ export const routes = {
             destroy: () => '/settings/profile',
         },
         whatsapp: {
+            assistant: () => '/settings/whatsapp/assistant',
             sendCode: () => '/settings/whatsapp/send-code',
             verify: () => '/settings/whatsapp/verify',
             destroy: () => '/settings/whatsapp',
