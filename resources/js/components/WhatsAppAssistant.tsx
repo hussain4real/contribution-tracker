@@ -154,7 +154,7 @@ export function WhatsAppAssistant({ userId, verified }: { userId: number; verifi
                 <span role="status">
                     {state?.linked && !state.unavailable && <Badge variant="success">Connected</Badge>}
                     {state?.linked && state.unavailable && <Badge variant="secondary">Paused</Badge>}
-                    {state?.expired && <Badge variant="secondary">Link expired</Badge>}
+                    {state?.expired && <Badge variant="secondary">Code expired</Badge>}
                     {pending && !state?.unavailable && <Badge variant="secondary">Waiting for your message</Badge>}
                 </span>
             </div>
@@ -177,19 +177,24 @@ export function WhatsAppAssistant({ userId, verified }: { userId: number; verifi
                     {state.linked ? (
                         <p>
                             Send <strong>HELP</strong> for commands, <strong>FAMILIES</strong> to switch or{' '}
-                            <strong>HUMAN</strong> to request a reply from a family officer. Your link expires on{' '}
-                            {new Date(state.expiresAt!).toLocaleDateString(undefined, { dateStyle: 'medium' })}.
+                            <strong>HUMAN</strong> to request a reply from a family officer.
                         </p>
                     ) : (
                         <p>
-                            Link for 30 days on a private device. Our AI provider interprets questions written in your
-                            own words. Commands such as BALANCE skip AI. Your chat stays out of the family inbox.
-                            Replies count toward your family’s WhatsApp allowance.
+                            Only link a private device. Our AI provider interprets questions written in your own words.
+                            Commands such as BALANCE skip AI. Your chat stays out of the family inbox. Replies count
+                            toward your family’s WhatsApp allowance.
                         </p>
                     )}
                 </div>
             )}
-            {(state?.linked || state?.expired) && (
+            {state && (state.linked || !state.unavailable) && (
+                <p className="text-sm text-muted-foreground">
+                    Once linked, you stay connected until you send <strong>UNLINK</strong>, disconnect here or change
+                    your WhatsApp number.
+                </p>
+            )}
+            {(state?.linked || pending || state?.expired) && (
                 <p className="text-xs text-muted-foreground">
                     After you disconnect, regular messages go to the family inbox. Reminder settings stay the same.
                 </p>
@@ -225,7 +230,7 @@ export function WhatsAppAssistant({ userId, verified }: { userId: number; verifi
                     )}
                     {(state.linked || pending || state.expired) && (
                         <Button variant="outline" size="sm" loading={busy} onClick={() => void update('DELETE')}>
-                            {state.linked || state.expired ? 'Disconnect assistant' : 'Cancel link'}
+                            {state.linked ? 'Disconnect assistant' : 'Cancel link'}
                         </Button>
                     )}
                 </div>
