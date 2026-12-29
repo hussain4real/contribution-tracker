@@ -36,39 +36,40 @@ type WhatsAppQuestion struct {
 }
 
 // The model can only select a personal lookup. No ledger data, tools or conversation history enter the prompt.
-func WhatsAppAnswer(ctx context.Context, member *models.FamilyMembership, text string) (string, error) {
+func InterpretWhatsApp(ctx context.Context, member *models.FamilyMembership, text string) (WhatsAppQuestion, error) {
 	command := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(text), "/"))
-	question := WhatsAppQuestion{Intent: command}
 	switch command {
 	case "help", "menu", "hi", "hello", "":
-		return WhatsAppHelp, nil
+		return WhatsAppQuestion{Intent: "help"}, nil
 	case "balance", "dues", "payments", "receipt":
-	default:
-		if parts := receiptCommand.FindStringSubmatch(command); parts != nil {
-			question.Intent = "receipt"
-			question.Receipt, _ = strconv.ParseInt(parts[1], 10, 64)
-			if question.Receipt == 0 {
-				return "Use a positive receipt number, for example RECEIPT 42.", nil
-			}
-		} else {
-			if sensitiveInput.MatchString(text) {
-				return "For your privacy, keep codes, passwords and card numbers out of chat. Send HELP for the available commands.", nil
-			}
-			quota, err := plans.AIQuotaError(ctx, member.Family)
-			if err != nil {
-				return "", err
-			}
-			if quota != nil {
-				return "The monthly AI limit has been reached. You can still use the commands below.\n\n" + WhatsAppHelp, nil
-			}
-			question, err = classifyWhatsApp(ctx, member, text)
-			if err != nil {
-				slog.WarnContext(ctx, "WhatsApp question classification unavailable")
-				return "I couldn't interpret your question just now. Try a command below.\n\n" + WhatsAppHelp, nil
-			}
-		}
+		return WhatsAppQuestion{Intent: command}, nil
 	}
+	if parts := receiptCommand.FindStringSubmatch(command); parts != nil {
+		number, _ := strconv.ParseInt(parts[1], 10, 64)
+		if number == 0 {
+			return WhatsAppQuestion{Intent: "invalid_receipt"}, nil
+		}
+		return WhatsAppQuestion{Intent: "receipt", Receipt: number}, nil
+	}
+	if sensitiveInput.MatchString(text) {
+		return WhatsAppQuestion{Intent: "privacy"}, nil
+	}
+	quota, err := plans.AIQuotaError(ctx, member.Family)
+	if err != nil {
+		return WhatsAppQuestion{}, err
+	}
+	if quota != nil {
+		return WhatsAppQuestion{Intent: "quota"}, nil
+	}
+	question, err := classifyWhatsApp(ctx, member, text)
+	if err != nil {
+		slog.WarnContext(ctx, "WhatsApp question classification unavailable")
+		return WhatsAppQuestion{Intent: "unavailable"}, nil
+	}
+	return question, nil
+}
 
+func (question WhatsAppQuestion) Answer(ctx context.Context, member *models.FamilyMembership) (string, error) {
 	if question.Year < 0 || question.Year > 9998 || (question.Year > 0 && question.Year < 1900) ||
 		question.Month < 0 || question.Month > 12 || (question.Month != 0 && question.Year == 0) || question.Receipt < 0 {
 		return WhatsAppHelp, nil
@@ -78,6 +79,14 @@ func WhatsAppAnswer(ctx context.Context, member *models.FamilyMembership, text s
 		return personalContributions(ctx, member, question)
 	case "payments", "receipt":
 		return personalPayments(ctx, member, question)
+	case "invalid_receipt":
+		return "Use a positive receipt number, for example RECEIPT 42.", nil
+	case "privacy":
+		return "For your privacy, keep codes, passwords and card numbers out of chat. Send HELP for the available commands.", nil
+	case "quota":
+		return "The monthly AI limit has been reached. You can still use the commands below.\n\n" + WhatsAppHelp, nil
+	case "unavailable":
+		return "I couldn't interpret your question just now. Try a command below.\n\n" + WhatsAppHelp, nil
 	default:
 		return WhatsAppHelp, nil
 	}

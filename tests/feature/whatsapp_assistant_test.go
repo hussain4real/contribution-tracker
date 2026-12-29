@@ -18,10 +18,12 @@ import (
 	"go.laravel.com/httpclienttest"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
+	"go.laravel.com/queuetest"
 
 	"app/agents"
 	"app/enums"
 	"app/features"
+	"app/jobs"
 	"app/models"
 	"app/tests"
 	"app/whatsapp/assistant"
@@ -42,7 +44,7 @@ type assistantFixture struct {
 	member *models.FamilyMembership
 }
 
-func newAssistantFixture(t *testing.T) assistantFixture {
+func newAssistantFixture(t *testing.T, replies ...httpclienttest.Answer) assistantFixture {
 	t.Helper()
 	client := tests.New(t, laraveltest.Env(map[string]string{
 		"APP_URL":     "https://familyfund.test",
@@ -52,9 +54,9 @@ func newAssistantFixture(t *testing.T) assistantFixture {
 		"WHATSAPP_ACCESS_TOKEN": "test-only", "WHATSAPP_APP_SECRET": waSecret, "WHATSAPP_DISPLAY_PHONE": "+1 555 0100 111",
 	}))
 	ctx := client.Context()
-	api := httpclienttest.New(client).Respond("graph.test/*/456/messages", httpclienttest.AnswerFunc(func(_ *httpclienttest.Request) httpclienttest.Answer {
+	api := httpclienttest.New(client).Respond("graph.test/*/456/messages", httpclienttest.NewSequence(replies...).WhenEmpty(httpclienttest.AnswerFunc(func(_ *httpclienttest.Request) httpclienttest.Answer {
 		return httpclienttest.JSON(map[string]any{"messages": []map[string]string{{"id": nextSeq("outgoing")}}})
-	}))
+	})))
 	fake := aitest.New(client).PreventStrayPrompts()
 	if err := features.ActivateForEveryone(ctx, features.AiAssistant); err != nil {
 		t.Fatal(err)
@@ -109,6 +111,87 @@ func (f assistantFixture) inbound(t *testing.T, id, from, phoneID, body string, 
 func (f assistantFixture) send(t *testing.T, body string) string {
 	t.Helper()
 	return f.inbound(t, nextSeq("incoming"), waPhone, "456", body, f.client.Now())
+}
+
+func (f assistantFixture) queuedMessage(t *testing.T, body string) jobs.ProcessWhatsAppWebhook {
+	t.Helper()
+	queued := queuetest.New(f.client)
+	f.inbound(t, "retry-me", waPhone, "456", body, f.client.Now())
+	var job jobs.ProcessWhatsAppWebhook
+	queued.AssertPushed(func(pushed queuetest.Job[jobs.ProcessWhatsAppWebhook]) bool {
+		job = pushed.Job
+		return job.EncryptedPayload != "" && len(job.Payload) == 0
+	})
+	return job
+}
+
+func TestWhatsAppAssistantRetriesOnlyUnfinishedReplies(t *testing.T) {
+	for _, command := range []string{"LINK", "BALANCE", "HUMAN", "UNLINK", "What do I owe?"} {
+		t.Run(command, func(t *testing.T) {
+			sent := httpclienttest.JSON(map[string]any{"messages": []map[string]string{{"id": "connected"}}})
+			f := newAssistantFixture(t, sent, httpclienttest.Status(503))
+			ctx := f.client.Context()
+			body := command
+			if command == "LINK" {
+				code := f.code(t)
+				body = "LINK 999999"
+				if code == "999999" {
+					body = "LINK 000000"
+				}
+				f.send(t, "HELP")
+			} else {
+				f.connect(t)
+			}
+			if command == "What do I owe?" {
+				f.ai.Respond(aitest.Structured(agents.WhatsAppQuestion{Intent: "balance"}))
+			}
+			job := f.queuedMessage(t, body)
+			if err := job.Handle(ctx); err == nil {
+				t.Fatal("a failed private reply must return a retryable error")
+			}
+			row, err := model.Query[models.WhatsAppMessage]().WhereEq("wa_message_id", "retry-me").First(ctx)
+			if err != nil || row.PendingReply == nil || strings.Contains(*row.PendingReply, body) {
+				t.Fatal("expected encrypted pending delivery", err)
+			}
+			for range 2 {
+				if err := job.Handle(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f.api.AssertSentCount(3)
+			if command == "What do I owe?" {
+				f.ai.AssertPromptedCount(1)
+			}
+			f.client.AssertDatabaseHas("whatsapp_messages", db.Values{"wa_message_id": "retry-me", "pending_assistant_reply": nil})
+			if command == "LINK" {
+				f.client.AssertDatabaseHas("whatsapp_assistant_links", db.Values{"user_id": f.user.ID, "attempts": 1})
+			}
+			if command == "HUMAN" {
+				count, err := db.Table("whatsapp_messages").WhereEq("type", "text").WhereEq("direction", "inbound").Count(ctx)
+				if err != nil || count != 1 {
+					t.Fatal("expected one contact request", count, err)
+				}
+			}
+		})
+	}
+}
+
+func TestWhatsAppAssistantDropsFailedReplyWhenDisconnectedBeforeRetry(t *testing.T) {
+	f := newAssistantFixture(t, httpclienttest.Status(200), httpclienttest.Status(503))
+	f.connect(t)
+	ctx := f.client.Context()
+	job := f.queuedMessage(t, "BALANCE")
+	if err := job.Handle(ctx); err == nil {
+		t.Fatal("expected the temporary send failure")
+	}
+	if err := assistant.Disconnect(ctx, f.user.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := job.Handle(ctx); err != nil {
+		t.Fatal(err)
+	}
+	f.api.AssertSentCount(2)
+	f.client.AssertDatabaseHas("whatsapp_messages", db.Values{"wa_message_id": "retry-me", "pending_assistant_reply": nil, "body": nil})
 }
 
 func (f assistantFixture) connect(t *testing.T) {

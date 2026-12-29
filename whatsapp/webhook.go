@@ -16,6 +16,7 @@ type Inbound struct {
 	ID, From, Type, Text      string
 	BusinessID, PhoneNumberID string
 	SentAt                    time.Time
+	ReplyPending              bool
 }
 
 type PrivateHandler func(context.Context, Inbound) (bool, error)
@@ -126,12 +127,14 @@ func recordInboundMessage(ctx context.Context, businessID, phoneNumberID string,
 		msgType = "unknown"
 	}
 
+	var replyPending bool
 	if waID != "" {
-		exists, err := model.Query[models.WhatsAppMessage]().WhereEq("wa_message_id", waID).Exists(ctx)
-		if err != nil {
+		existing, err := model.Query[models.WhatsAppMessage]().Select("id", "pending_assistant_reply").WhereEq("wa_message_id", waID).First[models.WhatsAppMessage](ctx)
+		if err != nil && !db.IsNotFound(err) {
 			return err
 		}
-		if exists {
+		replyPending = existing.PendingReply != nil
+		if err == nil && !replyPending {
 			return nil
 		}
 	}
@@ -153,14 +156,14 @@ func recordInboundMessage(ctx context.Context, businessID, phoneNumberID string,
 		}
 	}
 
-	inbound := Inbound{ID: waID, From: from, Type: msgType, BusinessID: businessID, PhoneNumberID: phoneNumberID}
+	inbound := Inbound{ID: waID, From: from, Type: msgType, BusinessID: businessID, PhoneNumberID: phoneNumberID, ReplyPending: replyPending}
 	if body != nil {
 		inbound.Text = *body
 	}
 	if waTS != nil {
 		inbound.SentAt = *waTS
 	}
-	if handled, err := handle(ctx, inbound); handled || err != nil {
+	if handled, err := handle(ctx, inbound); handled || err != nil || replyPending {
 		return err
 	}
 

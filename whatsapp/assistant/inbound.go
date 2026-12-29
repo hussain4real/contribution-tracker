@@ -38,13 +38,15 @@ type turn struct {
 
 // Handle claims private messages before the shared inbox can save their bodies.
 func Handle(ctx context.Context, message whatsapp.Inbound) (bool, error) {
-	client := services.From(ctx).WhatsApp
-	cfg := client.Config()
+	cfg := services.From(ctx).WhatsApp.Config()
 	if (cfg.PhoneNumberID != "" && message.PhoneNumberID != cfg.PhoneNumberID) ||
 		(cfg.BusinessAccountID != "" && message.BusinessID != cfg.BusinessAccountID) {
 		return true, nil
 	}
 	message.Text = strings.TrimSpace(message.Text)
+	if message.ReplyPending {
+		return true, deliver(ctx, message)
+	}
 	phone := whatsapp.NormalisePhone(message.From)
 	links, err := model.Query[models.WhatsAppAssistantLink]().WhereEq("phone", phone).Limit(2).Get(ctx)
 	if err != nil {
@@ -88,36 +90,15 @@ func Handle(ctx context.Context, message whatsapp.Inbound) (bool, error) {
 			}
 			return err
 		}
-		return t.route(ctx, now)
+		if err := t.route(ctx, now); err != nil || (!t.question && t.reply == "") {
+			return err
+		}
+		return t.saveReply(ctx)
 	})
-	if err != nil {
+	if err != nil || (!t.question && t.reply == "") {
 		return true, err
 	}
-
-	if t.question {
-		t.reply, err = agents.WhatsAppAnswer(ctx, t.member, message.Text)
-		if err != nil {
-			return true, err
-		}
-	}
-	if t.reply == "" || !message.SentAt.After(date.Now(ctx).Add(-24*time.Hour)) {
-		return true, nil
-	}
-	var familyID *int64
-	if t.member != nil {
-		// Permission, verification or workspace may have changed while waiting on AI.
-		current, err := t.stillAuthorized(ctx)
-		if err != nil || !current {
-			return true, err
-		}
-		familyID = &t.member.FamilyID
-		t.reply = t.member.Family.Name + "\n\n" + t.reply
-	}
-	result := client.SendPrivateText(ctx, message.From, t.reply, familyID)
-	if !result.Success {
-		return true, errors.New("WhatsApp private reply failed")
-	}
-	return true, nil
+	return true, deliver(ctx, message)
 }
 
 func (t *turn) route(ctx context.Context, now time.Time) error {
@@ -234,21 +215,4 @@ func (t *turn) familyCommand(ctx context.Context, user *models.User, requested s
 	}
 	t.reply = strings.Join(lines, "\n")
 	return nil
-}
-
-func (t *turn) stillAuthorized(ctx context.Context) (bool, error) {
-	link, err := model.Query[models.WhatsAppAssistantLink]().WhereEq("id", t.link.ID).
-		WhereEq("family_id", t.member.FamilyID).WhereNotNull("linked_at").WhereGt("expires_at", date.Now(ctx)).First(ctx)
-	if db.IsNotFound(err) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	user, err := verifiedOwner(ctx, t.message.From)
-	if err != nil || !matches(&link, user) {
-		return false, err
-	}
-	member, err := access(ctx, user, link.FamilyID)
-	return member != nil && member.ID == t.member.ID, err
 }
