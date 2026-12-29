@@ -279,37 +279,9 @@ func Annual(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	cq := model.Query[models.Contribution]().
-		WhereEq("family_id", family.ID).
-		WhereEq("year", year)
-	if branchIDs != nil {
-		if len(branchIDs) == 0 {
-			cq = cq.WhereRaw("1 = 0")
-		} else {
-			cq = cq.WhereIn("branch_id", branchIDs)
-		}
-	}
-	contribs, err := cq.Get(r)
+	contribs, err := finance.AnnualContributions(r, family.ID, year, branchIDs)
 	if err != nil {
 		return web.Fail(err)
-	}
-
-	paidByContrib := make(map[int64]int64, len(contribs))
-	if len(contribs) > 0 {
-		ids := make([]int64, 0, len(contribs))
-		for _, c := range contribs {
-			ids = append(ids, c.ID)
-		}
-		payments, err := model.Query[models.Payment]().
-			Scope(models.Payment{}.Effective).
-			WhereIn("contribution_id", ids).
-			Get(r)
-		if err != nil {
-			return web.Fail(err)
-		}
-		for _, p := range payments {
-			paidByContrib[p.ContributionID] += p.Amount
-		}
 	}
 
 	monthly := make([]map[string]any, 0, 12)
@@ -324,7 +296,7 @@ func Annual(r *web.Request) *web.Response {
 				continue
 			}
 			count++
-			paid := paidByContrib[c.ID]
+			paid := c.TotalPaid()
 			mExp += c.ExpectedAmount
 			mCol += paid
 

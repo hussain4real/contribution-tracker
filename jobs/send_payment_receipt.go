@@ -13,6 +13,7 @@ import (
 	"go.laravel.com/urls"
 
 	"app/campaigns"
+	"app/finance"
 	"app/mails"
 	"app/models"
 	"app/paystack"
@@ -31,6 +32,7 @@ func init() {
 	}
 	paystack.RegisterPaymentReceiptDispatcher(dispatch)
 	campaigns.RegisterPaymentReceiptDispatcher(dispatch)
+	finance.RegisterPaymentReceiptDispatcher(dispatch)
 }
 
 type SendPaymentReceipt struct {

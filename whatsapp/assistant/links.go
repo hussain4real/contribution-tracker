@@ -35,6 +35,7 @@ type Status struct {
 	BusinessPhone string     `json:"businessPhone,omitempty"`
 	Family        string     `json:"family,omitempty"`
 	Linked        bool       `json:"linked"`
+	Treasurer     bool       `json:"treasurer"`
 	Expired       bool       `json:"expired,omitempty"`
 	ExpiresAt     *time.Time `json:"expiresAt,omitempty"`
 	Unavailable   string     `json:"unavailable,omitempty"`
@@ -88,6 +89,7 @@ func Profile(ctx context.Context, user *models.User) (Status, error) {
 		return state, nil
 	}
 	state.Family = member.Family.Name
+	state.Treasurer = member.CanReport()
 	state.familyID = member.FamilyID
 	quota, err := plans.WhatsAppQuotaError(ctx, member.Family)
 	if err != nil {
@@ -187,7 +189,7 @@ func matches(link *models.WhatsAppAssistantLink, user *models.User) bool {
 }
 
 // The chat's family is independent of the workspace selected in the browser.
-func access(ctx context.Context, user *models.User, familyID int64) (*models.FamilyMembership, error) {
+func access(ctx context.Context, user *models.User, familyID int64) (*agents.WhatsAppMember, error) {
 	if familyID == 0 {
 		return nil, nil
 	}
@@ -205,5 +207,5 @@ func access(ctx context.Context, user *models.User, familyID int64) (*models.Fam
 	if err != nil || !plans.AllowsStrict(ent, plans.WhatsappMessaging) || !plans.AllowsStrict(ent, plans.AiAssistant) {
 		return nil, err
 	}
-	return member, nil
+	return agents.NewWhatsAppMember(ctx, member, ent)
 }

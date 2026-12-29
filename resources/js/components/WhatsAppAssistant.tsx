@@ -8,6 +8,7 @@ interface LinkStatus {
     businessPhone?: string;
     family?: string;
     linked: boolean;
+    treasurer: boolean;
     expired?: boolean;
     expiresAt?: string;
     unavailable?: string;
@@ -174,6 +175,12 @@ export function WhatsAppAssistant({ userId, verified }: { userId: number; verifi
                         Ask about your balance, unpaid months, payments and receipts in{' '}
                         <strong className="text-foreground">{state.family}</strong>.
                     </p>
+                    {state.treasurer && (
+                        <p>
+                            Send <strong>SUMMARY</strong> for this month’s contributions or <strong>REPORT</strong> for
+                            the monthly report. Your role determines which details you can see.
+                        </p>
+                    )}
                     {state.linked ? (
                         <p>
                             Send <strong>HELP</strong> for commands, <strong>FAMILIES</strong> to switch or{' '}

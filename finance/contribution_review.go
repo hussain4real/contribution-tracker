@@ -200,3 +200,18 @@ func emptyReviewSummary() ContributionReviewSummary {
 		},
 	}
 }
+
+// AnnualContributions returns the recorded obligations and effective payments used by the annual report.
+func AnnualContributions(ctx context.Context, familyID int64, year int, branchIDs []int64) ([]models.Contribution, error) {
+	q := model.Query[models.Contribution]().
+		WhereEq("family_id", familyID).
+		WhereEq("year", year).
+		With("payments")
+	if branchIDs != nil {
+		if len(branchIDs) == 0 {
+			return nil, nil
+		}
+		q = q.WhereIn("branch_id", branchIDs)
+	}
+	return q.Get(ctx)
+}
