@@ -25,6 +25,7 @@ type pendingReply struct {
 	VerifiedAt                             time.Time
 	Notice                                 string
 	Question                               *agents.WhatsAppQuestion
+	Guard                                  *transactionGuard
 }
 
 func (t *turn) saveReply(ctx context.Context) error {
@@ -91,19 +92,8 @@ func (p pendingReply) send(ctx context.Context, message whatsapp.Inbound) error 
 			return err
 		}
 		if body == "" {
-			if p.Question == nil {
-				question, err := agents.InterpretWhatsApp(ctx, member, message.Text)
-				if err != nil {
-					return err
-				}
-				// Retry the lookup against fresh data without charging a second AI request.
-				p.Question = &question
-				if err := p.save(ctx, message.ID); err != nil {
-					return err
-				}
-			}
-			body, err = p.Question.Answer(ctx, member)
-			if err != nil {
+			body, err = p.answer(ctx, member, message)
+			if err != nil || body == "" {
 				return err
 			}
 			// The link, permissions or branch assignments can change during classification and lookup.
@@ -112,6 +102,12 @@ func (p pendingReply) send(ctx context.Context, message whatsapp.Inbound) error 
 				return err
 			}
 			member = fresh
+		}
+		if p.Guard != nil {
+			ok, err := p.Guard.valid(ctx, member, p.LinkID)
+			if err != nil || !ok {
+				return err
+			}
 		}
 		familyID = &member.FamilyID
 		body = "🏠 *" + agents.WhatsAppLabel(member.Family.Name) + "*\n\n" + body
@@ -125,6 +121,27 @@ func (p pendingReply) send(ctx context.Context, message whatsapp.Inbound) error 
 	return nil
 }
 
+func (p *pendingReply) answer(ctx context.Context, member *agents.WhatsAppMember, message whatsapp.Inbound) (string, error) {
+	if action, ok := transactionCommand(message, member.Family.Currency); ok {
+		return p.transaction(ctx, member, message, action)
+	}
+	if p.Question == nil {
+		question, err := agents.InterpretWhatsApp(ctx, member, message.Text)
+		if err != nil {
+			return "", err
+		}
+		// Retry the lookup against fresh data without charging a second AI request.
+		p.Question = &question
+		if err := p.save(ctx, message.ID); err != nil {
+			return "", err
+		}
+	}
+	if action, ok := suggestedAction(*p.Question, message, member.Family.Currency); ok {
+		return p.transaction(ctx, member, message, action)
+	}
+	return p.Question.Answer(ctx, member)
+}
+
 func (p pendingReply) currentMember(ctx context.Context, from string) (*agents.WhatsAppMember, error) {
 	link, err := model.Query[models.WhatsAppAssistantLink]().WhereEq("id", p.LinkID).
 		WhereEq("family_id", p.FamilyID).WhereNotNull("linked_at").First(ctx)
@@ -135,7 +152,7 @@ func (p pendingReply) currentMember(ctx context.Context, from string) (*agents.W
 		return nil, err
 	}
 	user, err := verifiedOwner(ctx, from)
-	if err != nil || !matches(&link, user) {
+	if err != nil || !matches(&link, user) || !p.VerifiedAt.Equal(link.VerifiedAt) {
 		return nil, err
 	}
 	member, err := access(ctx, user, link.FamilyID)

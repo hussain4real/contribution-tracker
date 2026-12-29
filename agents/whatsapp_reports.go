@@ -11,7 +11,7 @@ import (
 	"app/finance"
 )
 
-func (m *WhatsAppMember) money(amount int64) string {
+func (m *WhatsAppMember) Money(amount int64) string {
 	return formatCurrency(amount, WhatsAppLabel(familyCurrency(m.Family)))
 }
 
@@ -31,7 +31,7 @@ func (m *WhatsAppMember) fundBalance(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return "🏦 *Fund balance*" + branchNote(m.branches) + "\n\n*" + m.money(balance) +
+	return "🏦 *Fund balance*" + branchNote(m.branches) + "\n\n*" + m.Money(balance) +
 		"*\n_All posted payments and campaign receipts, plus adjustments, less expenses. Reversals excluded._\n\n🔗 *Open dashboard*\n" + link, nil
 }
 
@@ -90,9 +90,9 @@ func (m *WhatsAppMember) contributionReport(ctx context.Context, q WhatsAppQuest
 	lines := []string{
 		"📊 *" + title + " · " + label + "*" + branchNote(m.reportBranches),
 		"\n*Contributions due in " + label + "*",
-		"Expected · " + m.money(expected),
-		"Collected · " + m.money(collected),
-		"Outstanding · *" + m.money(outstanding) + "*",
+		"Expected · " + m.Money(expected),
+		"Collected · " + m.Money(collected),
+		"Outstanding · *" + m.Money(outstanding) + "*",
 		note,
 	}
 	if q.Intent == "report" && m.activity {
@@ -101,11 +101,11 @@ func (m *WhatsAppMember) contributionReport(ctx context.Context, q WhatsAppQuest
 			return "", err
 		}
 		lines = append(lines, "\n🏦 *Fund activity by posting date*",
-			"Opening balance · "+m.money(flow.OpeningBalance),
-			"Payments and campaigns · "+m.money(flow.Received),
-			"Adjustments · "+m.money(flow.Adjustments),
-			"Expenses · "+m.money(flow.Expenses),
-			"Closing balance · *"+m.money(flow.ClosingBalance)+"*")
+			"Opening balance · "+m.Money(flow.OpeningBalance),
+			"Payments and campaigns · "+m.Money(flow.Received),
+			"Adjustments · "+m.Money(flow.Adjustments),
+			"Expenses · "+m.Money(flow.Expenses),
+			"Closing balance · *"+m.Money(flow.ClosingBalance)+"*")
 	}
 	return strings.Join(lines, "\n") + "\n\n🔗 *Sign in for the contribution report*\n" + link, nil
 }

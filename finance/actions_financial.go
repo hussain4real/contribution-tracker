@@ -288,6 +288,18 @@ func CorrectFundAdjustment(ctx context.Context, original *models.FundAdjustment,
 
 // ApprovePaymentProof approves a pending payment proof, creates its PaymentBatch (or campaign allocation), and audits it.
 func ApprovePaymentProof(ctx context.Context, proof *models.PaymentProof, reviewer *models.User) (*models.PaymentBatch, error) {
+	return approvePaymentProof(ctx, proof, reviewer, nil)
+}
+
+// ApproveReviewedProof also checks the contribution allocation shown before confirmation.
+func ApproveReviewedProof(ctx context.Context, proof *models.PaymentProof, reviewer *models.User, allocations []AllocationLine) (*models.PaymentBatch, error) {
+	if len(allocations) == 0 {
+		return nil, errors.New("review the allocation before approving this proof")
+	}
+	return approvePaymentProof(ctx, proof, reviewer, allocations)
+}
+
+func approvePaymentProof(ctx context.Context, proof *models.PaymentProof, reviewer *models.User, allocations []AllocationLine) (*models.PaymentBatch, error) {
 	var result *models.PaymentBatch
 	err := db.Transaction(ctx, func(ctx context.Context) error {
 		lockedProof, err := model.Query[models.PaymentProof]().
@@ -298,6 +310,9 @@ func ApprovePaymentProof(ctx context.Context, proof *models.PaymentProof, review
 			First(ctx)
 		if err != nil {
 			return err
+		}
+		if allocations != nil && (lockedProof.TargetType != "contribution" || lockedProof.CampaignObligationID != nil || lockedProof.SubmittedBy == reviewer.ID || lockedProof.FamilyID != proof.FamilyID) {
+			return errors.New("the proof is not eligible for this review")
 		}
 		if lockedProof.Status == enums.PaymentProofStatusApproved && lockedProof.PaymentBatchID != nil {
 			batch, err := model.Query[models.PaymentBatch]().WhereEq("id", *lockedProof.PaymentBatchID).First(ctx)
@@ -361,16 +376,17 @@ func ApprovePaymentProof(ctx context.Context, proof *models.PaymentProof, review
 				return errors.New("payment proof submitter could not be resolved")
 			}
 			batch, err = CreateBatch(ctx, CreateBatchInput{
-				Member:         lockedProof.Submitter,
-				Family:         &family,
-				RecordedBy:     reviewer,
-				Amount:         lockedProof.Amount,
-				PaidAt:         lockedProof.PaidAt,
-				Method:         lockedProof.Method,
-				Source:         enums.PaymentSourceManual,
-				Reference:      lockedProof.Reference,
-				Notes:          notes,
-				IdempotencyKey: fmt.Sprintf("proof:%d", lockedProof.ID),
+				Member:              lockedProof.Submitter,
+				Family:              &family,
+				RecordedBy:          reviewer,
+				Amount:              lockedProof.Amount,
+				PaidAt:              lockedProof.PaidAt,
+				Method:              lockedProof.Method,
+				Source:              enums.PaymentSourceManual,
+				Reference:           lockedProof.Reference,
+				Notes:               notes,
+				IdempotencyKey:      fmt.Sprintf("proof:%d", lockedProof.ID),
+				ExpectedAllocations: allocations,
 			})
 			if err != nil {
 				return err

@@ -17,6 +17,8 @@ type Inbound struct {
 	BusinessID, PhoneNumberID string
 	SentAt                    time.Time
 	ReplyPending              bool
+	Media                     Media
+	Caption                   string
 }
 
 type PrivateHandler func(context.Context, Inbound) (bool, error)
@@ -159,6 +161,13 @@ func recordInboundMessage(ctx context.Context, businessID, phoneNumberID string,
 	inbound := Inbound{ID: waID, From: from, Type: msgType, BusinessID: businessID, PhoneNumberID: phoneNumberID, ReplyPending: replyPending}
 	if body != nil {
 		inbound.Text = *body
+	}
+	if msgType == "image" || msgType == "document" {
+		attachment, _ := msg[msgType].(map[string]any)
+		inbound.Media.ID, _ = attachment["id"].(string)
+		inbound.Media.MimeType, _ = attachment["mime_type"].(string)
+		inbound.Media.SHA256, _ = attachment["sha256"].(string)
+		inbound.Caption, _ = attachment["caption"].(string)
 	}
 	if waTS != nil {
 		inbound.SentAt = *waTS
