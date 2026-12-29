@@ -155,12 +155,24 @@ func whatsAppOTPCacheKey(userID int64) string {
 
 func updateWhatsAppPhone(ctx context.Context, user *models.User, phone *string, verifiedAt *time.Time) error {
 	return db.Transaction(ctx, func(ctx context.Context) error {
-		if err := model.Update(ctx, user, db.Values{
-			"whatsapp_phone":       phone,
-			"whatsapp_verified_at": verifiedAt,
-		}); err != nil {
+		current, err := model.Query[models.User]().WhereEq("id", user.ID).LockForUpdate().First(ctx)
+		if err != nil {
 			return err
 		}
-		return assistant.Disconnect(ctx, user.ID)
+		if phone != nil && verifiedAt != nil && current.HasVerifiedWhatsApp() &&
+			whatsapp.NormalisePhone(*current.WhatsappPhone) == whatsapp.NormalisePhone(*phone) {
+			// Only refresh a link that matched the previous verified owner.
+			if _, err := db.Table("whatsapp_assistant_links").WhereEq("user_id", current.ID).
+				WhereEq("phone", whatsapp.NormalisePhone(*phone)).WhereEq("verified_at", *current.WhatsappVerifiedAt).
+				Update(ctx, db.Values{"verified_at": *verifiedAt}); err != nil {
+				return err
+			}
+		} else if err := assistant.Disconnect(ctx, current.ID); err != nil {
+			return err
+		}
+		return model.Update(ctx, &current, db.Values{
+			"whatsapp_phone":       phone,
+			"whatsapp_verified_at": verifiedAt,
+		})
 	})
 }

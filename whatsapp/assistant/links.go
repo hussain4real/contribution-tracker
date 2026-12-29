@@ -25,7 +25,6 @@ import (
 
 const (
 	codeTTL     = 10 * time.Minute
-	linkTTL     = 30 * 24 * time.Hour
 	maxAttempts = 5
 )
 
@@ -52,10 +51,12 @@ func Profile(ctx context.Context, user *models.User) (Status, error) {
 	}
 	familyID, _ := user.CurrentFamilyIDOrDefault()
 	if link.ID != 0 && matches(&link, user) {
-		state.Expired = !link.ExpiresAt.After(date.Now(ctx))
+		state.Linked = link.LinkedAt != nil
+		state.Expired = codeExpired(&link, date.Now(ctx))
 		if !state.Expired {
-			state.Linked = link.LinkedAt != nil
-			state.ExpiresAt = &link.ExpiresAt
+			if !state.Linked {
+				state.ExpiresAt = link.ExpiresAt
+			}
 			familyID = link.FamilyID
 		}
 	}
@@ -98,6 +99,10 @@ func Profile(ctx context.Context, user *models.User) (Status, error) {
 	return state, nil
 }
 
+func codeExpired(link *models.WhatsAppAssistantLink, now time.Time) bool {
+	return link.LinkedAt == nil && (link.ExpiresAt == nil || !link.ExpiresAt.After(now) || link.CodeHash == nil || link.Attempts >= maxAttempts)
+}
+
 func Issue(ctx context.Context, userID int64) (Status, error) {
 	var state Status
 	err := db.Transaction(ctx, func(ctx context.Context) error {
@@ -121,17 +126,18 @@ func Issue(ctx context.Context, userID int64) (Status, error) {
 		if err := Disconnect(ctx, userID); err != nil {
 			return err
 		}
+		expiresAt := date.Now(ctx).UTC().Add(codeTTL)
 		link := models.WhatsAppAssistantLink{
 			UserID: userID, FamilyID: state.familyID,
 			Phone: whatsapp.NormalisePhone(*user.WhatsappPhone), VerifiedAt: *user.WhatsappVerifiedAt,
-			CodeHash: &digest, ExpiresAt: date.Now(ctx).UTC().Add(codeTTL),
+			CodeHash: &digest, ExpiresAt: &expiresAt,
 		}
 		if err := model.Create(ctx, &link); err != nil {
 			return err
 		}
 		state.Expired = false
 		state.Code = code
-		state.ExpiresAt = &link.ExpiresAt
+		state.ExpiresAt = link.ExpiresAt
 		return nil
 	})
 	return state, err

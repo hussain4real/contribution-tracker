@@ -17,7 +17,7 @@ type WhatsAppAssistantLink struct {
 	CodeHash   *string    `json:"-" db:"code_hash"`
 	Attempts   int        `json:"-" db:"attempts"`
 	LinkedAt   *time.Time `json:"linked_at" db:"linked_at"`
-	ExpiresAt  time.Time  `json:"expires_at" db:"expires_at"`
+	ExpiresAt  *time.Time `json:"expires_at,omitempty" db:"expires_at"`
 	CreatedAt  time.Time  `json:"created_at" db:"created_at"`
 	UpdatedAt  time.Time  `json:"updated_at" db:"updated_at"`
 }

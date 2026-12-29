@@ -113,7 +113,7 @@ func (p pendingReply) send(ctx context.Context, message whatsapp.Inbound) error 
 			}
 		}
 		familyID = &member.FamilyID
-		body = member.Family.Name + "\n\n" + body
+		body = "🏠 *" + agents.WhatsAppLabel(member.Family.Name) + "*\n\n" + body
 	}
 	if !message.SentAt.After(date.Now(ctx).Add(-24 * time.Hour)) {
 		return nil
@@ -126,7 +126,7 @@ func (p pendingReply) send(ctx context.Context, message whatsapp.Inbound) error 
 
 func (p pendingReply) currentMember(ctx context.Context, from string) (*models.FamilyMembership, error) {
 	link, err := model.Query[models.WhatsAppAssistantLink]().WhereEq("id", p.LinkID).
-		WhereEq("family_id", p.FamilyID).WhereNotNull("linked_at").WhereGt("expires_at", date.Now(ctx)).First(ctx)
+		WhereEq("family_id", p.FamilyID).WhereNotNull("linked_at").First(ctx)
 	if db.IsNotFound(err) {
 		return nil, nil
 	}

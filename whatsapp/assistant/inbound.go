@@ -109,11 +109,11 @@ func (t *turn) route(ctx context.Context, now time.Time) error {
 	}
 	command := strings.ToLower(strings.TrimPrefix(t.message.Text, "/"))
 	if command == "unlink" {
-		t.reply = "WhatsApp Assistant disconnected. Future ordinary messages go to the family inbox. Your reminder preferences are unchanged."
+		t.reply = "🔓 *WhatsApp Assistant disconnected*\n\nRegular messages now go to the family inbox. Your reminder preferences are unchanged."
 		return Disconnect(ctx, user.ID)
 	}
-	if !t.link.ExpiresAt.After(now) {
-		t.reply = "Your link has expired. Send UNLINK to return to the family inbox or get a new code in your profile.\n" + urls.To(ctx, "/settings/profile")
+	if codeExpired(&t.link, now) {
+		t.reply = "⏳ *Link code expired*\n\nGet a new code in your profile, or send *UNLINK* to return to the family inbox.\n" + urls.To(ctx, "/settings/profile")
 		return nil
 	}
 	t.member, err = access(ctx, user, t.link.FamilyID)
@@ -121,8 +121,8 @@ func (t *turn) route(ctx context.Context, now time.Time) error {
 		return err
 	}
 	if t.member == nil {
-		t.reply = "WhatsApp Assistant is no longer available for this family. Check your profile settings.\n" + urls.To(ctx, "/settings/profile")
-		return model.Update(ctx, &t.link, db.Values{"code_hash": nil, "expires_at": now})
+		t.reply = "⏸️ *WhatsApp Assistant paused*\n\nThis family doesn’t currently have access. Check your profile or send *UNLINK* to disconnect.\n" + urls.To(ctx, "/settings/profile")
+		return nil
 	}
 	// A successful switch uses only the destination family's allowance.
 	if t.link.LinkedAt != nil && t.message.Type == "text" && strings.HasPrefix(command, "switch ") {
@@ -141,13 +141,13 @@ func (t *turn) route(ctx context.Context, now time.Time) error {
 	}
 	switch {
 	case t.message.Type != "text":
-		t.reply = "I can only read text messages. Send HELP to see what I can do."
+		t.reply = "💬 *Text messages only*\n\nType your question or send *HELP* to see the commands."
 	case linkCommand.MatchString(t.message.Text) || command == "link" || strings.HasPrefix(command, "link "):
-		t.reply = "Your account is already linked. Send HELP to see what I can do."
+		t.reply = "✅ *You’re already linked*\n\nSend *HELP* for commands or *UNLINK* to disconnect."
 	case command == "families" || command == "switch":
 		return t.familyCommand(ctx, user, "")
 	case command == "human":
-		t.reply = "I asked a family officer to contact you. Your private questions and answers were not shared."
+		t.reply = "🤝 *Contact requested*\n\nI asked a family officer to contact you. Your questions and my replies stayed private."
 		_, err = db.Table("whatsapp_messages").WhereEq("wa_message_id", t.message.ID).Update(ctx, db.Values{
 			"type": "text", "from": t.message.From, "to": t.message.PhoneNumberID,
 			"user_id": user.ID, "family_id": t.member.FamilyID,
@@ -155,7 +155,7 @@ func (t *turn) route(ctx context.Context, now time.Time) error {
 		})
 		return err
 	case utf8.RuneCountInString(t.message.Text) > 600:
-		t.reply = "Please ask one short question at a time, up to 600 characters."
+		t.reply = "✏️ *Please shorten your message*\n\nAsk one question at a time, up to 600 characters."
 	default:
 		t.question = true
 	}
@@ -165,26 +165,22 @@ func (t *turn) route(ctx context.Context, now time.Time) error {
 func (t *turn) connect(ctx context.Context, now time.Time) error {
 	parts := linkCommand.FindStringSubmatch(t.message.Text)
 	if parts == nil {
-		t.reply = "To connect, send LINK followed by the six-digit code from your FamilyFund profile."
-		return nil
-	}
-	if t.link.CodeHash == nil || t.link.Attempts >= maxAttempts {
-		t.reply = "Get a new code in your FamilyFund profile before trying again."
+		t.reply = "🔗 *Connect WhatsApp Assistant*\n\nSend *LINK* followed by the six-digit code from your FamilyFund profile."
 		return nil
 	}
 	if !hash.Check(parts[1], *t.link.CodeHash) {
-		t.reply = "That code didn't match. Check your FamilyFund profile and try again."
+		t.reply = "⚠️ *That code didn’t match*\n\nCheck the code in your FamilyFund profile and try again."
 		updates := db.Values{"attempts": t.link.Attempts + 1}
 		if t.link.Attempts+1 >= maxAttempts {
 			updates["code_hash"] = nil
 			updates["expires_at"] = now
-			t.reply = "Too many attempts. Get a new code in your FamilyFund profile."
+			t.reply = "🔒 *Too many attempts*\n\nGet a new code in your FamilyFund profile.\n" + urls.To(ctx, "/settings/profile")
 		}
 		return model.Update(ctx, &t.link, updates)
 	}
-	t.reply = "WhatsApp Assistant connected for 30 days. Your questions stay out of the family inbox.\n\n" + agents.WhatsAppHelp
+	t.reply = "✅ *WhatsApp Assistant connected*\n\nYou’ll stay connected until you send *UNLINK*, disconnect in your profile or change your WhatsApp number. Your questions stay out of the family inbox.\n\n" + agents.WhatsAppHelp
 	return model.Update(ctx, &t.link, db.Values{
-		"code_hash": nil, "linked_at": now, "expires_at": now.Add(linkTTL),
+		"code_hash": nil, "linked_at": now, "expires_at": nil,
 	})
 }
 
@@ -194,7 +190,7 @@ func (t *turn) familyCommand(ctx context.Context, user *models.User, requested s
 	if err != nil {
 		return err
 	}
-	lines := []string{"To change the family for this chat, send one of these commands."}
+	lines := []string{"👥 *Your families*\n\nTo switch this chat, send one of these commands.\n"}
 	for _, membership := range memberships {
 		member, err := access(ctx, user, membership.FamilyID)
 		if err != nil {
@@ -207,14 +203,14 @@ func (t *turn) familyCommand(ctx context.Context, user *models.User, requested s
 			if quota, err := plans.WhatsAppQuotaError(ctx, member.Family); err != nil {
 				return err
 			} else if quota != nil {
-				t.reply = "That family has reached its monthly WhatsApp limit."
+				t.reply = "⏸️ *Switch unavailable*\n\nThat family has reached its monthly WhatsApp limit."
 				return nil
 			}
 			t.member = member
-			t.reply = "This chat now uses " + member.Family.Name + ". Your selection in the app is unchanged."
+			t.reply = "✅ *Family switched*\n\nThis chat now uses " + agents.WhatsAppLabel(member.Family.Name) + ". Your selection in the app is unchanged."
 			return model.Update(ctx, &t.link, db.Values{"family_id": member.FamilyID})
 		}
-		lines = append(lines, member.Family.Name+" · SWITCH "+member.Family.Slug)
+		lines = append(lines, "• "+agents.WhatsAppLabel(member.Family.Name)+" · *SWITCH "+member.Family.Slug+"*")
 	}
 	t.reply = strings.Join(lines, "\n")
 	return nil

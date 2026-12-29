@@ -1,8 +1,10 @@
 package migrations_test
 
 import (
+	"fmt"
 	"slices"
 	"testing"
+	"time"
 
 	laravel "go.laravel.com"
 	"go.laravel.com/db"
@@ -100,6 +102,8 @@ func TestMigrationsCreateAllExpectedTables(t *testing.T) {
 		"payment_risk_model_versions",
 		"payment_risk_predictions",
 		"whatsapp_messages",
+		"whatsapp_assistant_links",
+		"whatsapp_assistant_disconnects",
 		"ai_usage_events",
 	}
 
@@ -128,4 +132,46 @@ func TestMigrationsCreateAllExpectedTables(t *testing.T) {
 		}
 		seen[m.Name] = true
 	}
+}
+
+func TestWhatsAppMigrationKeepsOnlyActiveLinksConnected(t *testing.T) {
+	i := slices.IndexFunc(migrations.All, func(m db.Migration) bool {
+		return m.Name == "2026_12_29_130243_make_whatsapp_assistant_links_permanent"
+	})
+	if i < 0 {
+		t.Fatal("missing WhatsApp link migration")
+	}
+	c := laraveltest.New(t, laravel.Options{
+		Drivers: []db.Driver{sqlite.Driver}, Migrations: migrations.All[:i],
+	}, laraveltest.Env(map[string]string{"APP_ENV": "testing", "DATABASE_URL": "sqlite::memory:"}), laraveltest.RefreshDatabase)
+	ctx := c.Context()
+	now := c.Now().UTC().Truncate(time.Second)
+	linked := now.Add(-24 * time.Hour)
+	future, past := now.Add(time.Hour), now.Add(-time.Hour)
+	if err := db.Table("families").Insert(ctx, db.Values{"id": 1, "name": "Demo", "slug": "demo"}); err != nil {
+		t.Fatal(err)
+	}
+	for id, row := range []db.Values{
+		{"linked_at": linked, "expires_at": future},
+		{"linked_at": linked, "expires_at": past},
+		{"code_hash": "pending", "expires_at": future},
+		{"code_hash": "expired", "expires_at": past},
+	} {
+		if err := db.Table("users").Insert(ctx, db.Values{
+			"id": id + 1, "name": "Member", "email": fmt.Sprintf("member%d@example.test", id), "password": "unused",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		row["user_id"], row["family_id"], row["verified_at"], row["phone"] = id+1, 1, linked, fmt.Sprintf("1555010012%d", id)
+		if err := db.Table("whatsapp_assistant_links").Insert(ctx, row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := migrations.All[i].Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	c.AssertDatabaseHas("whatsapp_assistant_links", db.Values{"user_id": 1, "linked_at": linked, "expires_at": nil, "code_hash": nil})
+	c.AssertDatabaseHas("whatsapp_assistant_links", db.Values{"user_id": 2, "linked_at": nil, "expires_at": past, "code_hash": nil})
+	c.AssertDatabaseHas("whatsapp_assistant_links", db.Values{"user_id": 3, "linked_at": nil, "expires_at": future, "code_hash": "pending"})
+	c.AssertDatabaseHas("whatsapp_assistant_links", db.Values{"user_id": 4, "linked_at": nil, "expires_at": past, "code_hash": "expired"})
 }
