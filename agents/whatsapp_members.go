@@ -1,0 +1,154 @@
+package agents
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+
+	"go.laravel.com/model"
+	"go.laravel.com/urls"
+
+	"app/models"
+)
+
+func (m *WhatsAppMember) visibleMembers(ctx context.Context) ([]models.FamilyMembership, error) {
+	q := model.Query[models.FamilyMembership]().
+		WhereEq("family_id", m.FamilyID).
+		WhereNull("archived_at").
+		WhereRaw("user_id IN (SELECT id FROM users WHERE archived_at IS NULL)").
+		With("user")
+	if m.branches != nil {
+		if len(m.branches) == 0 {
+			return nil, nil
+		}
+		q = q.WhereIn("primary_branch_id", m.branches)
+	}
+	return q.Get(ctx)
+}
+
+func (m *WhatsAppMember) scheduledContributions(ctx context.Context, q WhatsAppQuestion, ids []int64) ([]models.Contribution, error) {
+	if len(ids) == 0 || (m.branches != nil && len(m.branches) == 0) {
+		return nil, nil
+	}
+	query := model.Query[models.Contribution]().
+		WhereEq("family_id", m.FamilyID).
+		WhereIn("user_id", ids).
+		WhereEqIf(q.Year != 0, "year", q.Year).
+		WhereEqIf(q.Month != 0, "month", q.Month).
+		With("payments").OrderBy("year").OrderBy("month")
+	if m.branches != nil {
+		query = query.WhereIn("branch_id", m.branches)
+	}
+	return query.Get(ctx)
+}
+
+func (m *WhatsAppMember) memberContributions(ctx context.Context, q WhatsAppQuestion) (string, error) {
+	if !strings.ContainsFunc(q.Member, unicode.IsLetter) || strings.ContainsAny(q.Member, "@0123456789") {
+		return invalidMemberName, nil
+	}
+	members, err := m.visibleMembers(ctx)
+	if err != nil {
+		return "", err
+	}
+	var match *models.FamilyMembership
+	for i := range members {
+		if !nameInQuestion(q.Member, members[i].DisplayName()) {
+			continue
+		}
+		if match != nil {
+			return "👥 *More than one match*\n\nPlease use the full name shown in this family. If the names are identical, check Contributions in FamilyFund.", nil
+		}
+		match = &members[i]
+	}
+	if match == nil {
+		return "🔎 *No matching member*\n\nCheck the name and selected family. Send *FAMILIES* to switch.", nil
+	}
+	rows, err := m.scheduledContributions(ctx, q, []int64{match.UserID})
+	if err != nil {
+		return "", err
+	}
+	heading := "👤 *" + WhatsAppLabel(match.DisplayName()) + "*\nScheduled contributions" + q.period() + branchNote(m.branches)
+	if len(rows) == 0 {
+		return heading + "\n\n_No scheduled contributions found for this period._", nil
+	}
+	var expected, paid, balance int64
+	var unpaid []string
+	for _, row := range rows {
+		expected += row.ExpectedAmount
+		paid += row.TotalPaid()
+		balance += row.RemainingAmount()
+		if row.RemainingAmount() > 0 {
+			unpaid = append(unpaid, row.PeriodLabel())
+		}
+	}
+	lines := []string{heading, "\nExpected · " + m.money(expected), "Paid · " + m.money(paid), "Outstanding · *" + m.money(balance) + "*"}
+	if balance == 0 {
+		lines = append(lines, "✅ *Fully paid*")
+	} else if q.Month == 0 {
+		lines = append(lines, "📅 *Unpaid months* · "+strings.Join(unpaid[:min(6, len(unpaid))], ", "))
+		if len(unpaid) > 6 {
+			lines = append(lines, fmt.Sprintf("_Showing the first 6 of %d unpaid months._", len(unpaid)))
+		}
+	} else {
+		lines = append(lines, "Due · "+rows[0].EffectiveDueDate().Format("2 Jan 2006"))
+	}
+	return strings.Join(lines, "\n"), nil
+}
+
+func (m *WhatsAppMember) unpaidMembers(ctx context.Context, q WhatsAppQuestion) (string, error) {
+	members, err := m.visibleMembers(ctx)
+	if err != nil {
+		return "", err
+	}
+	names := make(map[int64]string, len(members))
+	ids := make([]int64, 0, len(members))
+	for _, member := range members {
+		names[member.UserID] = WhatsAppLabel(member.DisplayName())
+		ids = append(ids, member.UserID)
+	}
+	rows, err := m.scheduledContributions(ctx, q, ids)
+	if err != nil {
+		return "", err
+	}
+	start := time.Date(q.Year, time.Month(q.Month), 1, 0, 0, 0, 0, time.UTC)
+	heading := "📅 *Unpaid contributions · " + start.Format("January 2006") + "*" + branchNote(m.branches)
+	if len(rows) == 0 {
+		return heading + "\n\n_No scheduled contributions found for active members._", nil
+	}
+	var total int64
+	var unpaid []models.Contribution
+	for _, row := range rows {
+		if remaining := row.RemainingAmount(); remaining > 0 {
+			total += remaining
+			unpaid = append(unpaid, row)
+		}
+	}
+	if len(unpaid) == 0 {
+		return heading + "\n\n✅ All scheduled contributions for active members are paid.", nil
+	}
+	slices.SortFunc(unpaid, func(a, b models.Contribution) int {
+		return cmp.Or(cmp.Compare(b.RemainingAmount(), a.RemainingAmount()), cmp.Compare(names[a.UserID], names[b.UserID]), cmp.Compare(a.ID, b.ID))
+	})
+	lines := []string{heading, fmt.Sprintf("\nMembers with a balance · *%d*\nOutstanding · *%s*\n", len(unpaid), m.money(total))}
+	const limit = 8
+	for _, row := range unpaid[:min(len(unpaid), limit)] {
+		name := []rune(names[row.UserID])
+		if len(name) > 80 {
+			name = append(name[:79], '…')
+		}
+		lines = append(lines, "• "+string(name)+" · "+m.money(row.RemainingAmount()))
+	}
+	if len(unpaid) > limit {
+		lines = append(lines, fmt.Sprintf("_Showing the %d largest balances._", limit))
+	}
+	link, err := urls.Route(ctx, "contributions.index", "current_family", m.Family.Slug, "date_from", start.Format("2006-01-02"),
+		"date_to", start.AddDate(0, 1, -1).Format("2006-01-02"), "min_outstanding", 1)
+	if err != nil {
+		return "", err
+	}
+	return strings.Join(lines, "\n") + "\n\n🔗 *View contributions due in " + start.Format("January 2006") + "*\n" + link, nil
+}
