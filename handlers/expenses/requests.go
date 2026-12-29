@@ -263,38 +263,16 @@ func RequestStore(r *web.Request) *web.Response {
 			return errIdempotencyConflict
 		}
 
-		required, err := expenses.RequiredApprovals(&locked, form.Amount)
-		if err != nil {
-			return err
-		}
-		status := "submitted"
-		if required == 0 {
-			status = "approved"
-		}
-		uid := user.ID
 		req := models.ExpenseRequest{
 			FamilyID:          family.ID,
-			RequestedBy:       &uid,
+			RequestedBy:       &user.ID,
 			ExpenseCategoryID: form.ExpenseCategoryID,
 			Amount:            form.Amount,
 			Description:       desc,
 			SpentAt:           spentAt,
-			Status:            status,
-			RequiredApprovals: required,
 			IdempotencyKey:    keyUUID,
 		}
-		if err := model.Create(ctx, &req); err != nil {
-			return err
-		}
-		fid := family.ID
-		_, err = audit.Record(ctx, audit.Entry{
-			FamilyID:      &fid,
-			ActorID:       &uid,
-			Action:        "expense_request.submitted",
-			AuditableType: "expense_request",
-			AuditableID:   req.ID,
-		})
-		return err
+		return expenses.SubmitRequest(ctx, &locked, &req)
 	})
 	if errors.Is(err, errForbidden) {
 		return web.Abort(http.StatusForbidden)

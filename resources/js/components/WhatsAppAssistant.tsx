@@ -9,15 +9,26 @@ interface LinkStatus {
     family?: string;
     linked: boolean;
     treasurer: boolean;
+    linkId?: number;
+    familyId?: number;
+    canSubmitProof: boolean;
+    canTransact: boolean;
+    transactionsEnabled: boolean;
     expired?: boolean;
     expiresAt?: string;
     unavailable?: string;
     code?: string;
 }
 
-type Action = 'GET' | 'POST' | 'DELETE';
+type Action = 'GET' | 'POST' | 'DELETE' | 'PUT';
+type TransactionChange = Pick<LinkStatus, 'linkId' | 'familyId'> & { action: 'enable' | 'disable' };
 
-async function requestStatus(method: Action, userId: number, signal: AbortSignal): Promise<LinkStatus> {
+async function requestStatus(
+    method: Action,
+    userId: number,
+    signal: AbortSignal,
+    change?: TransactionChange,
+): Promise<LinkStatus> {
     const token = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
     const response = await fetch(routes.settings.whatsapp.assistant(), {
         method,
@@ -30,11 +41,12 @@ async function requestStatus(method: Action, userId: number, signal: AbortSignal
             'X-Requested-With': 'XMLHttpRequest',
             'X-XSRF-TOKEN': token ? decodeURIComponent(token[1]) : '',
         },
-        body: method === 'GET' ? undefined : JSON.stringify({ userId }),
+        body: method === 'GET' ? undefined : JSON.stringify({ userId, ...change }),
         signal,
     });
-    if (response.status === 429)
-        throw new Error('Too many attempts. Wait a few minutes before requesting another code.');
+    if (response.status === 403 && change)
+        throw new Error('Your link or permissions have changed. Refresh the connection and check the family.');
+    if (response.status === 429) throw new Error('Too many attempts. Wait a few minutes and try again.');
     if (response.status === 422) {
         const { errors } = await response.json();
         throw new Error(errors?.whatsapp?.[0] ?? 'Check your profile and try again.');
@@ -53,7 +65,7 @@ export function WhatsAppAssistant({ userId, verified }: { userId: number; verifi
     const current = useRef<AbortController | null>(null);
 
     const update = useCallback(
-        async (method: Action) => {
+        async (method: Action, change?: TransactionChange) => {
             current.current?.abort();
             const controller = new AbortController();
             current.current = controller;
@@ -66,6 +78,7 @@ export function WhatsAppAssistant({ userId, verified }: { userId: number; verifi
                     method,
                     userId,
                     AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]),
+                    change,
                 );
                 if (controller.signal.aborted) return;
                 setState((previous) => {
@@ -181,6 +194,13 @@ export function WhatsAppAssistant({ userId, verified }: { userId: number; verifi
                             the monthly report. Your role determines which details you can see.
                         </p>
                     )}
+                    {state.linked && state.canSubmitProof && (
+                        <p>
+                            Attach your JPG, PNG or PDF receipt (up to 10 MB) with a caption like{' '}
+                            <strong>PROOF 4000</strong>. Confirm to share it with reviewing officers. Your balance
+                            changes only after approval.
+                        </p>
+                    )}
                     {state.linked ? (
                         <p>
                             Send <strong>HELP</strong> for commands, <strong>FAMILIES</strong> to switch or{' '}
@@ -193,6 +213,52 @@ export function WhatsAppAssistant({ userId, verified }: { userId: number; verifi
                             toward your family’s WhatsApp allowance.
                         </p>
                     )}
+                </div>
+            )}
+            {state?.linked && (state.canTransact || state.transactionsEnabled) && (
+                <div className="space-y-2 rounded-lg border border-border p-3 text-sm">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <h4 className="font-medium">Officer transactions</h4>
+                        <span role="status">
+                            <Badge variant={state.transactionsEnabled && state.canTransact ? 'success' : 'secondary'}>
+                                {state.transactionsEnabled ? (state.canTransact ? 'Enabled' : 'Paused') : 'Off'}
+                            </Badge>
+                        </span>
+                    </div>
+                    <p className="text-muted-foreground">
+                        {state.transactionsEnabled && !state.canTransact ? (
+                            <>
+                                Your current permissions in <strong>{state.family}</strong> don’t allow officer
+                                transactions. You can turn them off here.
+                            </>
+                        ) : state.transactionsEnabled ? (
+                            <>
+                                Send <strong>TRANSACTIONS</strong> in WhatsApp to see your options for{' '}
+                                <strong>{state.family}</strong>. Turning this off cancels your pending confirmation.
+                            </>
+                        ) : (
+                            <>
+                                Allow this WhatsApp number to record payments, expenses or approvals for{' '}
+                                <strong>{state.family}</strong> within your role. Only enable this on a private device.
+                            </>
+                        )}{' '}
+                        {state.canTransact && 'Confirm each action in WhatsApp within 10 minutes or send CANCEL.'}
+                    </p>
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        loading={busy}
+                        disabled={busy || (!state.transactionsEnabled && !!state.unavailable)}
+                        onClick={() =>
+                            void update('PUT', {
+                                linkId: state.linkId,
+                                familyId: state.familyId,
+                                action: state.transactionsEnabled ? 'disable' : 'enable',
+                            })
+                        }
+                    >
+                        {state.transactionsEnabled ? 'Disable transactions' : 'Enable transactions'}
+                    </Button>
                 </div>
             )}
             {state && (state.linked || !state.unavailable) && (

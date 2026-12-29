@@ -31,16 +31,21 @@ const (
 var phoneDigits = regexp.MustCompile(`^[1-9][0-9]{6,14}$`)
 
 type Status struct {
-	UserID        int64      `json:"userId"`
-	BusinessPhone string     `json:"businessPhone,omitempty"`
-	Family        string     `json:"family,omitempty"`
-	Linked        bool       `json:"linked"`
-	Treasurer     bool       `json:"treasurer"`
-	Expired       bool       `json:"expired,omitempty"`
-	ExpiresAt     *time.Time `json:"expiresAt,omitempty"`
-	Unavailable   string     `json:"unavailable,omitempty"`
-	Code          string     `json:"code,omitempty"`
-	familyID      int64
+	UserID              int64      `json:"userId"`
+	BusinessPhone       string     `json:"businessPhone,omitempty"`
+	Family              string     `json:"family,omitempty"`
+	Linked              bool       `json:"linked"`
+	Treasurer           bool       `json:"treasurer"`
+	LinkID              int64      `json:"linkId,omitempty"`
+	FamilyID            int64      `json:"familyId,omitempty"`
+	CanSubmitProof      bool       `json:"canSubmitProof"`
+	CanTransact         bool       `json:"canTransact"`
+	TransactionsEnabled bool       `json:"transactionsEnabled"`
+	Expired             bool       `json:"expired,omitempty"`
+	ExpiresAt           *time.Time `json:"expiresAt,omitempty"`
+	Unavailable         string     `json:"unavailable,omitempty"`
+	Code                string     `json:"code,omitempty"`
+	familyID            int64
 }
 
 func Profile(ctx context.Context, user *models.User) (Status, error) {
@@ -90,6 +95,13 @@ func Profile(ctx context.Context, user *models.User) (Status, error) {
 	}
 	state.Family = member.Family.Name
 	state.Treasurer = member.CanReport()
+	state.CanSubmitProof = member.Transactions.Proof
+	if state.Linked {
+		state.LinkID = link.ID
+		state.FamilyID = member.FamilyID
+		state.CanTransact = member.Transactions.Eligible()
+		state.TransactionsEnabled = member.Transactions.GrantID > 0
+	}
 	state.familyID = member.FamilyID
 	quota, err := plans.WhatsAppQuotaError(ctx, member.Family)
 	if err != nil {
@@ -207,5 +219,19 @@ func access(ctx context.Context, user *models.User, familyID int64) (*agents.Wha
 	if err != nil || !plans.AllowsStrict(ent, plans.WhatsappMessaging) || !plans.AllowsStrict(ent, plans.AiAssistant) {
 		return nil, err
 	}
-	return agents.NewWhatsAppMember(ctx, member, ent)
+	result, err := agents.NewWhatsAppMember(ctx, member, ent)
+	if err != nil {
+		return nil, err
+	}
+	id, err := db.Table("whatsapp_transaction_grants").
+		Join("whatsapp_assistant_links", "whatsapp_assistant_links.id", "=", "whatsapp_transaction_grants.link_id").
+		WhereEq("whatsapp_assistant_links.user_id", user.ID).
+		WhereEq("whatsapp_assistant_links.family_id", familyID).
+		WhereEq("whatsapp_transaction_grants.membership_id", member.ID).
+		Value[int64](ctx, "whatsapp_transaction_grants.id")
+	if err != nil && !db.IsNotFound(err) {
+		return nil, err
+	}
+	result.Transactions.GrantID = id
+	return result, nil
 }

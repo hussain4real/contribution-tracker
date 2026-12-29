@@ -17,15 +17,13 @@ import (
 // WhatsAppMember is scoped to the linked family, independently of the user's web session.
 type WhatsAppMember struct {
 	*models.FamilyMembership
+	Transactions                     WhatsAppTransactions
 	reports, fund, members, activity bool
 	branches, reportBranches         []int64
 }
 
 func NewWhatsAppMember(ctx context.Context, member *models.FamilyMembership, ent plans.Entitlements) (*WhatsAppMember, error) {
 	m := &WhatsAppMember{FamilyMembership: member}
-	if !plans.AllowsStrict(ent, plans.Reports) || !membershipHasPermission(member, enums.FamilyPermissionReportsView) {
-		return m, nil
-	}
 	if member.FamilyRoleID != nil && (member.FamilyRole == nil || member.FamilyRole.FamilyID != member.FamilyID) {
 		return m, nil
 	}
@@ -33,6 +31,12 @@ func NewWhatsAppMember(ctx context.Context, member *models.FamilyMembership, ent
 	m.branches, err = finance.ResolveReadBranchIDs(ctx, member.User, member.Family, nil, false)
 	if err != nil {
 		return nil, err
+	}
+	if err := m.transactionAccess(ctx, ent); err != nil {
+		return nil, err
+	}
+	if !plans.AllowsStrict(ent, plans.Reports) || !membershipHasPermission(member, enums.FamilyPermissionReportsView) {
+		return m, nil
 	}
 	// Cross-branch reporting never expands individual lookups or the dashboard balance.
 	m.reportBranches, err = finance.ResolveReadBranchIDs(ctx, member.User, member.Family, nil, true)
@@ -57,7 +61,7 @@ func (m *WhatsAppMember) CanReport() bool {
 }
 
 func (m *WhatsAppMember) SameAccess(other *WhatsAppMember) bool {
-	return m.reports == other.reports && m.members == other.members && m.fund == other.fund && m.activity == other.activity &&
+	return m.Transactions == other.Transactions && m.reports == other.reports && m.members == other.members && m.fund == other.fund && m.activity == other.activity &&
 		(m.branches == nil) == (other.branches == nil) && slices.Equal(m.branches, other.branches) &&
 		(m.reportBranches == nil) == (other.reportBranches == nil) && slices.Equal(m.reportBranches, other.reportBranches)
 }
@@ -76,7 +80,12 @@ func (m *WhatsAppMember) Help() string {
 		}
 		lines = append(lines, "_For another month, try SUMMARY 2026-03._")
 		sections = append(sections, strings.Join(lines, "\n"))
-		privacy = "🔒 _Read-only. Keep members’ information private. Never send passwords, PINs or card details._"
+	}
+	if m.reports || m.Transactions.Enabled() {
+		privacy = "🔒 _Keep members’ information private. Never send passwords, PINs or card details._"
+	}
+	if help := m.Transactions.Help(); help != "" {
+		sections = append(sections, help)
 	}
 	return strings.Join(append(sections, chatHelp, privacy), "\n\n")
 }

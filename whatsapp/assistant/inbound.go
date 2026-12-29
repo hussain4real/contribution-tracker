@@ -53,7 +53,7 @@ func Handle(ctx context.Context, message whatsapp.Inbound) (bool, error) {
 		return true, err
 	}
 	now := date.Now(ctx).UTC()
-	if len(links) == 0 && !privateCommand.MatchString(message.Text) && !agents.IsTreasurerCommand(message.Text, now) {
+	if len(links) == 0 && !privateCommand.MatchString(message.Text) && !agents.IsTreasurerCommand(message.Text, now) && !privateTransaction(message) {
 		return db.Table("whatsapp_assistant_disconnects").WhereEq("phone_hash", phoneHash(phone)).
 			WhereGe("private_through", message.SentAt.Unix()).Exists(ctx)
 	}
@@ -108,13 +108,20 @@ func (t *turn) route(ctx context.Context, now time.Time) error {
 		return err
 	}
 	command := strings.ToLower(strings.TrimPrefix(t.message.Text, "/"))
-	if command == "unlink" {
+	if t.message.Type == "text" && command == "unlink" {
 		t.reply = "🔓 *WhatsApp Assistant disconnected*\n\nRegular messages now go to the family inbox. Your reminder preferences are unchanged."
 		return Disconnect(ctx, user.ID)
 	}
 	if codeExpired(&t.link, now) {
 		t.reply = "⏳ *Link code expired*\n\nGet a new code in your profile, or send *UNLINK* to return to the family inbox.\n" + urls.To(ctx, "/settings/profile")
 		return nil
+	}
+	// A linked sender can discard a draft even if the family can no longer send replies.
+	cancel := t.message.Type == "text" && command == "cancel" && t.link.LinkedAt != nil
+	if cancel {
+		if err := clearDraft(ctx, t.link.ID); err != nil {
+			return err
+		}
 	}
 	t.member, err = access(ctx, user, t.link.FamilyID)
 	if err != nil {
@@ -140,8 +147,12 @@ func (t *turn) route(ctx context.Context, now time.Time) error {
 		return err
 	}
 	switch {
+	case cancel:
+		t.reply = "🗑️ *Draft cleared*\n\nThere is no pending confirmation. Posted records are unchanged."
+	case t.message.Type == "image" || t.message.Type == "document":
+		t.question = true
 	case t.message.Type != "text":
-		t.reply = "💬 *Text messages only*\n\nType your question or send *HELP* to see the commands."
+		t.reply = "💬 *Unsupported attachment*\n\nType a message or send a receipt as a JPG, PNG or PDF. Send *HELP* for commands."
 	case linkCommand.MatchString(t.message.Text) || command == "link" || strings.HasPrefix(command, "link "):
 		t.reply = "✅ *You’re already linked*\n\nSend *HELP* for commands or *UNLINK* to disconnect."
 	case command == "families" || command == "switch":
@@ -208,7 +219,7 @@ func (t *turn) familyCommand(ctx context.Context, user *models.User, requested s
 			}
 			t.member = member
 			t.reply = "✅ *Family switched*\n\nThis chat now uses " + agents.WhatsAppLabel(member.Family.Name) + ". Your selection in the app is unchanged. Send *HELP* for the commands available here."
-			return model.Update(ctx, &t.link, db.Values{"family_id": member.FamilyID})
+			return model.Update(ctx, &t.link, db.Values{"family_id": member.FamilyID, "pending_transaction": nil, "transaction_expires_at": nil})
 		}
 		lines = append(lines, "• "+agents.WhatsAppLabel(member.Family.Name)+" · *SWITCH "+member.Family.Slug+"*")
 	}
