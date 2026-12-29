@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -226,10 +228,12 @@ func (f assistantFixture) connect(t *testing.T) {
 	t.Helper()
 	code := f.code(t)
 	reply := f.send(t, "LINK "+code)
-	if !strings.Contains(reply, "connected for 30 days") || !strings.Contains(reply, f.family.Name) {
+	if !strings.HasPrefix(reply, "🏠 *"+f.family.Name+"*\n\n✅ *WhatsApp Assistant connected*") ||
+		!strings.Contains(reply, "until you send *UNLINK*") || !strings.Contains(reply, "change your WhatsApp number") ||
+		!strings.Contains(reply, "• *BALANCE*") || strings.Contains(reply, "30 days") {
 		t.Fatalf("link failed: %q", reply)
 	}
-	f.client.ActingAs(&f.user).GetJSON(waSettings).AssertOK().AssertJSONPath("linked", true).AssertJSONMissingPath("code")
+	f.client.ActingAs(&f.user).GetJSON(waSettings).AssertOK().AssertJSONPath("linked", true).AssertJSONMissingPath("code").AssertJSONMissingPath("expiresAt")
 }
 
 func TestWhatsAppAssistantRequiresOptInAndVerifiedOwnership(t *testing.T) {
@@ -267,13 +271,13 @@ func TestWhatsAppAssistantLinkIsSingleUsePrivateAndRevocable(t *testing.T) {
 	f.inbound(t, "wrong-business", waPhone, "987", "LINK "+code, now)
 	f.inbound(t, "expired-window", waPhone, "456", "LINK "+code, now.Add(-25*time.Hour))
 	f.api.AssertNothingSent()
-	if reply := f.inbound(t, "link", waPhone, "456", "LINK "+code, now); !strings.Contains(reply, "connected for 30 days") {
+	if reply := f.inbound(t, "link", waPhone, "456", "LINK "+code, now); !strings.Contains(reply, "✅ *WhatsApp Assistant connected*") {
 		t.Fatalf("link response %q", reply)
 	}
 	f.inbound(t, "link", waPhone, "456", "LINK "+code, now)
 	f.api.AssertSentCount(1)
 	link, err = model.Query[models.WhatsAppAssistantLink]().First(ctx)
-	if err != nil || link.CodeHash != nil || link.LinkedAt == nil {
+	if err != nil || link.CodeHash != nil || link.LinkedAt == nil || link.ExpiresAt != nil {
 		t.Fatal("code not consumed", err)
 	}
 	if reply := f.send(t, "LINK "+code); !strings.Contains(reply, "already linked") {
@@ -337,18 +341,18 @@ func TestWhatsAppAssistantAnswersOnlyOwnEffectiveLedger(t *testing.T) {
 	other, otherMember := createUser(t, c, userOpts{family: &f.family})
 	f.payment(t, otherMember, createContribution(t, c, f.family, other, 2026, 3, 90000), 80000, 14)
 	reply := f.send(t, "BALANCE")
-	if !strings.Contains(reply, "Outstanding NGN 3,500.00") || !strings.Contains(reply, "Paid NGN 1,500.00") || !strings.Contains(reply, "/f/first-family/contributions/my") {
+	if !strings.Contains(reply, "💰 *Your contributions*\n\nOutstanding · *NGN 3,500.00*") || !strings.Contains(reply, "Paid · NGN 1,500.00") || !strings.HasSuffix(reply, "\nhttps://familyfund.test/f/first-family/contributions/my") {
 		t.Fatalf("balance: %q", reply)
 	}
-	if got := f.send(t, "DUES"); !strings.Contains(got, "March 2026 · NGN 3,500.00") {
+	if got := f.send(t, "DUES"); !strings.Contains(got, "📅 *Unpaid months*\n• March 2026 · *NGN 3,500.00*\n  Due") {
 		t.Fatal(got)
 	}
-	if got := f.send(t, "PAYMENTS"); !strings.Contains(got, "#12") || strings.Contains(got, "#13") || strings.Contains(got, "#14") {
+	if got := f.send(t, "PAYMENTS"); !strings.Contains(got, "💳 *Your recent payments*") || !strings.Contains(got, "*RECEIPT 12*") || strings.Contains(got, "#13") || strings.Contains(got, "#14") {
 		t.Fatal(got)
 	}
 	for _, command := range []string{"RECEIPT", "RECEIPT #12"} {
 		got := f.send(t, command)
-		if !strings.Contains(got, fmt.Sprintf("/f/first-family/payment-batches/%d/receipt", batch.ID)) || !strings.Contains(got, "#12") {
+		if !strings.HasSuffix(got, fmt.Sprintf("\nhttps://familyfund.test/f/first-family/payment-batches/%d/receipt", batch.ID)) || !strings.Contains(got, "🧾 *Receipt #12*\n\nAmount · *NGN 1,500.00*") {
 			t.Fatal(got)
 		}
 	}
@@ -362,7 +366,7 @@ func TestWhatsAppAssistantAnswersOnlyOwnEffectiveLedger(t *testing.T) {
 	}
 	f.ai.AssertNothingPrompted()
 	f.ai.Respond(aitest.Structured(agents.WhatsAppQuestion{Intent: "dues", Year: 2026, Month: 3}))
-	if got := f.send(t, "Have I paid for March 2026?"); !strings.Contains(got, "NGN 3,500.00") {
+	if got := f.send(t, "Have I paid for March 2026?"); !strings.Contains(got, "💰 *Your contributions in March 2026*") || !strings.Contains(got, "*NGN 3,500.00*") {
 		t.Fatal(got)
 	}
 	f.ai.AssertPromptedCount(1)
@@ -370,11 +374,91 @@ func TestWhatsAppAssistantAnswersOnlyOwnEffectiveLedger(t *testing.T) {
 		return req.Agent == agents.WhatsAppAssistantName && req.LastUserText() == "Have I paid for March 2026?"
 	})
 	f.ai.Respond(aitest.Structured(agents.WhatsAppQuestion{Intent: "help"}))
-	if got := f.send(t, "Record a payment for me"); !strings.Contains(got, "BALANCE ·") {
+	if got := f.send(t, "Record a payment for me"); !strings.Contains(got, "*BALANCE* ·") {
 		t.Fatal(got)
 	}
 	if count, err := db.Table("payment_batches").Count(c.Context()); err != nil || count != 3 {
 		t.Fatal("ledger changed", count, err)
+	}
+}
+
+func TestWhatsAppAssistantStaysLinkedAcrossTimeAndTemporaryLossOfAccess(t *testing.T) {
+	f := newAssistantFixture(t)
+	c := f.client
+	ctx := c.Context()
+	f.connect(t)
+	createContribution(t, c, f.family, f.user, 2026, 3, 4200)
+	c.Travel(400 * 24 * time.Hour)
+	c.ActingAs(&f.user).GetJSON(waSettings).AssertOK().AssertJSONPath("linked", true).AssertJSONMissingPath("expiresAt")
+	c.ActingAs(&f.user).PostJSON(waSettings, map[string]any{"userId": f.user.ID}).AssertOK().AssertJSONPath("linked", true).AssertJSONMissingPath("code")
+	if got := f.send(t, "BALANCE"); !strings.Contains(got, "*NGN 4,200.00*") {
+		t.Fatal(got)
+	}
+	if err := features.DeactivateForEveryone(ctx, features.AiAssistant); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.send(t, "BALANCE"); !strings.Contains(got, "paused") || strings.Contains(got, f.family.Name) || strings.Contains(got, "4,200") {
+		t.Fatal(got)
+	}
+	c.ActingAs(&f.user).GetJSON(waSettings).AssertOK().AssertJSONPath("linked", true).AssertJSONMissingPath("expiresAt")
+	if err := features.ActivateForEveryone(ctx, features.AiAssistant); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.send(t, "DUES"); !strings.Contains(got, "*NGN 4,200.00*") {
+		t.Fatal(got)
+	}
+	if got := f.send(t, "UNLINK"); !strings.Contains(got, "🔓 *WhatsApp Assistant disconnected*") {
+		t.Fatal(got)
+	}
+	c.AssertDatabaseCount("whatsapp_assistant_links", 0)
+	if got := f.send(t, "BALANCE"); got != "" {
+		t.Fatal(got)
+	}
+}
+
+func TestWhatsAppAssistantOnlyKeepsTheSameVerifiedNumber(t *testing.T) {
+	f := newAssistantFixture(t)
+	c := f.client
+	f.connect(t)
+	verify := func(number string) {
+		t.Helper()
+		c.Travel(time.Minute)
+		c.ActingAs(&f.user).From("/settings/profile").Post("/settings/whatsapp/send-code", url.Values{
+			"whatsapp_phone": {"+" + number},
+		}).AssertRedirectBackWithoutErrors()
+		calls := f.api.Recorded()
+		payload := calls[len(calls)-1].Request.Data()
+		code := regexp.MustCompile(`\b[0-9]{6}\b`).FindString(payload["text"].(map[string]any)["body"].(string))
+		if code == "" || payload["to"] != number {
+			t.Fatal("expected a verification code for the requested number")
+		}
+		c.ActingAs(&f.user).From("/settings/profile").Post("/settings/whatsapp/verify", url.Values{"code": {code}}).AssertRedirectBackWithoutErrors()
+	}
+	verify(waPhone)
+	if got := f.send(t, "HELP"); !strings.Contains(got, "💬 *How can I help?*") {
+		t.Fatalf("re-verifying the same number broke the connection: %q", got)
+	}
+	verify("15550100125")
+	c.AssertDatabaseCount("whatsapp_assistant_links", 0)
+	for _, number := range []string{waPhone, "15550100125"} {
+		if got := f.inbound(t, nextSeq("incoming"), number, "456", "BALANCE", c.Now()); got != "" {
+			t.Fatal("number change must require a new link")
+		}
+	}
+}
+
+func TestWhatsAppAssistantFormatsPaidAndEmptyStatesWithoutFormattingFamilyInput(t *testing.T) {
+	f := newAssistantFixture(t)
+	f.connect(t)
+	if err := model.Update(f.client.Context(), &f.family, db.Values{"name": "Cedar*\n_Family_"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.send(t, "PAYMENTS"); !strings.HasPrefix(got, "🏠 *Cedar＊ ＿Family＿*\n\n💳 *No payments found*") {
+		t.Fatal(got)
+	}
+	f.payment(t, f.member, createContribution(t, f.client, f.family, f.user, 2026, 3, 5000), 5000, 7)
+	if got := f.send(t, "DUES"); !strings.Contains(got, "✅ *Fully paid*") || !strings.Contains(got, "Total paid · *NGN 5,000.00*") {
+		t.Fatal(got)
 	}
 }
 
@@ -436,7 +520,7 @@ func TestWhatsAppAssistantSwitchesOnlyEligibleFamiliesWithoutChangingBrowser(t *
 }
 
 func TestWhatsAppAssistantRechecksAccessOnEveryQuestion(t *testing.T) {
-	for _, scenario := range []string{"number removed", "phone changed", "verified again", "duplicate", "member archived", "account archived", "suspended", "expired", "plan", "feature disabled", "email unverified"} {
+	for _, scenario := range []string{"number removed", "phone changed", "unrelated verification", "duplicate", "member archived", "account archived", "suspended", "plan", "feature disabled", "email unverified"} {
 		t.Run(scenario, func(t *testing.T) {
 			f := newAssistantFixture(t)
 			c := f.client
@@ -450,7 +534,7 @@ func TestWhatsAppAssistantRechecksAccessOnEveryQuestion(t *testing.T) {
 				c.AssertDatabaseCount("whatsapp_assistant_links", 0)
 			case "phone changed":
 				err = model.Update(ctx, &f.user, db.Values{"whatsapp_phone": "+15550100125"})
-			case "verified again":
+			case "unrelated verification":
 				err = model.Update(ctx, &f.user, db.Values{"whatsapp_verified_at": c.Now().Add(time.Minute)})
 			case "duplicate":
 				other, _ := createUser(t, c, userOpts{family: &f.family})
@@ -461,8 +545,6 @@ func TestWhatsAppAssistantRechecksAccessOnEveryQuestion(t *testing.T) {
 				err = model.Update(ctx, &f.user, db.Values{"archived_at": c.Now()})
 			case "suspended":
 				err = model.Update(ctx, &f.family, db.Values{"suspended_at": c.Now()})
-			case "expired":
-				c.Travel(31 * 24 * time.Hour)
 			case "plan":
 				free := createFreePlan(t, c)
 				err = model.Update(ctx, &f.family, db.Values{"platform_plan_id": free.ID, "subscription_status": "free"})
@@ -562,7 +644,7 @@ func TestWhatsAppAssistantIncludesOlderPaymentsWithoutInventingReceipts(t *testi
 	}
 	f.payment(t, f.member, createContribution(t, c, f.family, f.user, 2026, 3, 900), 900, 45)
 	got := f.send(t, "PAYMENTS")
-	if !strings.Contains(got, "1,200.00 · No digital receipt") || strings.Contains(got, "98,000") || strings.Contains(got, "64,000") || strings.Index(got, "#45") < 0 || strings.Index(got, "#45") > strings.Index(got, "1,200") {
+	if !strings.Contains(got, "1,200.00* · No digital receipt") || strings.Contains(got, "98,000") || strings.Contains(got, "64,000") || strings.Index(got, "#45") < 0 || strings.Index(got, "#45") > strings.Index(got, "1,200") {
 		t.Fatal(got)
 	}
 	f.ai.Respond(aitest.Structured(agents.WhatsAppQuestion{Intent: "payments", Year: 2026, Month: 2}))

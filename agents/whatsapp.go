@@ -21,12 +21,32 @@ import (
 
 const WhatsAppAssistantName = "whatsapp_assistant"
 
-const WhatsAppHelp = "Ask about your own contributions, for example “What do I owe?” or “Did I pay last month?”\n\nBALANCE · Total outstanding\nDUES · Unpaid months\nPAYMENTS · Recent payments\nRECEIPT · Latest receipt, or RECEIPT 42 for a specific one\nFAMILIES · Switch family\nHUMAN · Ask a family officer to contact you\nUNLINK · Disconnect\n\nI can look up your records only. Never send passwords, PINs or card details."
+const WhatsAppHelp = `💬 *How can I help?*
+Ask “What do I owe?” or “Did I pay last month?” You can also send a command.
+
+💰 *Your contributions*
+• *BALANCE* · What you owe
+• *DUES* · Unpaid months
+• *PAYMENTS* · Recent payments
+• *RECEIPT* · Latest receipt, or *RECEIPT 42* for a specific one
+
+⚙️ *Manage this chat*
+• *FAMILIES* · Switch family
+• *HUMAN* · Ask a family officer to contact you
+• *UNLINK* · Disconnect
+
+🔒 _I can only look up your records. Never send passwords, PINs or card details._`
 
 var (
 	receiptCommand = regexp.MustCompile(`^receipt\s+#?([0-9]{1,18})$`)
 	sensitiveInput = regexp.MustCompile(`(?i)\b(pin|otp|password|passcode|verification code|cvv)\b|\blink[\s:#-]*[0-9]|\b[0-9]{6}\b|(?:[0-9][ -]?){12,}`)
+	whatsAppMarkup = strings.NewReplacer("*", "＊", "_", "＿", "~", "～", "`", "｀")
 )
+
+// Keep family-provided names and currencies on one line, outside WhatsApp formatting.
+func WhatsAppLabel(value string) string {
+	return whatsAppMarkup.Replace(strings.Join(strings.Fields(value), " "))
+}
 
 type WhatsAppQuestion struct {
 	Intent  string `json:"intent" ai:"enum=balance|dues|payments|receipt|help"`
@@ -80,13 +100,13 @@ func (question WhatsAppQuestion) Answer(ctx context.Context, member *models.Fami
 	case "payments", "receipt":
 		return personalPayments(ctx, member, question)
 	case "invalid_receipt":
-		return "Use a positive receipt number, for example RECEIPT 42.", nil
+		return "🧾 *Check the receipt number*\n\nUse a positive number, for example *RECEIPT 42*.", nil
 	case "privacy":
-		return "For your privacy, keep codes, passwords and card numbers out of chat. Send HELP for the available commands.", nil
+		return "🔒 *Protect your privacy*\n\nKeep codes, passwords and card numbers out of chat. Send *HELP* for commands.", nil
 	case "quota":
-		return "The monthly AI limit has been reached. You can still use the commands below.\n\n" + WhatsAppHelp, nil
+		return "⏸️ *AI paused*\n\nYour family has reached its monthly AI limit. You can still use these commands.\n\n" + WhatsAppHelp, nil
 	case "unavailable":
-		return "I couldn't interpret your question just now. Try a command below.\n\n" + WhatsAppHelp, nil
+		return "💡 *Try a command*\n\nI couldn’t interpret your question just now.\n\n" + WhatsAppHelp, nil
 	default:
 		return WhatsAppHelp, nil
 	}
@@ -128,10 +148,10 @@ func personalContributions(ctx context.Context, member *models.FamilyMembership,
 		return "", err
 	}
 	if len(contributions) == 0 {
-		return "No contributions were scheduled for you" + question.period() + ".", nil
+		return "📅 *No contributions scheduled*\n\nI couldn’t find any contributions scheduled for you" + question.period() + ".", nil
 	}
 	now := date.Now(ctx).UTC()
-	currency := familyCurrency(member.Family)
+	currency := WhatsAppLabel(familyCurrency(member.Family))
 	var outstanding, overdue, paid int64
 	unpaid := 0
 	var lines []string
@@ -147,24 +167,24 @@ func personalContributions(ctx context.Context, member *models.FamilyMembership,
 			overdue += remaining
 		}
 		if question.Intent == "dues" && len(lines) < 6 {
-			lines = append(lines, fmt.Sprintf("%s · %s due %s", c.PeriodLabel(), formatCurrency(remaining, currency), c.EffectiveDueDate().Format("2 Jan 2006")))
+			lines = append(lines, fmt.Sprintf("• %s · *%s*\n  Due %s", c.PeriodLabel(), formatCurrency(remaining, currency), c.EffectiveDueDate().Format("2 Jan 2006")))
 		}
 	}
 	if outstanding == 0 {
-		return fmt.Sprintf("Your contributions%s are fully paid. Total paid %s.", question.period(), formatCurrency(paid, currency)), nil
+		return fmt.Sprintf("✅ *Fully paid*\n\nYour contributions%s are paid in full.\nTotal paid · *%s*", question.period(), formatCurrency(paid, currency)), nil
 	}
-	summary := fmt.Sprintf("Your contributions%s\nOutstanding %s\nOverdue %s\nPaid %s", question.period(), formatCurrency(outstanding, currency), formatCurrency(overdue, currency), formatCurrency(paid, currency))
+	summary := fmt.Sprintf("💰 *Your contributions%s*\n\nOutstanding · *%s*\nOverdue · %s\nPaid · %s", question.period(), formatCurrency(outstanding, currency), formatCurrency(overdue, currency), formatCurrency(paid, currency))
 	if len(lines) > 0 {
-		summary += "\n\n" + strings.Join(lines, "\n")
+		summary += "\n\n📅 *Unpaid months*\n" + strings.Join(lines, "\n")
 		if unpaid > len(lines) {
-			summary += fmt.Sprintf("\nAnd %d more unpaid periods.", unpaid-len(lines))
+			summary += fmt.Sprintf("\n_Showing %d of %d unpaid periods._", len(lines), unpaid)
 		}
 	}
 	link, err := urls.Route(ctx, "contributions.my", member.Family.Slug)
 	if err != nil {
 		return "", err
 	}
-	return summary + "\n\nMy contributions\n" + link, nil
+	return summary + "\n\n🔗 *View my contributions*\n" + link, nil
 }
 
 func personalPayments(ctx context.Context, member *models.FamilyMembership, question WhatsAppQuestion) (string, error) {
@@ -192,17 +212,17 @@ func personalPayments(ctx context.Context, member *models.FamilyMembership, ques
 	if err != nil {
 		return "", err
 	}
-	currency := familyCurrency(member.Family)
+	currency := WhatsAppLabel(familyCurrency(member.Family))
 	if question.Intent == "receipt" {
 		if len(batches) == 0 {
-			return "I couldn't find a matching receipt for you" + question.period() + ".", nil
+			return "🧾 *Receipt unavailable*\n\nI couldn't find a matching receipt for you" + question.period() + ". Send *PAYMENTS* to check your recent payments.", nil
 		}
 		batch := batches[0]
 		link, err := urls.Route(ctx, "payment-batches.receipt", "current_family", member.Family.Slug, "payment_batch", batch.ID)
 		if err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("Receipt #%d · %s\nPaid %s\n\nSign in to download your receipt\n%s", batch.ReceiptNumber, formatCurrency(batch.TotalAmount, currency), batch.PaidAt.Format("2 Jan 2006"), link), nil
+		return fmt.Sprintf("🧾 *Receipt #%d*\n\nAmount · *%s*\nPaid on · %s\n\n🔗 *Sign in to download your receipt*\n%s", batch.ReceiptNumber, formatCurrency(batch.TotalAmount, currency), batch.PaidAt.Format("2 Jan 2006"), link), nil
 	}
 	// Migrated payments can predate receipt batches. Include them once, without inventing a receipt.
 	unbatched, err := legacy.OrderByDesc("paid_at").OrderByDesc("id").Limit(limit).Get(ctx)
@@ -221,20 +241,20 @@ func personalPayments(ctx context.Context, member *models.FamilyMembership, ques
 		payments = append(payments, entry{payment.PaidAt, payment.Amount, 0})
 	}
 	if len(payments) == 0 {
-		return "I couldn't find a posted payment for you" + question.period() + ".", nil
+		return "💳 *No payments found*\n\nI couldn’t find a posted payment for you" + question.period() + ".", nil
 	}
 	slices.SortStableFunc(payments, func(a, b entry) int { return a.date.DaysUntil(b.date) })
-	lines := []string{"Your most recent payments" + question.period()}
+	lines := []string{"💳 *Your recent payments" + question.period() + "*\n"}
 	var tip string
 	for _, payment := range payments[:min(limit, len(payments))] {
 		label := "No digital receipt"
 		if payment.receipt > 0 {
 			label = fmt.Sprintf("#%d", payment.receipt)
 			if tip == "" {
-				tip = fmt.Sprintf("\n\nReply RECEIPT %d to get that receipt.", payment.receipt)
+				tip = fmt.Sprintf("\n\n🧾 To get a receipt, send its number like this\n*RECEIPT %d*", payment.receipt)
 			}
 		}
-		lines = append(lines, fmt.Sprintf("%s · %s · %s", payment.date.Format("2 Jan 2006"), formatCurrency(payment.amount, currency), label))
+		lines = append(lines, fmt.Sprintf("• %s · *%s* · %s", payment.date.Format("2 Jan 2006"), formatCurrency(payment.amount, currency), label))
 	}
 	return strings.Join(lines, "\n") + tip, nil
 }

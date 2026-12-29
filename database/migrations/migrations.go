@@ -81,4 +81,5 @@ var All = []db.Migration{
 	{Name: "2026_12_29_111938_create_whatsapp_assistant_links_table", Run: createWhatsappAssistantLinksTable},
 	{Name: "2026_12_29_114816_add_pending_assistant_reply_to_whatsapp_messages_table", Run: addPendingAssistantReplyToWhatsappMessagesTable},
 	{Name: "2026_12_29_115638_create_whatsapp_assistant_disconnects_table", Run: createWhatsappAssistantDisconnectsTable},
+	{Name: "2026_12_29_130243_make_whatsapp_assistant_links_permanent", Run: makeWhatsappAssistantLinksPermanent},
 }
