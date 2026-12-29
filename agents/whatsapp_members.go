@@ -46,26 +46,34 @@ func (m *WhatsAppMember) scheduledContributions(ctx context.Context, q WhatsAppQ
 	return query.Get(ctx)
 }
 
-func (m *WhatsAppMember) memberContributions(ctx context.Context, q WhatsAppQuestion) (string, error) {
-	if !strings.ContainsFunc(q.Member, unicode.IsLetter) || strings.ContainsAny(q.Member, "@0123456789") {
-		return invalidMemberName, nil
+func (m *WhatsAppMember) FindMember(ctx context.Context, name string) (*models.FamilyMembership, string, error) {
+	if !strings.ContainsFunc(name, unicode.IsLetter) || strings.ContainsAny(name, "@0123456789") {
+		return nil, invalidMemberName, nil
 	}
 	members, err := m.visibleMembers(ctx)
 	if err != nil {
-		return "", err
+		return nil, "", err
 	}
 	var match *models.FamilyMembership
 	for i := range members {
-		if !nameInQuestion(q.Member, members[i].DisplayName()) {
+		if !nameInQuestion(name, members[i].DisplayName()) {
 			continue
 		}
 		if match != nil {
-			return "👥 *More than one match*\n\nPlease use the full name shown in this family. If the names are identical, check Contributions in FamilyFund.", nil
+			return nil, "👥 *More than one match*\n\nPlease use the full name shown in this family. If the names are identical, check Contributions in FamilyFund.", nil
 		}
 		match = &members[i]
 	}
 	if match == nil {
-		return "🔎 *No matching member*\n\nCheck the name and selected family. Send *FAMILIES* to switch.", nil
+		return nil, "🔎 *No matching member*\n\nCheck the name and selected family. Send *FAMILIES* to switch.", nil
+	}
+	return match, "", nil
+}
+
+func (m *WhatsAppMember) memberContributions(ctx context.Context, q WhatsAppQuestion) (string, error) {
+	match, hint, err := m.FindMember(ctx, q.Member)
+	if err != nil || match == nil {
+		return hint, err
 	}
 	rows, err := m.scheduledContributions(ctx, q, []int64{match.UserID})
 	if err != nil {
@@ -85,7 +93,7 @@ func (m *WhatsAppMember) memberContributions(ctx context.Context, q WhatsAppQues
 			unpaid = append(unpaid, row.PeriodLabel())
 		}
 	}
-	lines := []string{heading, "\nExpected · " + m.money(expected), "Paid · " + m.money(paid), "Outstanding · *" + m.money(balance) + "*"}
+	lines := []string{heading, "\nExpected · " + m.Money(expected), "Paid · " + m.Money(paid), "Outstanding · *" + m.Money(balance) + "*"}
 	if balance == 0 {
 		lines = append(lines, "✅ *Fully paid*")
 	} else if q.Month == 0 {
@@ -133,14 +141,14 @@ func (m *WhatsAppMember) unpaidMembers(ctx context.Context, q WhatsAppQuestion) 
 	slices.SortFunc(unpaid, func(a, b models.Contribution) int {
 		return cmp.Or(cmp.Compare(b.RemainingAmount(), a.RemainingAmount()), cmp.Compare(names[a.UserID], names[b.UserID]), cmp.Compare(a.ID, b.ID))
 	})
-	lines := []string{heading, fmt.Sprintf("\nMembers with a balance · *%d*\nOutstanding · *%s*\n", len(unpaid), m.money(total))}
+	lines := []string{heading, fmt.Sprintf("\nMembers with a balance · *%d*\nOutstanding · *%s*\n", len(unpaid), m.Money(total))}
 	const limit = 8
 	for _, row := range unpaid[:min(len(unpaid), limit)] {
 		name := []rune(names[row.UserID])
 		if len(name) > 80 {
 			name = append(name[:79], '…')
 		}
-		lines = append(lines, "• "+string(name)+" · "+m.money(row.RemainingAmount()))
+		lines = append(lines, "• "+string(name)+" · "+m.Money(row.RemainingAmount()))
 	}
 	if len(unpaid) > limit {
 		lines = append(lines, fmt.Sprintf("_Showing the %d largest balances._", limit))

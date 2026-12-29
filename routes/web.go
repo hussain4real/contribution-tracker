@@ -145,6 +145,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 		authed.Delete("/settings/whatsapp", settings.WhatsAppDestroy).Name("whatsapp.destroy")
 		authed.Get("/settings/whatsapp/assistant", whatsappassistant.Show).Name("whatsapp.assistant.show")
 		authed.Middleware(middleware.ThrottlePer(3, 10*time.Minute)).Post("/settings/whatsapp/assistant", whatsappassistant.Store).Name("whatsapp.assistant.store")
+		authed.Middleware(middleware.ThrottlePer(10, time.Minute)).Put("/settings/whatsapp/assistant", whatsappassistant.Update).Name("whatsapp.assistant.update")
 		authed.Delete("/settings/whatsapp/assistant", whatsappassistant.Destroy).Name("whatsapp.assistant.destroy")
 
 		authed.Get("/settings/web-push/subscription", webpushsubscriptions.Show).Name("web-push.subscription.show")

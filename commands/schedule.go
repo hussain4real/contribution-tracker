@@ -11,6 +11,7 @@ import (
 	"go.laravel.com/schedule"
 
 	"app/services"
+	"app/whatsapp/assistant"
 )
 
 var ErrUnencryptedProductionBackups = errors.New("production backups require BACKUP_ARCHIVE_PASSWORD to be configured")
@@ -24,6 +25,8 @@ func RequireEncryptedProductionBackups(envName, archivePassword string) error {
 }
 
 func Schedule(ctx context.Context, s *schedule.Schedule) {
+	s.Call("whatsapp:prune-drafts", assistant.PruneDrafts).EveryFiveMinutes().OnOneRunner()
+
 	s.Command("contributions:generate").
 		MonthlyOn(1, "00:00").
 		WithoutOverlapping().

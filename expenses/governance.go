@@ -257,6 +257,30 @@ func PostExpense(ctx context.Context, expense *models.Expense) (*models.Expense,
 	return created, nil
 }
 
+// SubmitRequest snapshots the approval threshold under the caller's family lock.
+func SubmitRequest(ctx context.Context, family *models.Family, req *models.ExpenseRequest) error {
+	if !db.InTransaction(ctx) || req.FamilyID != family.ID || req.RequestedBy == nil {
+		return ErrForbidden
+	}
+	required, err := RequiredApprovals(family, req.Amount)
+	if err != nil {
+		return err
+	}
+	req.RequiredApprovals = required
+	req.Status = "submitted"
+	if required == 0 {
+		req.Status = "approved"
+	}
+	if err := model.Create(ctx, req); err != nil {
+		return err
+	}
+	_, err = audit.Record(ctx, audit.Entry{
+		FamilyID: &family.ID, ActorID: req.RequestedBy, Action: "expense_request.submitted",
+		AuditableType: "expense_request", AuditableID: req.ID,
+	})
+	return err
+}
+
 // SubmitDraft submits a recurring expense draft request for approval.
 func SubmitDraft(ctx context.Context, req *models.ExpenseRequest, actor *models.User) error {
 	if err := authorizeOfficer(ctx, req.FamilyID, actor); err != nil {

@@ -54,7 +54,7 @@ func newAssistantFixture(t *testing.T, replies ...httpclienttest.Answer) assista
 		"WHATSAPP_BASE_URL":        "https://graph.test",
 		"WHATSAPP_PHONE_NUMBER_ID": "456", "WHATSAPP_BUSINESS_ACCOUNT_ID": "123",
 		"WHATSAPP_ACCESS_TOKEN": "test-only", "WHATSAPP_APP_SECRET": waSecret, "WHATSAPP_DISPLAY_PHONE": "+1 555 0100 111",
-	}))
+	}), laraveltest.FakeDisk("local"))
 	ctx := client.Context()
 	api := httpclienttest.New(client).Respond("graph.test/*/456/messages", httpclienttest.NewSequence(replies...).WhenEmpty(httpclienttest.AnswerFunc(func(_ *httpclienttest.Request) httpclienttest.Answer {
 		return httpclienttest.JSON(map[string]any{"messages": []map[string]string{{"id": nextSeq("outgoing")}}})
@@ -85,6 +85,11 @@ func (f assistantFixture) code(t *testing.T) string {
 func (f assistantFixture) inbound(t *testing.T, id, from, phoneID, body string, sentAt time.Time) string {
 	t.Helper()
 	msg := map[string]any{"id": id, "from": from, "timestamp": strconv.FormatInt(sentAt.Unix(), 10), "type": "text", "text": map[string]string{"body": body}}
+	return f.incoming(t, from, phoneID, msg)
+}
+
+func (f assistantFixture) incoming(t *testing.T, from, phoneID string, msg map[string]any) string {
+	t.Helper()
 	value := map[string]any{"metadata": map[string]string{"phone_number_id": phoneID}, "messages": []any{msg}}
 	change := map[string]any{"field": "messages", "value": value}
 	payload, err := json.Marshal(map[string]any{"object": "whatsapp_business_account", "entry": []any{map[string]any{"id": "123", "changes": []any{change}}}})
@@ -95,14 +100,23 @@ func (f assistantFixture) inbound(t *testing.T, id, from, phoneID, body string, 
 	mac.Write(payload)
 	before := len(f.api.Recorded())
 	f.client.WithHeader("X-Hub-Signature-256", "sha256="+hex.EncodeToString(mac.Sum(nil))).PostBody("/webhooks/whatsapp", "application/json", payload).AssertOK()
-	calls := f.api.Recorded()
-	if len(calls) == before {
+	var data map[string]any
+	for _, call := range f.api.Recorded()[before:] {
+		if call.Request.Method != "POST" || !strings.HasSuffix(call.Request.URL, "/messages") {
+			continue
+		}
+		out := call.Request.Data()
+		if out["type"] == "template" && out["template"].(map[string]any)["name"] == "payment_receipt" {
+			continue
+		}
+		if data != nil {
+			t.Fatal("more than one reply to a single message")
+		}
+		data = out
+	}
+	if data == nil {
 		return ""
 	}
-	if len(calls) != before+1 {
-		t.Fatal("more than one reply to a single message")
-	}
-	data := calls[before].Request.Data()
 	if data["to"] != from || data["type"] != "text" {
 		t.Fatal("wrong recipient or message type")
 	}
