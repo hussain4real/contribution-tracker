@@ -78,4 +78,7 @@ var All = []db.Migration{
 	{Name: "2026_01_01_000051_create_payment_risk_predictions_table", Run: createPaymentRiskPredictionsTable},
 	{Name: "2026_01_01_000052_create_whatsapp_messages_table", Run: createWhatsAppMessagesTable},
 	{Name: "2026_01_01_000053_create_ai_usage_events_table", Run: createAIUsageEventsTable},
+	{Name: "2026_12_29_111938_create_whatsapp_assistant_links_table", Run: createWhatsappAssistantLinksTable},
+	{Name: "2026_12_29_114816_add_pending_assistant_reply_to_whatsapp_messages_table", Run: addPendingAssistantReplyToWhatsappMessagesTable},
+	{Name: "2026_12_29_115638_create_whatsapp_assistant_disconnects_table", Run: createWhatsappAssistantDisconnectsTable},
 }

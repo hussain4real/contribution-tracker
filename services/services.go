@@ -119,6 +119,7 @@ func New(env *config.Env, app *laravel.App) Services {
 			BaseURL:            env.String("WHATSAPP_BASE_URL", whatsapp.DefaultBaseURL),
 			APIVersion:         env.String("WHATSAPP_API_VERSION", whatsapp.DefaultAPIVersion),
 			PhoneNumberID:      env.String("WHATSAPP_PHONE_NUMBER_ID"),
+			DisplayPhone:       env.String("WHATSAPP_DISPLAY_PHONE"),
 			BusinessAccountID:  env.String("WHATSAPP_BUSINESS_ACCOUNT_ID"),
 			AccessToken:        env.String("WHATSAPP_ACCESS_TOKEN"),
 			WebhookVerifyToken: env.String("WHATSAPP_WEBHOOK_VERIFY_TOKEN"),

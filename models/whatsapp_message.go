@@ -10,6 +10,7 @@ import (
 type WhatsAppDirection string
 
 const (
+	WhatsAppPrivate                             = "private"
 	WhatsAppDirectionInbound  WhatsAppDirection = "inbound"
 	WhatsAppDirectionOutbound WhatsAppDirection = "outbound"
 )
@@ -26,6 +27,7 @@ type WhatsAppMessage struct {
 	Body         *string                  `json:"body" db:"body"`
 	TemplateName *string                  `json:"template_name" db:"template_name"`
 	Payload      *db.JSON[map[string]any] `json:"payload" db:"payload"`
+	PendingReply *string                  `json:"-" db:"pending_assistant_reply"`
 	Status       string                   `json:"status" db:"status,default"`
 	ErrorCode    *string                  `json:"error_code" db:"error_code"`
 	ErrorMessage *string                  `json:"error_message" db:"error_message"`

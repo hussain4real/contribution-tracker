@@ -17,6 +17,7 @@ import {
     Input,
     Label,
 } from '@/components/ui';
+import { WhatsAppAssistant } from '@/components/WhatsAppAssistant';
 import { useAppProps } from '@/hooks/useAppProps';
 import { SettingsLayout } from '@/layouts/SettingsLayout';
 import { routes } from '@/lib/routes';
@@ -27,7 +28,7 @@ interface ProfileProps {
 }
 
 export default function Profile({ mustVerifyEmail = true, status }: ProfileProps) {
-    const { auth } = useAppProps();
+    const { auth, impersonating } = useAppProps();
     const user = auth.user;
 
     const [sendingVerification, setSendingVerification] = useState(false);
@@ -308,6 +309,13 @@ export default function Profile({ mustVerifyEmail = true, status }: ProfileProps
                                 </div>
                             </form>
                         )}
+                        {user && !impersonating && (
+                            <WhatsAppAssistant
+                                key={`${user.id}-${user.whatsapp_verified_at}`}
+                                userId={user.id}
+                                verified={whatsAppVerified}
+                            />
+                        )}
                     </CardContent>
                 </Card>
 
@@ -343,7 +351,7 @@ export default function Profile({ mustVerifyEmail = true, status }: ProfileProps
                 onClose={() => setRemoveWhatsAppOpen(false)}
                 onConfirm={handleRemoveWhatsApp}
                 title="Remove WhatsApp number?"
-                description="You will stop receiving WhatsApp contribution reminders and receipts until you verify a new number."
+                description="This disconnects WhatsApp Assistant and stops WhatsApp reminders and receipts until you verify a number again."
                 confirmLabel="Remove number"
                 destructive
                 loading={removingWhatsApp}

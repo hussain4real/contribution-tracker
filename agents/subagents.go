@@ -26,11 +26,10 @@ const (
 
 const financialDraftInstructions = "Financial tools only prepare drafts. Return the exact review_url as a Markdown link, summarize the details and expiry, and tell the user to review and submit in FamilyFund. Chat confirmation cannot post financial records. Never claim a draft was recorded."
 
-// IsFamilyAgent reports whether agentName is the FamilyFund coordinator or one
-// of its 8 specialist sub-agents.
+// IsFamilyAgent identifies agents that count toward family usage.
 func IsFamilyAgent(agentName string) bool {
 	switch agentName {
-	case FamilyAssistantName,
+	case FamilyAssistantName, WhatsAppAssistantName,
 		SubAgentContributionAnalysis,
 		SubAgentExpenseAnalysis,
 		SubAgentFundBalance,

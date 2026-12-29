@@ -61,6 +61,7 @@ import (
 	"app/handlers/roles"
 	"app/handlers/settings"
 	"app/handlers/settings/webpushsubscriptions"
+	"app/handlers/settings/whatsappassistant"
 	"app/handlers/subscription"
 	subscriptioncancellation "app/handlers/subscription/cancellation"
 	subscriptionverification "app/handlers/subscription/verification"
@@ -142,6 +143,9 @@ func Web(route *routing.Router, cfg *config.Config) {
 		authed.Middleware(middleware.ThrottlePer(3, 5*time.Minute)).Post("/settings/whatsapp/send-code", settings.WhatsAppSendCode).Name("whatsapp.send-code")
 		authed.Middleware(middleware.ThrottlePer(6, 5*time.Minute)).Post("/settings/whatsapp/verify", settings.WhatsAppVerify).Name("whatsapp.verify")
 		authed.Delete("/settings/whatsapp", settings.WhatsAppDestroy).Name("whatsapp.destroy")
+		authed.Get("/settings/whatsapp/assistant", whatsappassistant.Show).Name("whatsapp.assistant.show")
+		authed.Middleware(middleware.ThrottlePer(3, 10*time.Minute)).Post("/settings/whatsapp/assistant", whatsappassistant.Store).Name("whatsapp.assistant.store")
+		authed.Delete("/settings/whatsapp/assistant", whatsappassistant.Destroy).Name("whatsapp.assistant.destroy")
 
 		authed.Get("/settings/web-push/subscription", webpushsubscriptions.Show).Name("web-push.subscription.show")
 		authed.Middleware(middleware.ThrottlePerMinute(6)).Post("/settings/web-push/subscription", webpushsubscriptions.Store).Name("web-push.subscription.store")
