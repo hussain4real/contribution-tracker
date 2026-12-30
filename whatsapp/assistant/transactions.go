@@ -78,11 +78,12 @@ type review struct {
 	Allocations []finance.AllocationLine
 	Required    int
 	Version     string
+	Reminders   []reviewedReminder
 }
 
 func (r review) same(other review) bool {
 	return r.Body == other.Body && r.Target == other.Target && r.Required == other.Required &&
-		r.Version == other.Version && slices.Equal(r.Allocations, other.Allocations) &&
+		r.Version == other.Version && slices.Equal(r.Reminders, other.Reminders) && slices.Equal(r.Allocations, other.Allocations) &&
 		((r.BranchID == nil && other.BranchID == nil) || (r.BranchID != nil && other.BranchID != nil && *r.BranchID == *other.BranchID))
 }
 
@@ -237,6 +238,9 @@ func handleTransaction(ctx context.Context, link *models.WhatsAppAssistantLink, 
 				return err
 			}
 			if !check.same(current.Review) || !current.Expires.After(date.Now(ctx).UTC()) {
+				if current.Input.Kind == "remind" {
+					return refusal(remindersChanged)
+				}
 				return refusal(changed)
 			}
 			key, err := uuid.Parse(current.ID)
@@ -266,6 +270,12 @@ func handleTransaction(ctx context.Context, link *models.WhatsAppAssistantLink, 
 	if err != nil {
 		return actionFailure(err)
 	}
+	if in.Kind == "remind" {
+		// Budget for both the preview and the officer's confirmation reply.
+		if err := checkReminderQuota(ctx, m.Family, len(r.Reminders)+2); err != nil {
+			return actionFailure(err)
+		}
+	}
 	now := date.Now(ctx).UTC()
 	d := draft{ID: uuid.New().String(), LinkID: link.ID, FamilyID: m.FamilyID, MembershipID: m.ID, Scope: *g, Input: in,
 		Created: now, Expires: now.Add(draftTTL), Review: r}
@@ -274,7 +284,11 @@ func handleTransaction(ctx context.Context, link *models.WhatsAppAssistantLink, 
 		body += "\n\n📎 Send the receipt as a JPG, PNG or PDF (up to 10 MB) within 10 minutes. You’ll review it before submission. Send *CANCEL* to discard."
 	} else {
 		d.Code = "TX-" + strings.ToUpper(rand.Text()[:8])
-		body += fmt.Sprintf("\n\nReply *CONFIRM %s* within 10 minutes or *CANCEL*.\n_Nothing has been submitted yet._", d.Code)
+		if in.Kind == "remind" {
+			body += fmt.Sprintf("\n\nType *CONFIRM %s* within 10 minutes to queue these WhatsApp messages or *CANCEL*.\n_No reminders sent yet._", d.Code)
+		} else {
+			body += fmt.Sprintf("\n\nReply *CONFIRM %s* within 10 minutes or *CANCEL*.\n_Nothing has been submitted yet._", d.Code)
+		}
 	}
 	if utf8.RuneCountInString(body) > 3600 {
 		return "Open FamilyFund to review this item in full. No draft was created.", nil

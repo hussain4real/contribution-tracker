@@ -232,17 +232,7 @@ func (n ContributionReminderNotification) Messages(ctx context.Context, user *mo
 	}
 
 	if slices.Contains(channels, "whatsapp") {
-		wording := "reminder"
-		if isFollowUp {
-			wording = "follow-up"
-		}
-		// Scheduled messages can arrive outside WhatsApp's 24-hour reply window.
-		waMsg := whatsapp.NewTemplateMessage("contribution_reminder", "en",
-			user.Name, wording, periodLabel, n.Family.Name, whatsAppBalance(currency, total),
-		)
-		waMsg.FamilyID = &n.Family.ID
-		waMsg.UserID = &user.ID
-		msgs.Channels = append(msgs.Channels, waMsg)
+		msgs.Channels = append(msgs.Channels, n.WhatsAppMessage(user, total))
 	}
 
 	if slices.Contains(channels, "webpush") {
@@ -262,28 +252,54 @@ func (n ContributionReminderNotification) Messages(ctx context.Context, user *mo
 	return msgs, nil
 }
 
+// WhatsAppMessage uses the approved template even outside the 24-hour reply window.
+func (n ContributionReminderNotification) WhatsAppMessage(user *models.User, total int64) whatsapp.Message {
+	wording := "reminder"
+	if n.Type == "follow_up" {
+		wording = "follow-up"
+	}
+	currency := n.Family.Currency
+	if currency == "" {
+		currency = "NGN"
+	}
+	msg := whatsapp.NewTemplateMessage("contribution_reminder", "en",
+		user.Name, wording, n.Contribution.PeriodLabel(), n.Family.Name, whatsAppBalance(currency, total),
+	)
+	msg.FamilyID = &n.Family.ID
+	msg.UserID = &user.ID
+	return msg
+}
+
 func (n ContributionReminderNotification) outstandingBalances(ctx context.Context) (previous, total int64) {
+	previous, _, _ = n.PreviousBalance(ctx, nil)
+	return previous, previous + n.Contribution.RemainingAmount()
+}
+
+// A scoped officer must be able to review the whole balance that the template will disclose.
+func (n ContributionReminderNotification) PreviousBalance(ctx context.Context, branches []int64) (int64, bool, error) {
 	if n.Contribution.FamilyID == nil {
-		rem := n.Contribution.RemainingAmount()
-		return 0, rem
+		return 0, true, nil
 	}
 
 	rows, err := model.Query[models.Contribution]().
 		WhereEq("family_id", *n.Contribution.FamilyID).
 		WhereEq("user_id", n.Contribution.UserID).
-		With("payments").
-		Get(ctx)
+		WhereRaw("(year < ? OR (year = ? AND month < ?))", n.Contribution.Year, n.Contribution.Year, n.Contribution.Month).
+		With("payments").Get(ctx)
 	if err != nil {
-		rem := n.Contribution.RemainingAmount()
-		return 0, rem
+		return 0, false, err
 	}
-
+	var previous int64
 	for _, c := range rows {
-		if c.Year < n.Contribution.Year || (c.Year == n.Contribution.Year && c.Month < n.Contribution.Month) {
-			previous += c.RemainingAmount()
+		if c.RemainingAmount() == 0 {
+			continue
 		}
+		if branches != nil && (c.BranchID == nil || !slices.Contains(branches, *c.BranchID)) {
+			return 0, false, nil
+		}
+		previous += c.RemainingAmount()
 	}
-	return previous, previous + n.Contribution.RemainingAmount()
+	return previous, true, nil
 }
 
 func formatMoney(currency string, amount int64) string {

@@ -1,6 +1,9 @@
 package jobs
 
-import "app/notifications"
+import (
+	"app/notifications"
+	"app/whatsapp/assistant"
+)
 
 var All = []any{
 	GenerateScheduledReport{},
@@ -11,4 +14,5 @@ var All = []any{
 	SendPaymentReceipt{},
 	SyncPaystackSubaccount{},
 	notifications.SendContributionReminder{},
+	assistant.SendReminder{},
 }

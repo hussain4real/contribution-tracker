@@ -31,7 +31,7 @@ Send a short note (up to 60 seconds) for private AI transcription. I’ll reply 
 💰 *Your contributions*
 • *BALANCE* · What you owe
 • *DUES* · Unpaid months
-• *PAYMENTS* · Recent payments
+• *PAYMENTS* · Recent payments. Try “Show me the second receipt”
 • *RECEIPT* · Latest receipt, or *RECEIPT 42* for a specific one`
 
 const chatHelp = `⚙️ *Manage this chat*
@@ -110,7 +110,7 @@ func InterpretWhatsApp(ctx context.Context, member *WhatsAppMember, text string)
 	return question.withDefaultPeriod(now), nil
 }
 
-func (question WhatsAppQuestion) Answer(ctx context.Context, member *WhatsAppMember, voice bool) (WhatsAppAnswer, error) {
+func (question WhatsAppQuestion) Answer(ctx context.Context, member *WhatsAppMember, voice bool, subjectID int64) (WhatsAppAnswer, error) {
 	if question.Year < 0 || question.Year > 9998 || (question.Year > 0 && question.Year < 1900) ||
 		question.Month < 0 || question.Month > 12 || (question.Month != 0 && question.Year == 0) || question.Receipt < 0 {
 		return WhatsAppAnswer{Text: member.Help()}, nil
@@ -121,7 +121,7 @@ func (question WhatsAppQuestion) Answer(ctx context.Context, member *WhatsAppMem
 	case "payments", "receipt":
 		return personalPayments(ctx, member.FamilyMembership, question, voice)
 	case "fund", "summary", "unpaid", "member", "report", "invalid_period", "invalid_member":
-		return member.treasurerAnswer(ctx, question)
+		return member.treasurerAnswer(ctx, question, subjectID)
 	case "clarify_period":
 		return WhatsAppAnswer{Text: "📅 *Which records should I check?*\n\nAsk a full question like “What did I pay in March?” or “Did I owe anything last month?”"}, nil
 	case "invalid_receipt":
@@ -298,7 +298,9 @@ func personalPayments(ctx context.Context, member *models.FamilyMembership, ques
 		lines = append(lines, "Here’s what I found, starting with your latest payment.")
 	}
 	var tip string
+	var receipts []int64
 	for _, payment := range payments[:min(limit, len(payments))] {
+		receipts = append(receipts, payment.receipt)
 		label := "No digital receipt"
 		if payment.receipt > 0 {
 			label = fmt.Sprintf("#%d", payment.receipt)
@@ -312,5 +314,5 @@ func personalPayments(ctx context.Context, member *models.FamilyMembership, ques
 	if amount := spokenAmount(payments[0].amount, currency); amount != "" {
 		spoken = "Your most recent payment" + question.period() + " was " + amount + " on " + payments[0].date.Format("2 January 2006") + "."
 	}
-	return WhatsAppAnswer{Text: strings.Join(lines, "\n") + tip, Spoken: spoken, FollowUp: question.Intent}, nil
+	return WhatsAppAnswer{Text: strings.Join(lines, "\n") + tip, Spoken: spoken, FollowUp: question.Intent, Receipts: receipts}, nil
 }

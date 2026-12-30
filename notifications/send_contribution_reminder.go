@@ -97,31 +97,10 @@ func (j SendContributionReminder) Handle(ctx context.Context) error {
 				break
 			}
 		}
-		if waMsg == nil || !contrib.User.HasVerifiedWhatsApp() {
-			return errors.New("member has no verified WhatsApp number")
+		if waMsg == nil {
+			return errors.New("WhatsApp reminder template unavailable")
 		}
-		wa := services.From(ctx).WhatsApp
-		if wa == nil {
-			wa = whatsapp.NewClient()
-		}
-		fid := contrib.Family.ID
-		uid := contrib.User.ID
-		res := wa.Send(ctx, whatsapp.NormalisePhone(*contrib.User.WhatsappPhone), *waMsg, &fid, &uid)
-		if !res.Success || res.WAMessageID == "" {
-			msg := res.Error
-			if msg == "" {
-				msg = "No provider message ID was returned"
-			}
-			return fmt.Errorf("WhatsApp contribution reminder delivery failed: %s", msg)
-		}
-		_, err = db.Table("contribution_reminder_deliveries").WhereEq("id", delivery.ID).Update(ctx, db.Values{
-			"status":              "accepted",
-			"provider_message_id": res.WAMessageID,
-			"accepted_at":         now,
-			"failed_at":           nil,
-			"updated_at":          now,
-		})
-		return err
+		return j.SendWhatsApp(ctx, contrib.User, contrib.Family.ID, *waMsg)
 
 	case "webpush":
 		var wpMsg *webpush.Message
@@ -148,6 +127,34 @@ func (j SendContributionReminder) Handle(ctx context.Context) error {
 	}
 
 	return nil
+}
+
+func (j SendContributionReminder) SendWhatsApp(ctx context.Context, member *models.User, familyID int64, msg whatsapp.Message) error {
+	if member == nil || !member.HasVerifiedWhatsApp() {
+		return errors.New("member has no verified WhatsApp number")
+	}
+	now := date.Now(ctx).UTC()
+	wa := services.From(ctx).WhatsApp
+	if wa == nil {
+		wa = whatsapp.NewClient()
+	}
+	uid := member.ID
+	res := wa.Send(ctx, whatsapp.NormalisePhone(*member.WhatsappPhone), msg, &familyID, &uid)
+	if !res.Success || res.WAMessageID == "" {
+		msg := res.Error
+		if msg == "" {
+			msg = "No provider message ID was returned"
+		}
+		return fmt.Errorf("WhatsApp contribution reminder delivery failed: %s", msg)
+	}
+	_, err := db.Table("contribution_reminder_deliveries").WhereEq("id", j.DeliveryID).Update(ctx, db.Values{
+		"status":              "accepted",
+		"provider_message_id": res.WAMessageID,
+		"accepted_at":         now,
+		"failed_at":           nil,
+		"updated_at":          now,
+	})
+	return err
 }
 
 func (j SendContributionReminder) Failed(ctx context.Context, _ error) error {

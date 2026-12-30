@@ -125,6 +125,9 @@ func (m *WhatsAppMember) contributionReport(ctx context.Context, q WhatsAppQuest
 			spoken = "This covers only your assigned branches. " + spoken
 		}
 	}
+	if m.members && outstanding > 0 && q.Month != 0 {
+		lines = append(lines, "\n💬 Ask “Who still owes?” to check scheduled contributions for this month.")
+	}
 	text := strings.Join(lines, "\n") + "\n\n🔗 *Sign in for the contribution report*\n" + link
 	return WhatsAppAnswer{Text: text, Spoken: spoken, FollowUp: q.Intent}, nil
 }
