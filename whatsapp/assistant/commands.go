@@ -45,7 +45,8 @@ var (
 )
 
 func privateTransaction(m whatsapp.Inbound) bool {
-	return privateProof.MatchString(m.Text) || privateProof.MatchString(strings.TrimSpace(m.Caption)) ||
+	return privatePayment.MatchString(strings.TrimSpace(m.Text)) || privatePayment.MatchString(strings.TrimSpace(m.Caption)) ||
+		privateProof.MatchString(m.Text) || privateProof.MatchString(strings.TrimSpace(m.Caption)) ||
 		reminderCommand.MatchString(m.Text) || reminderCommand.MatchString(strings.TrimSpace(m.Caption)) ||
 		privateAction.MatchString(m.Text) || privateAction.MatchString(strings.TrimSpace(m.Caption)) ||
 		confirmationMention.MatchString(m.Text) || confirmationMention.MatchString(m.Caption)
@@ -141,6 +142,9 @@ func transactionCommand(m whatsapp.Inbound, currency string) (transactionInput, 
 		}
 		return transactionInput{Kind: kind + "_" + resource, Record: id, Detail: reason}, true
 	case "proof", "payment", "expense":
+		if kind == "payment" && len(args) > 0 && strings.EqualFold(strings.TrimRight(args[0], ".?!"), "link") {
+			return transactionInput{}, false
+		}
 		if !media && kind == "proof" && len(args) > 0 && (strings.HasPrefix(args[0], "#") || strings.EqualFold(args[0], "status")) {
 			return transactionInput{}, false
 		}

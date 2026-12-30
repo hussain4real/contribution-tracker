@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"time"
 
 	"go.laravel.com/date"
 	"go.laravel.com/db"
@@ -18,6 +17,7 @@ import (
 	"go.laravel.com/web"
 
 	"app/audit"
+	"app/campaigns"
 	"app/enums"
 	"app/familymw"
 	"app/features"
@@ -56,8 +56,6 @@ func Show(r *web.Request) *web.Response {
 	}
 
 	now := date.Now(r).UTC()
-	maxAdvance := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, 6, 0)
-	maxPeriod := int64(maxAdvance.Year()*12 + int(maxAdvance.Month()))
 
 	contribs, err := model.Query[models.Contribution]().
 		WhereEq("family_id", family.ID).
@@ -85,17 +83,27 @@ func Show(r *web.Request) *web.Response {
 			"balance":         bal,
 			"status":          string(c.Status(now)),
 			"period_label":    c.PeriodLabel(),
-			"can_pay_online":  c.Year*12+c.Month <= maxPeriod,
+			"can_pay_online":  c.WithinOnlinePaymentWindow(now),
 		})
 	}
 
 	ps := services.From(r).Paystack
 	bankStatus := bankSetupStatus(family, ps.IsConfigured())
-	ent, _ := plans.ForFamily(r, family)
+	ent, err := plans.ForFamily(r, family)
+	if err != nil {
+		return web.Fail(err)
+	}
 
-	pendingCampaigns := []map[string]any{}
+	pendingCampaigns := []campaigns.Installment{}
 	if plans.AllowsFrom(ent, plans.Campaigns) {
-		pendingCampaigns, _ = loadPendingCampaignObligations(r, user, family)
+		payer, err := campaigns.PayerFor(r, familymw.CurrentMembership(r))
+		if err != nil {
+			return web.Fail(err)
+		}
+		pendingCampaigns, err = payer.OpenInstallments(r)
+		if err != nil {
+			return web.Fail(err)
+		}
 	}
 
 	autopayFlag, _ := features.IsActiveForUser(r, user, features.PaystackAutopay)
@@ -146,7 +154,10 @@ func Initiate(r *web.Request) *web.Response {
 		}).WithStatus(http.StatusUnprocessableEntity)
 	}
 
-	ent, _ := plans.ForFamily(r, family)
+	ent, err := plans.ForFamily(r, family)
+	if err != nil {
+		return web.Fail(err)
+	}
 	autopayFlag, _ := features.IsActiveForUser(r, user, features.PaystackAutopay)
 	saveAuth := form.SaveAuthorization && plans.AllowsFrom(ent, plans.Autopay) && autopayFlag
 
@@ -189,10 +200,8 @@ func Initiate(r *web.Request) *web.Response {
 
 	var totalBalance int64
 	now := date.Now(r).UTC()
-	maxAdvance := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, 6, 0)
-	maxPeriod := int64(maxAdvance.Year()*12 + int(maxAdvance.Month()))
 	for _, c := range unpaid {
-		if c.Year*12+c.Month > maxPeriod {
+		if !c.WithinOnlinePaymentWindow(now) {
 			return web.JSON(map[string]string{"message": "Advance payments are limited to 6 months ahead."}).WithStatus(http.StatusUnprocessableEntity)
 		}
 		totalBalance += c.RemainingAmount()
@@ -243,26 +252,19 @@ func initiateCampaign(r *web.Request, user *models.User, family *models.Family, 
 		return web.JSON(map[string]string{"message": "Active family membership is required."}).WithStatus(http.StatusForbidden)
 	}
 
-	ob, err := model.Query[models.CampaignObligation]().
-		WhereEq("family_id", family.ID).
-		WhereEq("id", obligationID).
-		With("campaign").
-		First(r)
-	if err != nil || ob.Campaign == nil || ob.Campaign.Status != enums.CampaignStatusActive {
-		return web.JSON(map[string]string{"message": "This campaign obligation is not available for online payment."}).WithStatus(http.StatusUnprocessableEntity)
+	payer, err := campaigns.PayerFor(r, membership)
+	if err != nil {
+		return web.Fail(err)
+	}
+	ob, err := payer.Installment(r, obligationID)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if ob == nil {
+		return web.JSON(map[string]string{"message": "You can only pay your own or your household’s active campaign installments."}).WithStatus(http.StatusForbidden)
 	}
 
-	var householdID *int64
-	if hm, err := model.Query[models.HouseholdMembership]().WhereEq("family_membership_id", membership.ID).First(r); err == nil {
-		householdID = &hm.HouseholdID
-	}
-	owns := (ob.FamilyMembershipID != nil && *ob.FamilyMembershipID == membership.ID) ||
-		(householdID != nil && ob.HouseholdID != nil && *ob.HouseholdID == *householdID)
-	if !owns {
-		return web.JSON(map[string]string{"message": "You can only pay your own or your household campaign obligations."}).WithStatus(http.StatusForbidden)
-	}
-
-	remaining := obligationRemaining(r, ob)
+	remaining := ob.RemainingAmount
 	if remaining <= 0 {
 		return web.JSON(map[string]string{"message": "This campaign obligation is already settled."}).WithStatus(http.StatusUnprocessableEntity)
 	}
@@ -289,7 +291,7 @@ func initiateCampaign(r *web.Request, user *models.User, family *models.Family, 
 	return initializeCheckout(r, user, family, enums.TransactionTypeCampaign, chargeAmount, feeEstimate, map[string]any{
 		"campaign_obligation_id": ob.ID,
 		"campaign_id":            ob.CampaignID,
-		"campaign_name":          ob.Campaign.Name,
+		"campaign_name":          ob.CampaignName,
 		"save_authorization":     saveAuth,
 	}, map[string]any{
 		"campaign_obligation_id": ob.ID,
@@ -485,82 +487,6 @@ func bankSetupStatus(family *models.Family, paystackConfigured bool) string {
 		return "missing_paystack_key"
 	}
 	return "ready"
-}
-
-func loadPendingCampaignObligations(r *web.Request, user *models.User, family *models.Family) ([]map[string]any, error) {
-	membership := familymw.CurrentMembership(r)
-	if membership == nil {
-		return []map[string]any{}, nil
-	}
-	var householdID *int64
-	if hm, err := model.Query[models.HouseholdMembership]().WhereEq("family_membership_id", membership.ID).First(r); err == nil {
-		householdID = &hm.HouseholdID
-	}
-
-	q := model.Query[models.CampaignObligation]().
-		WhereEq("family_id", family.ID).
-		WhereRaw("campaign_id IN (SELECT id FROM campaigns WHERE status = ?)", string(enums.CampaignStatusActive)).
-		With("campaign").
-		OrderBy("due_date").
-		OrderBy("installment_number")
-	if householdID != nil {
-		q = q.WhereRaw("(family_membership_id = ? OR household_id = ?)", membership.ID, *householdID)
-	} else {
-		q = q.WhereEq("family_membership_id", membership.ID)
-	}
-
-	obs, err := q.Get(r)
-	if err != nil {
-		return []map[string]any{}, err
-	}
-
-	out := make([]map[string]any, 0)
-	for _, ob := range obs {
-		paid, _ := db.Table("campaign_payment_allocations").
-			WhereEq("campaign_obligation_id", ob.ID).
-			WhereRaw("NOT EXISTS (SELECT 1 FROM financial_reversals WHERE reversible_type = ? AND reversible_id = campaign_payment_allocations.payment_batch_id)", audit.MorphPaymentBatch).
-			Sum[int64](r, "amount")
-		waived, _ := db.Table("campaign_obligation_waivers").
-			WhereEq("campaign_obligation_id", ob.ID).
-			Sum[int64](r, "amount")
-		remaining := ob.ExpectedAmount - paid - waived
-		if remaining <= 0 {
-			continue
-		}
-		campName := ""
-		if ob.Campaign != nil {
-			campName = ob.Campaign.Name
-		}
-		out = append(out, map[string]any{
-			"id":                 ob.ID,
-			"campaign_id":        ob.CampaignID,
-			"campaign_name":      campName,
-			"installment_number": ob.InstallmentNumber,
-			"subject_type":       ob.SubjectType,
-			"subject_name":       ob.SubjectName,
-			"expected_amount":    ob.ExpectedAmount,
-			"paid_amount":        paid,
-			"waived_amount":      waived,
-			"remaining_amount":   remaining,
-			"due_date":           ob.DueDate.String(),
-		})
-	}
-	return out, nil
-}
-
-func obligationRemaining(r *web.Request, ob models.CampaignObligation) int64 {
-	paid, _ := db.Table("campaign_payment_allocations").
-		WhereEq("campaign_obligation_id", ob.ID).
-		WhereRaw("NOT EXISTS (SELECT 1 FROM financial_reversals WHERE reversible_type = ? AND reversible_id = campaign_payment_allocations.payment_batch_id)", audit.MorphPaymentBatch).
-		Sum[int64](r, "amount")
-	waived, _ := db.Table("campaign_obligation_waivers").
-		WhereEq("campaign_obligation_id", ob.ID).
-		Sum[int64](r, "amount")
-	rem := ob.ExpectedAmount - paid - waived
-	if rem < 0 {
-		return 0
-	}
-	return rem
 }
 
 func uniqueInt64(items []int64) []int64 {
