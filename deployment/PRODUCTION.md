@@ -17,6 +17,21 @@ The production workflow runs the full test suite on each main push. The [same te
 | R2 backups | `familyfunds-go-production-backups` | `familyfunds-go-staging` |
 | Aggregate memory cap | 1792 MiB | 1152 MiB |
 
+## Trial welcome email
+
+The scheduler runs `trials:dispatch-welcomes` every minute. The default blank `TRIAL_WELCOME_FROM` disables both discovery and delivery. Keep it blank through migration on first install. This setting does not start or extend a trial.
+
+1. Reconcile confirmed prior sends **only** in the production database. Verify each family, admin membership and trial start against the original delivery record. Record each matched pair once in `family_trial_welcomes` with its actual trial start, status `manual` and the import timestamps. Leave `accepted_at` null if the original acceptance time is unknown. Never seed these rows on staging.
+2. In the production release directory as the service user, test the reconciled cohort with a process-only timestamp and `./app trials:dispatch-welcomes --dry-run`. Verify the delivery row count and the absence of duplicate candidates. Do not persist a historical start time.
+3. Set `TRIAL_WELCOME_FROM` once to the UTC rollout time in RFC3339 format. Keep the same value on later deployments. Restart the queue worker and check the dry run, timer, failed jobs and delivery counts. The scheduler and worker both check the current email verification, active admin membership and six-month free trial. A new verification, new admin membership or trial start since rollout can qualify. Reserved addresses and test or sample identities are skipped.
+4. Clear the setting and restart the queue worker to pause. Restore the original rollout time to resume. Never remove an accepted or manual delivery to repeat a verification test.
+
+`accepted` indicates that the mailer accepted the message. Only an explicit HTTP 429 allows a queue retry. Inspect `rate_limited` after retry exhaustion. Reconcile `uncertain` or stale `sending` records against provider history before any manual action. Never assume a timeout means the email failed.
+
+## WhatsApp receipt reader
+
+The shared host uses the same local Tesseract installation as staging. After staging verification, check `sudo -u familyfund-production tesseract --list-langs` for `eng`. On a separate host follow the [staging installation steps](STAGING.md#whatsapp-receipt-reader). Use only synthetic receipts and isolated provider capture for release checks.
+
 ## WhatsApp voice runtime
 
 After verifying the same bundle on staging, run `sudo bash deployment/setup-voice.sh production` from a root-owned copy of the reviewed repository on an existing host. Fresh installs include this step. Repeat after changes to the renderer, model or requirements. Installation verifies the pinned dependencies, renders a synthetic sample as the production user and selects a version under `/opt/familyfund-production-voice/current`. The next deployment applies the systemd `WHATSAPP_VOICE_DIR` setting to the web and queue processes.

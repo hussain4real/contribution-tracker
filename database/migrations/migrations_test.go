@@ -104,6 +104,7 @@ func TestMigrationsCreateAllExpectedTables(t *testing.T) {
 		"whatsapp_messages",
 		"whatsapp_assistant_links",
 		"whatsapp_assistant_disconnects",
+		"family_trial_welcomes",
 		"ai_usage_events",
 	}
 

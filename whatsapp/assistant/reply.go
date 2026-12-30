@@ -26,7 +26,7 @@ type pendingReply struct {
 	Notice                                 string
 	Question                               *agents.WhatsAppQuestion
 	Guard                                  *transactionGuard
-	SpeechID, SubjectID                    int64
+	SpeechID, SubjectID, ProofID           int64
 	Receipts                               []int64
 	VoiceDraft                             *transactionInput
 }
@@ -176,6 +176,10 @@ func (p *pendingReply) answer(ctx context.Context, member *agents.WhatsAppMember
 	}
 	if p.Question.Intent == "remind" || p.Question.Intent == "remind_all" || p.Question.Intent == "remind_scope" {
 		return p.reminderAnswer(ctx, member, message)
+	}
+	switch p.Question.Intent {
+	case "proofs", "latest_proof", "rejected_proof", "which_proof":
+		return p.proofStatus(ctx, member)
 	}
 	if p.Question.Intent == "choose_receipt" || p.Question.Intent == "missing_receipt" {
 		return p.receiptAnswer(), nil

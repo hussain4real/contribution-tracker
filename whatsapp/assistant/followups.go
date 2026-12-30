@@ -19,11 +19,11 @@ const conversationTTL = 5 * time.Minute
 
 // Store only references to a successfully delivered answer. Re-query under current access on every turn.
 type lookupTopic struct {
-	FamilyID, MembershipID, SubjectID int64
-	Intent                            string
-	Year, Month                       int
-	Receipts                          []int64
-	SentAt                            time.Time
+	FamilyID, MembershipID, SubjectID, ProofID int64
+	Intent                                     string
+	Year, Month                                int
+	Receipts                                   []int64
+	SentAt                                     time.Time
 }
 
 func (p pendingReply) topicKey() string {
@@ -35,7 +35,7 @@ func (p pendingReply) rememberLookup(ctx context.Context, answer agents.WhatsApp
 		_ = cache.Forget(ctx, p.topicKey())
 		return
 	}
-	topic := lookupTopic{FamilyID: p.FamilyID, MembershipID: p.MembershipID, SubjectID: answer.MemberID,
+	topic := lookupTopic{FamilyID: p.FamilyID, MembershipID: p.MembershipID, SubjectID: answer.MemberID, ProofID: p.ProofID,
 		Intent: answer.FollowUp, Year: p.Question.Year, Month: p.Question.Month, Receipts: answer.Receipts, SentAt: sentAt}
 	if sealed, err := crypt.Encrypt(ctx, topic); err == nil {
 		_ = cache.Put(ctx, p.topicKey(), sealed, conversationTTL)
@@ -71,11 +71,14 @@ var (
 
 func (p *pendingReply) interpret(ctx context.Context, member *agents.WhatsAppMember, msg whatsapp.Inbound) (agents.WhatsAppQuestion, error) {
 	text := strings.ToLower(strings.Join(strings.Fields(strings.TrimRight(msg.Text, ".?!")), " "))
-	if agents.SensitiveWhatsAppInput(msg.Text) {
+	if agents.SensitiveWhatsAppInput(msg.Text) && !proofCommand.MatchString(text) {
 		return agents.InterpretWhatsApp(ctx, member, msg.Text)
 	}
 	now := date.Now(ctx).UTC()
 	topic := p.recentTopic(ctx, msg.SentAt)
+	if q, ok := p.proofQuestion(text, topic); ok {
+		return q, nil
+	}
 	if q, ok := p.reminderQuestion(text, topic, now); ok {
 		return q, nil
 	}

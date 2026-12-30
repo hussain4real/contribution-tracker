@@ -20,6 +20,12 @@ import (
 
 func prepare(ctx context.Context, m *agents.WhatsAppMember, in transactionInput) (review, error) {
 	a := m.Transactions
+	if in.Kind == "scan" {
+		if !a.Proof {
+			return review{}, refusal(restricted)
+		}
+		return review{Body: scanConsent}, nil
+	}
 	if in.Kind != "proof" && !a.Enabled() {
 		if a.Eligible() {
 			return review{}, refusal(transactionHelp(ctx, a))

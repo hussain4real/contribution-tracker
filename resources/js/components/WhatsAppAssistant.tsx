@@ -206,11 +206,22 @@ export function WhatsAppAssistant({ userId, verified }: { userId: number; verifi
                         </p>
                     )}
                     {state.linked && state.canSubmitProof && (
-                        <p>
-                            Attach your JPG, PNG or PDF receipt (up to 10 MB) with a caption like{' '}
-                            <strong>PROOF 4000</strong>. Confirm to share it with reviewing officers. Your balance
-                            changes only after approval.
-                        </p>
+                        <>
+                            <p>
+                                Caption a JPG or PNG transfer receipt with <strong>SCAN</strong>. Type the{' '}
+                                <strong>READ</strong> code to let FamilyFund read the amount and date on its server.
+                                Check the preview before you confirm.
+                            </p>
+                            <p>
+                                To enter the details yourself, attach a JPG, PNG or PDF with a caption like{' '}
+                                <strong>PROOF 4000</strong>. The file limit is 10 MB. Only confirmation shares your
+                                proof with officers. Your balance changes only after approval.
+                            </p>
+                            <p>
+                                Send <strong>PROOFS</strong> for recent submissions or <strong>PROOF #42</strong> with
+                                your proof number for the status and any rejection reason.
+                            </p>
+                        </>
                     )}
                     {state.linked ? (
                         <p>

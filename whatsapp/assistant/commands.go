@@ -25,25 +25,28 @@ type transactionInput struct {
 	Record      int64
 	Year, Month int
 	AllMembers  bool
+	Scanned     bool
 	Code        string
 	Media       whatsapp.Media
 }
 
 var (
-	privateAction       = regexp.MustCompile(`(?i)^/?(?:(?:transactions|pending|cancel|confirm|approve|reject|post|proof|payment|expense)$|(?:approve|reject|post)\s+(?:proof|expense)\b|confirm\s+tx-|(?:receipt|proof|payment|expense)\s+(?:[[:alpha:]]{3}\s*)?[\p{Sc}\s+\-]*[0-9])`)
-	confirmationMention = regexp.MustCompile(`(?i)\btx-[a-z2-7]{8}`)
+	privateAction       = regexp.MustCompile(`(?i)^/?(?:(?:transactions|pending|cancel|confirm|approve|reject|post|proof|payment|expense|scan)$|read\s+sc-|(?:approve|reject|post)\s+(?:proof|expense)\b|confirm\s+tx-|(?:receipt|proof|payment|expense)\s+(?:[[:alpha:]]{3}\s*)?[\p{Sc}\s+\-]*[0-9])`)
+	confirmationMention = regexp.MustCompile(`(?i)\b(?:tx|sc)-[a-z2-7]{8}`)
 	differentAmount     = regexp.MustCompile(`(?i)(?:[-−+/]\s*[\p{Sc}]?\s*[0-9]|(?:^|\s)[.,][0-9]|[0-9](?:[\p{L}/]|\s*%)|\b(?:minus|negative|hundred|thousand|million|kobo|cents?|percent|dollars?|pounds?|euros?)\b)`)
 	currencyMarker      = regexp.MustCompile(`(?i)\p{Sc}|\b(?:ngn|naira|usd|qar|eur|gbp|ghs|kes|cad|aud|aed|zar|sar|inr)\b`)
 	cashMention         = regexp.MustCompile(`(?i)\bcash\b`)
 	amountPattern       = regexp.MustCompile(`^(?:[1-9][0-9]{0,8}|[1-9][0-9]{0,2}(?:,[0-9]{3}){1,2})(?:\.00)?$`)
 	datePattern         = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
+	scanPermission      = regexp.MustCompile(`(?i)^/?read[ \t]+(sc-[a-z2-7]{8})$`)
 	confirmation        = regexp.MustCompile(`(?i)^/?confirm[ \t]+(tx-[a-z2-7]{8})$`)
 	digits              = regexp.MustCompile(`[0-9]+(?:[.,][0-9]+)*`)
 	otherDate           = regexp.MustCompile(`(?i)\b(yesterday|tomorrow|last|next|monday|tuesday|wednesday|thursday|friday|saturday|sunday|jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|jun(e)?|jul(y)?|aug(ust)?|sep(t(ember)?)?|oct(ober)?|nov(ember)?|dec(ember)?)\b`)
 )
 
 func privateTransaction(m whatsapp.Inbound) bool {
-	return reminderCommand.MatchString(m.Text) || reminderCommand.MatchString(strings.TrimSpace(m.Caption)) ||
+	return privateProof.MatchString(m.Text) || privateProof.MatchString(strings.TrimSpace(m.Caption)) ||
+		reminderCommand.MatchString(m.Text) || reminderCommand.MatchString(strings.TrimSpace(m.Caption)) ||
 		privateAction.MatchString(m.Text) || privateAction.MatchString(strings.TrimSpace(m.Caption)) ||
 		confirmationMention.MatchString(m.Text) || confirmationMention.MatchString(m.Caption)
 }
@@ -79,10 +82,19 @@ func transactionCommand(m whatsapp.Inbound, currency string) (transactionInput, 
 		if text == "" {
 			return transactionInput{Kind: "attachment", Media: m.Media}, true
 		}
+		if strings.EqualFold(text, "scan") {
+			if m.Media.MimeType == "application/pdf" {
+				return transactionInput{Kind: "scan_help"}, true
+			}
+			return transactionInput{Kind: "scan", Media: m.Media}, true
+		}
 		if utf8.RuneCountInString(text) > 120 {
 			return invalid, true
 		}
 	} else if m.Type == "text" {
+		if match := scanPermission.FindStringSubmatch(text); match != nil {
+			return transactionInput{Kind: "read", Code: strings.ToUpper(match[1])}, true
+		}
 		if match := confirmation.FindStringSubmatch(text); match != nil {
 			return transactionInput{Kind: "confirm", Code: strings.ToUpper(match[1])}, true
 		}
@@ -102,6 +114,8 @@ func transactionCommand(m whatsapp.Inbound, currency string) (transactionInput, 
 	}
 	args := fields[1:]
 	switch kind {
+	case "scan":
+		return transactionInput{Kind: "scan_help"}, true
 	case "cancel":
 		return invalid, true
 	case "transactions", "pending":
@@ -127,6 +141,9 @@ func transactionCommand(m whatsapp.Inbound, currency string) (transactionInput, 
 		}
 		return transactionInput{Kind: kind + "_" + resource, Record: id, Detail: reason}, true
 	case "proof", "payment", "expense":
+		if !media && kind == "proof" && len(args) > 0 && (strings.HasPrefix(args[0], "#") || strings.EqualFold(args[0], "status")) {
+			return transactionInput{}, false
+		}
 		if len(args) == 0 {
 			return invalid, true
 		}
@@ -229,7 +246,9 @@ func exactPhrase(text, phrase string) bool {
 func transactionHelp(ctx context.Context, a agents.WhatsAppTransactions) string {
 	lines := []string{"🧾 *Transactions*"}
 	if a.Proof {
-		lines = append(lines, "\n📎 *Submit your own proof*\nCaption a JPG, PNG or PDF up to 10 MB with *PROOF 4000*. Or send the command first, then attach the file. A family officer reviews it before any payment is recorded.")
+		lines = append(lines, "\n📎 *Submit your own proof*\nCaption a JPG, PNG or PDF up to 10 MB with *PROOF 4000*. Or send the command first, then attach the file. A family officer reviews it before any payment is recorded.",
+			"\n📷 *SCAN* · Caption a JPG or PNG transfer receipt. Type the *READ* code to let FamilyFund read the amount and date, then check your preview before confirming.",
+			"\n🔎 *PROOFS* · Your five latest submissions. Use *PROOF #42* to check one proof and any rejection reason.")
 	}
 	if a.Eligible() && !a.Enabled() {
 		lines = append(lines, "\n🔒 *Officer actions are off*\nChoose *Enable transactions* for this family in your signed-in profile.\n"+urls.To(ctx, "/settings/profile"))

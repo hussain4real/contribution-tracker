@@ -31,7 +31,7 @@ const (
 	noDraft      = "⌛ *No matching confirmation*\n\nCheck the code in your latest preview. If it expired or was already used, check your records before starting again."
 	changed      = "🔄 *Please review again*\n\nThe details or permissions changed. Nothing was posted. Start again for an updated preview."
 	invalidInput = "✏️ *Check the details*\n\nSend *TRANSACTIONS* for examples. Use one whole amount, an optional date like 2026-03-01 and a single action."
-	fileHint     = "📎 *Attach your payment proof*\n\nSend a JPG, PNG or PDF up to 10 MB with a caption like *PROOF 4000*. Only send your own receipt."
+	fileHint     = "📎 *Attach your payment proof*\n\nSend a JPG, PNG or PDF up to 10 MB with a caption like *PROOF 4000*. For a transfer photo, use *SCAN* to preview the amount and date. Only send your own receipt."
 )
 
 type refusal string
@@ -113,17 +113,26 @@ func draftFor(ctx context.Context, link *models.WhatsAppAssistantLink, member *a
 }
 
 func (d *draft) confirmed(in transactionInput, sent time.Time) bool {
-	return d != nil && d.Code != "" && d.Code == in.Code && in.Kind == "confirm" &&
+	return d != nil && d.Input.Kind != "scan" && d.Code != "" && d.Code == in.Code && in.Kind == "confirm" &&
 		sent.Unix() >= d.Created.Unix() && sent.Before(d.Expires)
 }
 
 func (p *pendingReply) transaction(ctx context.Context, member *agents.WhatsAppMember, msg whatsapp.Inbound, in transactionInput) (string, error) {
-	if in.Kind == "confirm" && msg.Type != "text" {
+	if (in.Kind == "confirm" || in.Kind == "read") && msg.Type != "text" {
 		return typedAction, nil
 	}
 	switch in.Kind {
 	case "invalid":
 		return invalidInput, nil
+	case "scan_help":
+		if !member.Transactions.Proof {
+			return restricted, nil
+		}
+		return scanHelp, nil
+	case "read":
+		if err := p.readReceipt(ctx, member, msg, &in); err != nil {
+			return "", err
+		}
 	case "bad_file":
 		return fileHint, nil
 	case "transactions":
@@ -255,6 +264,18 @@ func handleTransaction(ctx context.Context, link *models.WhatsAppAssistantLink, 
 		}
 		return body, nil
 	}
+	if in.Kind == "read" {
+		if !current.mayRead(in, sent) || in.Media.ID != current.Input.Media.ID {
+			return noScan, nil
+		}
+		if err := clearDraft(ctx, link.ID); err != nil {
+			return "", err
+		}
+		if !in.Scanned {
+			return unreadableReceipt, nil
+		}
+		in.Kind, in.Code = "proof", ""
+	}
 	if in.Kind == "attachment" {
 		if current == nil || current.Input.Kind != "proof" || current.Input.Media.ID != "" || sent.Unix() < current.Created.Unix() {
 			return fileHint, nil
@@ -280,7 +301,10 @@ func handleTransaction(ctx context.Context, link *models.WhatsAppAssistantLink, 
 	d := draft{ID: uuid.New().String(), LinkID: link.ID, FamilyID: m.FamilyID, MembershipID: m.ID, Scope: *g, Input: in,
 		Created: now, Expires: now.Add(draftTTL), Review: r}
 	body := r.Body
-	if in.Kind == "proof" && in.Media.ID == "" {
+	if in.Kind == "scan" {
+		d.Code = "SC-" + strings.ToUpper(rand.Text()[:8])
+		body += fmt.Sprintf("\n\nType *READ %s* within 10 minutes to allow this scan or *CANCEL*.", d.Code)
+	} else if in.Kind == "proof" && in.Media.ID == "" {
 		body += "\n\n📎 Send the receipt as a JPG, PNG or PDF (up to 10 MB) within 10 minutes. You’ll review it before submission. Send *CANCEL* to discard."
 	} else {
 		d.Code = "TX-" + strings.ToUpper(rand.Text()[:8])
