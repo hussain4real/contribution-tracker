@@ -10,12 +10,12 @@ import (
 )
 
 type WhatsAppTransactions struct {
-	GrantID                                                int64
-	Proof, Payment, Expense, ReviewProof, Decide, Requests bool
+	GrantID                                                        int64
+	Proof, Payment, Expense, ReviewProof, Decide, Requests, Remind bool
 }
 
 func (a WhatsAppTransactions) Eligible() bool {
-	return a.Payment || a.Expense || a.Decide
+	return a.Payment || a.Expense || a.Decide || a.Remind
 }
 
 func (a WhatsAppTransactions) Enabled() bool {
@@ -56,6 +56,9 @@ func (a WhatsAppTransactions) Help() string {
 		lines = append(lines, "• *PROOF 4000* · Attach your receipt with this caption for officer review")
 	}
 	if a.Enabled() {
+		if a.Remind {
+			lines = append(lines, "• *REMIND 2026-03* · Preview WhatsApp reminders for unpaid members")
+		}
 		if a.Payment {
 			lines = append(lines, "• *PAYMENT 4000 Ada Okafor* · Record a contribution")
 		}

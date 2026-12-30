@@ -3,6 +3,7 @@ package notifications
 import (
 	"context"
 	"encoding/json"
+	"time"
 	"uuid"
 
 	"go.laravel.com/date"
@@ -12,6 +13,13 @@ import (
 
 	"app/models"
 )
+
+func HasRecentWhatsAppReminder(ctx context.Context, contributionID, exceptDeliveryID int64) (bool, error) {
+	since := date.Now(ctx).UTC().Add(-24 * time.Hour)
+	return db.Table("contribution_reminder_deliveries").WhereEq("contribution_id", contributionID).
+		WhereEq("channel", "whatsapp").WhereNe("id", exceptDeliveryID).WhereNe("status", "unavailable").
+		WhereRaw("(status = 'queued' OR created_at >= ? OR attempted_at >= ? OR accepted_at >= ?)", since, since, since).Exists(ctx)
+}
 
 type QueueContributionReminder struct {
 	txQueue *TransactionalNotificationQueue
@@ -33,6 +41,15 @@ func (q *QueueContributionReminder) Queue(ctx context.Context, member *models.Us
 
 		channels := n.ResolveChannels(ctx, member)
 		for _, ch := range channels {
+			if ch == "whatsapp" && n.Scheduled {
+				recent, err := HasRecentWhatsAppReminder(ctx, n.Contribution.ID, 0)
+				if err != nil {
+					return err
+				}
+				if recent {
+					continue
+				}
+			}
 			if ch == "database" {
 				payload, err := json.Marshal(n.DatabaseNotificationPayload(ctx))
 				if err != nil {
@@ -76,6 +93,7 @@ func (q *QueueContributionReminder) Queue(ctx context.Context, member *models.Us
 			}
 			if _, err := queue.OnConnection(conn).Dispatch(ctx, SendContributionReminder{
 				DeliveryID: delivery.ID,
+				Scheduled:  n.Scheduled,
 			}); err != nil {
 				return err
 			}

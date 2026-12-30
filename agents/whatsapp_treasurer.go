@@ -48,6 +48,8 @@ func NewWhatsAppMember(ctx context.Context, member *models.FamilyMembership, ent
 		return m, nil
 	}
 	m.members = membershipHasPermission(member, enums.FamilyPermissionMembersView)
+	m.Transactions.Remind = m.members && plans.AllowsStrict(ent, plans.WhatsappReminders) &&
+		(membershipHasPermission(member, enums.FamilyPermissionPaymentsRecord) || membershipHasPermission(member, enums.FamilyPermissionExpensesRecord))
 	m.fund, err = finance.CanViewTotals(ctx, member.User, member.Family)
 	if err != nil {
 		return nil, err
@@ -78,7 +80,7 @@ func (m *WhatsAppMember) Help() string {
 		if m.members {
 			lines = append(lines, "• *UNPAID* · Who still owes this month", "• *MEMBER Ada Okafor* · One member’s contributions across all months")
 		}
-		lines = append(lines, "_For another month, try SUMMARY 2026-03._")
+		lines = append(lines, "_Try SUMMARY 2026-03, then “Who still owes?” or “What about February?”_")
 		sections = append(sections, strings.Join(lines, "\n"))
 	}
 	if m.reports || m.Transactions.Enabled() {
@@ -132,7 +134,7 @@ func treasurerCommand(text string, now time.Time) (WhatsAppQuestion, bool) {
 		}
 		n := len(args)
 		if n > 2 {
-			if _, _, valid := treasurerPeriod(strings.Join(args[n-2:], " "), now); valid {
+			if _, _, valid := WhatsAppPeriod(strings.Join(args[n-2:], " "), now); valid {
 				n -= 2
 			}
 		}
@@ -145,8 +147,8 @@ func treasurerCommand(text string, now time.Time) (WhatsAppQuestion, bool) {
 	if len(args) == 0 {
 		return q, true
 	}
-	year, month, ok := treasurerPeriod(strings.Join(args, " "), now)
-	if !ok || q.Intent == "fund" || (q.Intent == "unpaid" && month == 0) {
+	year, month, ok := WhatsAppPeriod(strings.Join(args, " "), now)
+	if !ok || q.Intent == "fund" {
 		return WhatsAppQuestion{Intent: "invalid_period"}, true
 	}
 	q.Year, q.Month = year, month
@@ -163,15 +165,15 @@ func (q WhatsAppQuestion) withDefaultPeriod(now time.Time) WhatsAppQuestion {
 
 func WhatsAppFollowUpPeriod(text string, now time.Time) (int, int, bool) {
 	text = strings.ToLower(strings.TrimSpace(strings.TrimRight(text, ".?!")))
-	for _, prefix := range []string{"what about ", "how about ", "and "} {
+	for _, prefix := range []string{"what about ", "how about ", "and ", "for ", "in "} {
 		if period, ok := strings.CutPrefix(text, prefix); ok {
-			return treasurerPeriod(strings.TrimSpace(strings.TrimPrefix(period, "in ")), now)
+			return WhatsAppPeriod(strings.TrimSpace(strings.TrimPrefix(period, "in ")), now)
 		}
 	}
-	return 0, 0, false
+	return WhatsAppPeriod(text, now)
 }
 
-func treasurerPeriod(input string, now time.Time) (int, int, bool) {
+func WhatsAppPeriod(input string, now time.Time) (int, int, bool) {
 	switch strings.ToLower(input) {
 	case "this month":
 		return now.Year(), int(now.Month()), true
@@ -214,16 +216,18 @@ const noTreasurerAccess = "🔒 *Access restricted*\n\nThat lookup isn’t avail
 const invalidMemberName = "🔎 *Check the member’s name*\n\nUse the name shown in this family, for example *MEMBER Ada Okafor* or *MEMBER Ada Okafor 2026-03*."
 const invalidTreasurerPeriod = "📅 *Check the period*\n\nUse a month like *SUMMARY 2026-03* or a year like *REPORT 2026*. Years must be between 2000 and 2100."
 
-func (m *WhatsAppMember) treasurerAnswer(ctx context.Context, q WhatsAppQuestion) (WhatsAppAnswer, error) {
+func (m *WhatsAppMember) treasurerAnswer(ctx context.Context, q WhatsAppQuestion, subjectID int64) (WhatsAppAnswer, error) {
 	if !m.reports || (q.Intent == "fund" && !m.fund) ||
 		((q.Intent == "unpaid" || q.Intent == "member" || q.Intent == "invalid_member") && !m.members) {
 		return WhatsAppAnswer{Text: noTreasurerAccess}, nil
 	}
 	if q.Intent == "invalid_member" {
-		return WhatsAppAnswer{Text: invalidMemberName}, nil
+		return WhatsAppAnswer{Text: invalidMemberName + " Reply with the full name to continue.", FollowUp: "member_name"}, nil
 	}
-	if q.Intent == "invalid_period" || (q.Year != 0 && (q.Year < 2000 || q.Year > 2100)) ||
-		(q.Intent == "unpaid" && q.Year != 0 && q.Month == 0) || (q.Intent == "fund" && q.Year != 0) {
+	if q.Intent == "unpaid" && q.Year >= 2000 && q.Year <= 2100 && q.Month == 0 {
+		return WhatsAppAnswer{Text: "📅 *Check the period*\n\nWhich month should I check for unpaid contributions? Reply with a month like *March* or *2026-03*.", FollowUp: "unpaid_month"}, nil
+	}
+	if q.Intent == "invalid_period" || (q.Year != 0 && (q.Year < 2000 || q.Year > 2100)) || (q.Intent == "fund" && q.Year != 0) {
 		return WhatsAppAnswer{Text: invalidTreasurerPeriod}, nil
 	}
 	if q.Receipt != 0 || (q.Member != "" && q.Intent != "member") {
@@ -233,12 +237,16 @@ func (m *WhatsAppMember) treasurerAnswer(ctx context.Context, q WhatsAppQuestion
 	case "fund":
 		return m.fundBalance(ctx)
 	case "member":
-		text, err := m.memberContributions(ctx, q)
-		return WhatsAppAnswer{Text: text}, err
+		match, hint, err := m.LookupMember(ctx, q.Member, subjectID)
+		if err != nil || match == nil {
+			return WhatsAppAnswer{Text: hint + " Reply with the full name to continue.", FollowUp: "member_name"}, err
+		}
+		text, err := m.memberContributions(ctx, q, match)
+		return WhatsAppAnswer{Text: text, FollowUp: "member", MemberID: match.ID}, err
 	}
 	if q.Intent == "unpaid" {
 		text, err := m.unpaidMembers(ctx, q)
-		return WhatsAppAnswer{Text: text}, err
+		return WhatsAppAnswer{Text: text, FollowUp: "unpaid"}, err
 	}
 	return m.contributionReport(ctx, q)
 }

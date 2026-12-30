@@ -15,9 +15,10 @@ import (
 	"app/models"
 )
 
-func (m *WhatsAppMember) visibleMembers(ctx context.Context) ([]models.FamilyMembership, error) {
+func (m *WhatsAppMember) VisibleMembers(ctx context.Context, membershipID int64) ([]models.FamilyMembership, error) {
 	q := model.Query[models.FamilyMembership]().
 		WhereEq("family_id", m.FamilyID).
+		WhereEqIf(membershipID != 0, "id", membershipID).
 		WhereNull("archived_at").
 		WhereRaw("user_id IN (SELECT id FROM users WHERE archived_at IS NULL)").
 		With("user")
@@ -30,7 +31,7 @@ func (m *WhatsAppMember) visibleMembers(ctx context.Context) ([]models.FamilyMem
 	return q.Get(ctx)
 }
 
-func (m *WhatsAppMember) scheduledContributions(ctx context.Context, q WhatsAppQuestion, ids []int64) ([]models.Contribution, error) {
+func (m *WhatsAppMember) ScheduledContributions(ctx context.Context, q WhatsAppQuestion, ids []int64) ([]models.Contribution, error) {
 	if len(ids) == 0 || (m.branches != nil && len(m.branches) == 0) {
 		return nil, nil
 	}
@@ -50,7 +51,7 @@ func (m *WhatsAppMember) FindMember(ctx context.Context, name string) (*models.F
 	if !strings.ContainsFunc(name, unicode.IsLetter) || strings.ContainsAny(name, "@0123456789") {
 		return nil, invalidMemberName, nil
 	}
-	members, err := m.visibleMembers(ctx)
+	members, err := m.VisibleMembers(ctx, 0)
 	if err != nil {
 		return nil, "", err
 	}
@@ -70,12 +71,19 @@ func (m *WhatsAppMember) FindMember(ctx context.Context, name string) (*models.F
 	return match, "", nil
 }
 
-func (m *WhatsAppMember) memberContributions(ctx context.Context, q WhatsAppQuestion) (string, error) {
-	match, hint, err := m.FindMember(ctx, q.Member)
-	if err != nil || match == nil {
-		return hint, err
+func (m *WhatsAppMember) LookupMember(ctx context.Context, name string, id int64) (*models.FamilyMembership, string, error) {
+	if id == 0 {
+		return m.FindMember(ctx, name)
 	}
-	rows, err := m.scheduledContributions(ctx, q, []int64{match.UserID})
+	members, err := m.VisibleMembers(ctx, id)
+	if err != nil || len(members) != 1 {
+		return nil, "🔎 *No matching member*\n\nPlease check the name and selected family.", err
+	}
+	return &members[0], "", nil
+}
+
+func (m *WhatsAppMember) memberContributions(ctx context.Context, q WhatsAppQuestion, match *models.FamilyMembership) (string, error) {
+	rows, err := m.ScheduledContributions(ctx, q, []int64{match.UserID})
 	if err != nil {
 		return "", err
 	}
@@ -108,7 +116,7 @@ func (m *WhatsAppMember) memberContributions(ctx context.Context, q WhatsAppQues
 }
 
 func (m *WhatsAppMember) unpaidMembers(ctx context.Context, q WhatsAppQuestion) (string, error) {
-	members, err := m.visibleMembers(ctx)
+	members, err := m.VisibleMembers(ctx, 0)
 	if err != nil {
 		return "", err
 	}
@@ -118,7 +126,7 @@ func (m *WhatsAppMember) unpaidMembers(ctx context.Context, q WhatsAppQuestion) 
 		names[member.UserID] = WhatsAppLabel(member.DisplayName())
 		ids = append(ids, member.UserID)
 	}
-	rows, err := m.scheduledContributions(ctx, q, ids)
+	rows, err := m.ScheduledContributions(ctx, q, ids)
 	if err != nil {
 		return "", err
 	}
@@ -152,6 +160,9 @@ func (m *WhatsAppMember) unpaidMembers(ctx context.Context, q WhatsAppQuestion) 
 	}
 	if len(unpaid) > limit {
 		lines = append(lines, fmt.Sprintf("_Showing the %d largest balances._", limit))
+	}
+	if m.Transactions.Remind && m.Transactions.Enabled() {
+		lines = append(lines, "\n🔔 Reply *Remind them* to preview reminders for eligible members in this month.")
 	}
 	link, err := urls.Route(ctx, "contributions.index", "current_family", m.Family.Slug, "date_from", start.Format("2006-01-02"),
 		"date_to", start.AddDate(0, 1, -1).Format("2006-01-02"), "min_outstanding", 1)

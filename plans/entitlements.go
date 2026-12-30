@@ -272,23 +272,26 @@ func WhatsAppQuotaError(ctx context.Context, family *models.Family) (*string, er
 		return nil, err
 	}
 
-	now := date.Now(ctx).UTC()
-	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
-	used, err := db.Table("whatsapp_messages").
-		WhereEq("family_id", family.ID).
-		WhereEq("direction", "outbound").
-		WhereIn("status", []string{"sent", "delivered", "read"}).
-		Where("created_at", ">=", monthStart).
-		Count(ctx)
+	used, err := WhatsAppMessagesThisMonth(ctx, family.ID)
 	if err != nil {
 		return nil, err
 	}
-
 	if used >= *limit {
 		msg := fmt.Sprintf("Your plan's monthly WhatsApp limit (%d messages) has been reached. Upgrade your plan or wait until next month.", *limit)
 		return &msg, nil
 	}
 	return nil, nil
+}
+
+func WhatsAppMessagesThisMonth(ctx context.Context, familyID int64) (int, error) {
+	now := date.Now(ctx).UTC()
+	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+	return db.Table("whatsapp_messages").
+		WhereEq("family_id", familyID).
+		WhereEq("direction", "outbound").
+		WhereIn("status", []string{"sent", "delivered", "read"}).
+		Where("created_at", ">=", monthStart).
+		Count(ctx)
 }
 
 // MemberLimitError returns a user-facing error message if the family cannot add another active member.

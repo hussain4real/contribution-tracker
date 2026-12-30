@@ -106,8 +106,19 @@ func (cmd *SendContributionReminders) runWithOptions(ctx context.Context, c *con
 		lockKey := fmt.Sprintf("contribution-reminder:%s:%d", sentCol, contrib.ID)
 		acquired, err := cache.Lock(lockKey, reminderDeliveryLockTTL).Run(ctx, func(ctx context.Context) error {
 			return db.Transaction(ctx, func(ctx context.Context) error {
+				// Serialize the delivery check and insert with WhatsApp assistant confirmations.
+				family, err := model.Query[models.Family]().WhereEq("id", *contrib.FamilyID).LockForUpdate().First(ctx)
+				if err != nil && !db.IsNotFound(err) {
+					return err
+				}
+				if err != nil || family.IsArchived() {
+					return nil
+				}
 				fresh, err := model.Find[models.Contribution](ctx, contrib.ID)
-				if err != nil || fresh.FamilyID == nil {
+				if err != nil && !db.IsNotFound(err) {
+					return err
+				}
+				if err != nil || fresh.FamilyID == nil || *fresh.FamilyID != family.ID {
 					return nil
 				}
 				if sentCol == "reminder_sent_at" && fresh.ReminderSentAt != nil {
@@ -116,15 +127,13 @@ func (cmd *SendContributionReminders) runWithOptions(ctx context.Context, c *con
 				if sentCol == "follow_up_sent_at" && fresh.FollowUpSentAt != nil {
 					return nil
 				}
-				_ = model.Load(ctx, &fresh, "payments")
+				if err := model.Load(ctx, &fresh, "payments"); err != nil {
+					return err
+				}
 				if fresh.IsPaid() {
 					return nil
 				}
 
-				family, err := model.Find[models.Family](ctx, *fresh.FamilyID)
-				if err != nil || family.IsArchived() {
-					return nil
-				}
 				membership, err := model.Query[models.FamilyMembership]().
 					WhereEq("family_id", family.ID).
 					WhereEq("user_id", fresh.UserID).
@@ -139,6 +148,7 @@ func (cmd *SendContributionReminders) runWithOptions(ctx context.Context, c *con
 				}
 
 				n := notifications.NewContributionReminderNotification(fresh, family, reminderType)
+				n.Scheduled = true
 				if err := queuer.Queue(ctx, &user, n); err != nil {
 					return err
 				}

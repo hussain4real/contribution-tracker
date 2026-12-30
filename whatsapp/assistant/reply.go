@@ -26,7 +26,8 @@ type pendingReply struct {
 	Notice                                 string
 	Question                               *agents.WhatsAppQuestion
 	Guard                                  *transactionGuard
-	SpeechID                               int64
+	SpeechID, SubjectID                    int64
+	Receipts                               []int64
 	VoiceDraft                             *transactionInput
 }
 
@@ -88,7 +89,7 @@ func (p *pendingReply) send(ctx context.Context, message whatsapp.Inbound) (*spo
 		return nil, nil
 	}
 	var spoken *spokenReply
-	var topic string
+	var answer agents.WhatsAppAnswer
 	body := p.Notice
 	var familyID *int64
 	if p.MembershipID == 0 {
@@ -102,7 +103,7 @@ func (p *pendingReply) send(ctx context.Context, message whatsapp.Inbound) (*spo
 			return nil, err
 		}
 		if body == "" {
-			answer, err := p.answer(ctx, member, message)
+			answer, err = p.answer(ctx, member, message)
 			body = answer.Text
 			if err != nil || body == "" {
 				return nil, err
@@ -113,7 +114,6 @@ func (p *pendingReply) send(ctx context.Context, message whatsapp.Inbound) (*spo
 				return nil, err
 			}
 			member = fresh
-			topic = answer.FollowUp
 			if message.Type == "audio" && p.SpeechID > 0 && answer.Spoken != "" {
 				spoken = &spokenReply{pending: p, member: member, summary: answer.Spoken}
 			}
@@ -133,7 +133,7 @@ func (p *pendingReply) send(ctx context.Context, message whatsapp.Inbound) (*spo
 	if result := client.SendPrivateText(ctx, message.From, body, familyID); !result.Success {
 		return nil, errors.New("WhatsApp private reply failed")
 	}
-	p.rememberLookup(ctx, topic, message.SentAt)
+	p.rememberLookup(ctx, answer, message.SentAt)
 	return spoken, nil
 }
 
@@ -174,7 +174,13 @@ func (p *pendingReply) answer(ctx context.Context, member *agents.WhatsAppMember
 	if action, ok := suggestedAction(*p.Question, message, member.Family.Currency); ok {
 		return transaction(action)
 	}
-	return p.Question.Answer(ctx, member, message.Type == "audio")
+	if p.Question.Intent == "remind" || p.Question.Intent == "remind_all" || p.Question.Intent == "remind_scope" {
+		return p.reminderAnswer(ctx, member, message)
+	}
+	if p.Question.Intent == "choose_receipt" || p.Question.Intent == "missing_receipt" {
+		return p.receiptAnswer(), nil
+	}
+	return p.Question.Answer(ctx, member, message.Type == "audio", p.SubjectID)
 }
 
 func (p pendingReply) currentMember(ctx context.Context, from string) (*agents.WhatsAppMember, error) {
