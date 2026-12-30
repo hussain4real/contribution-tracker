@@ -21,14 +21,15 @@ import (
 // Commit the routing decision alongside any state change. A retry must never
 // consume another code attempt, switch families again or repeat a handoff.
 type pendingReply struct {
-	UserID, LinkID, FamilyID, MembershipID int64
-	VerifiedAt                             time.Time
-	Notice                                 string
-	Question                               *agents.WhatsAppQuestion
-	Guard                                  *transactionGuard
-	SpeechID, SubjectID, ProofID           int64
-	Receipts                               []int64
-	VoiceDraft                             *transactionInput
+	UserID, LinkID, FamilyID, MembershipID     int64
+	VerifiedAt                                 time.Time
+	Notice                                     string
+	Question                                   *agents.WhatsAppQuestion
+	Guard                                      *transactionGuard
+	SpeechID, SubjectID, ProofID, ObligationID int64
+	CampaignPage                               int
+	Receipts                                   []int64
+	VoiceDraft                                 *transactionInput
 }
 
 func (t *turn) saveReply(ctx context.Context) error {
@@ -178,6 +179,10 @@ func (p *pendingReply) answer(ctx context.Context, member *agents.WhatsAppMember
 		return p.reminderAnswer(ctx, member, message)
 	}
 	switch p.Question.Intent {
+	case "campaigns":
+		return p.campaignBalance(ctx, member)
+	case "which_payment":
+		return agents.WhatsAppAnswer{Text: payHint}, nil
 	case "proofs", "latest_proof", "rejected_proof", "which_proof":
 		return p.proofStatus(ctx, member)
 	}

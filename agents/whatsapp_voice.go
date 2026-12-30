@@ -7,11 +7,12 @@ import (
 
 // Build speech from authorized totals, never from a transcript or formatted chat message.
 type WhatsAppAnswer struct {
-	Text     string
-	Spoken   string
-	FollowUp string
-	MemberID int64
-	Receipts []int64
+	Text        string
+	Spoken      string
+	FollowUp    string
+	MemberID    int64
+	Receipts    []int64
+	Obligations []int64
 }
 
 func spokenAmount(amount int64, currency string) string {

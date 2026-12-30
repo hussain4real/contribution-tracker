@@ -39,6 +39,8 @@ type Status struct {
 	LinkID              int64      `json:"linkId,omitempty"`
 	FamilyID            int64      `json:"familyId,omitempty"`
 	CanSubmitProof      bool       `json:"canSubmitProof"`
+	CanPayOnline        bool       `json:"canPayOnline"`
+	CanViewCampaigns    bool       `json:"canViewCampaigns"`
 	CanRemind           bool       `json:"canRemind"`
 	CanTransact         bool       `json:"canTransact"`
 	TransactionsEnabled bool       `json:"transactionsEnabled"`
@@ -108,6 +110,7 @@ func Profile(ctx context.Context, user *models.User) (Status, error) {
 	state.Family = member.Family.Name
 	state.Treasurer = member.CanReport()
 	state.CanSubmitProof = member.Transactions.Proof
+	state.CanPayOnline, state.CanViewCampaigns = member.CanPayOnline, member.CanViewCampaigns
 	if state.Linked {
 		state.CanTransact = member.Transactions.Eligible()
 		state.CanRemind = member.Transactions.Remind
@@ -230,7 +233,7 @@ func access(ctx context.Context, user *models.User, familyID int64) (*agents.Wha
 	if err != nil || !plans.AllowsStrict(ent, plans.WhatsappMessaging) || !plans.AllowsStrict(ent, plans.AiAssistant) {
 		return nil, err
 	}
-	result, err := agents.NewWhatsAppMember(ctx, member, ent)
+	result, err := agents.NewWhatsAppMember(ctx, member, ent, services.From(ctx).Paystack.IsConfigured())
 	if err != nil {
 		return nil, err
 	}

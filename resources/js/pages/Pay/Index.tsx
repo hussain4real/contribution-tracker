@@ -1,4 +1,4 @@
-import { Link } from '@inertiajs/react';
+import { Link, usePage } from '@inertiajs/react';
 import { CheckCircle2, CreditCard, ExternalLink, Repeat, ShieldCheck } from 'lucide-react';
 import { useMemo, useState, type FormEvent } from 'react';
 import {
@@ -21,6 +21,7 @@ import {
 } from '@/components/ui';
 import { useAppProps } from '@/hooks/useAppProps';
 import { AppLayout } from '@/layouts/AppLayout';
+import { paymentSelection, selectedFirst } from '@/lib/paymentSelection';
 import { routes } from '@/lib/routes';
 import { formatCurrency, formatDate } from '@/lib/utils';
 
@@ -112,30 +113,37 @@ function estimatePaystackFee(amountMajor: number, cfg: FeeConfig) {
     };
 }
 
-export default function PayIndex({
-    pending_contributions,
+export default function PayIndex(props: PayIndexProps) {
+    const { url } = usePage();
+    const payable = props.pending_contributions.filter((c) => c.can_pay_online);
+    const initial = paymentSelection(url, payable, props.pending_campaign_obligations);
+    return (
+        <PaymentForm
+            key={url + String(initial.unavailable)}
+            {...props}
+            payableContribs={selectedFirst(payable, initial.contributions[0])}
+            pending_campaign_obligations={selectedFirst(props.pending_campaign_obligations, initial.campaign)}
+            initial={initial}
+        />
+    );
+}
+
+function PaymentForm({
+    payableContribs,
+    initial,
     pending_campaign_obligations,
     has_paystack,
     bank_setup_status,
     paystack_fee,
     can_save_card,
-}: PayIndexProps) {
+}: PayIndexProps & { payableContribs: PendingContribution[]; initial: ReturnType<typeof paymentSelection> }) {
     const { family } = useAppProps();
     const slug = family?.slug ?? '';
     const currency = family?.currency ?? 'NGN';
 
-    const payableContribs = useMemo(
-        () => pending_contributions.filter((c) => c.can_pay_online),
-        [pending_contributions],
-    );
-
-    const [mode, setMode] = useState<'contributions' | 'campaign'>(
-        payableContribs.length > 0 || pending_campaign_obligations.length === 0 ? 'contributions' : 'campaign',
-    );
-    const [selectedIds, setSelectedIds] = useState<number[]>(payableContribs.length > 0 ? [payableContribs[0].id] : []);
-    const [selectedCampaignId, setSelectedCampaignId] = useState<number | null>(
-        pending_campaign_obligations[0]?.id ?? null,
-    );
+    const [mode, setMode] = useState(initial.mode);
+    const [selectedIds, setSelectedIds] = useState(initial.contributions);
+    const [selectedCampaignId, setSelectedCampaignId] = useState(initial.campaign);
     const [usePartial, setUsePartial] = useState(false);
     const [customAmount, setCustomAmount] = useState('');
     const [saveAuth, setSaveAuth] = useState(false);
@@ -144,29 +152,28 @@ export default function PayIndex({
     const [error, setError] = useState<string | null>(null);
     const [checkoutFallback, setCheckoutFallback] = useState<{ url: string; reference: string } | null>(null);
 
-    const selectedBalance = useMemo(() => {
-        if (mode === 'campaign') {
-            return pending_campaign_obligations.find((o) => o.id === selectedCampaignId)?.remaining_amount ?? 0;
-        }
-        return payableContribs.filter((c) => selectedIds.includes(c.id)).reduce((sum, c) => sum + c.balance, 0);
-    }, [mode, selectedIds, payableContribs, pending_campaign_obligations, selectedCampaignId]);
-
-    const chargeAmount = useMemo(() => {
-        if (usePartial && customAmount) {
-            const parsed = Number.parseInt(customAmount, 10);
-            if (Number.isFinite(parsed) && parsed > 0) {
-                return parsed;
-            }
-        }
-        return selectedBalance;
-    }, [usePartial, customAmount, selectedBalance]);
+    const selectedCampaign = pending_campaign_obligations.find((o) => o.id === selectedCampaignId);
+    const selectedDues = payableContribs.filter((c) => selectedIds.includes(c.id));
+    const selectedBalance =
+        mode === 'campaign'
+            ? (selectedCampaign?.remaining_amount ?? 0)
+            : selectedDues.reduce((sum, c) => sum + c.balance, 0);
+    const amount = usePartial ? Number(customAmount) : selectedBalance;
+    const chargeAmount = Number.isSafeInteger(amount) && amount > 0 && amount <= selectedBalance ? amount : 0;
 
     const estimate = useMemo(() => estimatePaystackFee(chargeAmount, paystack_fee), [chargeAmount, paystack_fee]);
 
-    const toggleContribution = (id: number) => {
-        setSelectedIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
+    const resetPaymentOptions = () => {
+        setUsePartial(false);
+        setCustomAmount('');
+        setSaveAuth(false);
         setCheckoutFallback(null);
         setError(null);
+    };
+
+    const toggleContribution = (id: number) => {
+        setSelectedIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
+        resetPaymentOptions();
     };
 
     const handlePay = async (event: FormEvent) => {
@@ -174,7 +181,7 @@ export default function PayIndex({
         setError(null);
         setCheckoutFallback(null);
 
-        if (chargeAmount <= 0 || selectedBalance <= 0) {
+        if (selectedBalance <= 0) {
             setError('Select at least one unpaid item to pay.');
             return;
         }
@@ -270,6 +277,13 @@ export default function PayIndex({
                     </Alert>
                 )}
 
+                {initial.unavailable && (
+                    <Alert variant="warning" title="This payment link is unavailable">
+                        The item may already be paid or unavailable for this account. Check your family and choose an
+                        open item below if you still need to pay.
+                    </Alert>
+                )}
+
                 {error && <Alert variant="destructive">{error}</Alert>}
 
                 {checkoutFallback && (
@@ -290,7 +304,7 @@ export default function PayIndex({
                 {payableContribs.length === 0 && pending_campaign_obligations.length === 0 ? (
                     <EmptyState
                         icon={<CheckCircle2 className="h-5 w-5 text-emerald-600" />}
-                        title="You are all caught up"
+                        title="No items available for online payment"
                         description="There are no unpaid dues or campaign obligations eligible for online payment right now."
                         action={
                             <Link
@@ -302,18 +316,15 @@ export default function PayIndex({
                         }
                     />
                 ) : (
-                    <form onSubmit={handlePay} className="grid gap-6 lg:grid-cols-3">
-                        <div className="space-y-4 lg:col-span-2">
+                    <form onSubmit={handlePay} className="grid min-w-0 gap-6 lg:grid-cols-3">
+                        <div className="min-w-0 space-y-4 lg:col-span-2">
                             {pending_campaign_obligations.length > 0 && (
                                 <Tabs
                                     ariaLabel="Payment type"
                                     activeId={mode}
                                     onChange={(id) => {
                                         setMode(id as 'contributions' | 'campaign');
-                                        setUsePartial(false);
-                                        setCustomAmount('');
-                                        setError(null);
-                                        setCheckoutFallback(null);
+                                        resetPaymentOptions();
                                     }}
                                     tabs={[
                                         { id: 'contributions', label: 'Monthly Dues', count: payableContribs.length },
@@ -345,13 +356,13 @@ export default function PayIndex({
                                                 return (
                                                     <label
                                                         key={c.id}
-                                                        className={`flex cursor-pointer items-center justify-between gap-4 rounded-lg border p-3.5 transition-colors ${
+                                                        className={`flex cursor-pointer flex-col gap-3 rounded-lg border p-3.5 transition-colors sm:flex-row sm:items-center sm:justify-between ${
                                                             checked
                                                                 ? 'border-primary bg-accent/40'
                                                                 : 'border-border hover:bg-muted/40'
                                                         }`}
                                                     >
-                                                        <div className="flex items-center gap-3">
+                                                        <div className="flex min-w-0 items-center gap-3 [overflow-wrap:anywhere]">
                                                             <Checkbox
                                                                 checked={checked}
                                                                 onChange={() => toggleContribution(c.id)}
@@ -366,7 +377,7 @@ export default function PayIndex({
                                                                 </p>
                                                             </div>
                                                         </div>
-                                                        <div className="text-right">
+                                                        <div className="flex flex-wrap items-center justify-between gap-1 pl-7 sm:flex-col sm:items-end sm:pl-0">
                                                             <p className="font-semibold text-foreground tabular-money">
                                                                 {formatCurrency(c.balance, currency)}
                                                             </p>
@@ -391,10 +402,8 @@ export default function PayIndex({
                             ) : (
                                 <Card>
                                     <CardHeader>
-                                        <CardTitle>Select Campaign Obligation</CardTitle>
-                                        <CardDescription>
-                                            Choose one active campaign installment to pay.
-                                        </CardDescription>
+                                        <CardTitle>Choose a campaign installment</CardTitle>
+                                        <CardDescription>Select one item to review the amount and fee.</CardDescription>
                                     </CardHeader>
                                     <CardContent className="space-y-2.5">
                                         {pending_campaign_obligations.map((ob) => {
@@ -403,23 +412,28 @@ export default function PayIndex({
                                                 <button
                                                     key={ob.id}
                                                     type="button"
+                                                    aria-pressed={active}
                                                     onClick={() => {
                                                         setSelectedCampaignId(ob.id);
-                                                        setError(null);
-                                                        setCheckoutFallback(null);
+                                                        resetPaymentOptions();
                                                     }}
-                                                    className={`flex w-full cursor-pointer items-center justify-between gap-4 rounded-lg border p-3.5 text-left transition-colors ${
+                                                    className={`flex w-full cursor-pointer flex-wrap items-center justify-between gap-3 rounded-lg border p-3.5 text-left [overflow-wrap:anywhere] transition-colors ${
                                                         active
                                                             ? 'border-primary bg-accent/40'
                                                             : 'border-border hover:bg-muted/40'
                                                     }`}
                                                 >
-                                                    <div>
+                                                    <div className="min-w-0">
                                                         <p className="font-medium text-foreground">
-                                                            {ob.campaign_name} (#{ob.installment_number})
+                                                            {ob.campaign_name}
                                                         </p>
                                                         <p className="text-xs text-muted-foreground">
-                                                            {ob.subject_name} · Due {formatDate(ob.due_date)}
+                                                            {ob.subject_type === 'household' ? 'Household' : 'Personal'}{' '}
+                                                            · {ob.subject_name}
+                                                        </p>
+                                                        <p className="text-xs text-muted-foreground">
+                                                            Installment {ob.installment_number} · Item #{ob.id} · Due{' '}
+                                                            {formatDate(ob.due_date)}
                                                         </p>
                                                     </div>
                                                     <span className="font-semibold tabular-money">
@@ -434,7 +448,7 @@ export default function PayIndex({
 
                             {selectedBalance > 0 && (
                                 <Card>
-                                    <CardContent className="space-y-4 p-5">
+                                    <CardContent className="space-y-4 pt-5 sm:pt-6">
                                         <Checkbox
                                             id="use-partial"
                                             checked={usePartial}
@@ -479,14 +493,22 @@ export default function PayIndex({
                             )}
                         </div>
 
-                        <Card className="h-fit">
+                        <Card className="h-fit min-w-0 [overflow-wrap:anywhere]">
                             <CardHeader>
                                 <CardTitle>Payment Summary</CardTitle>
-                                <CardDescription>Transparent fee estimate before checkout.</CardDescription>
+                                <CardDescription>
+                                    {mode === 'campaign' && selectedCampaign
+                                        ? selectedCampaign.campaign_name + ' · Item #' + selectedCampaign.id
+                                        : selectedBalance > 0
+                                          ? selectedDues.map((c) => c.period_label).join(', ')
+                                          : 'Choose an item to see the amount and fee.'}
+                                </CardDescription>
                             </CardHeader>
                             <CardContent className="space-y-3 text-sm">
                                 <div className="flex justify-between gap-2">
-                                    <span className="text-muted-foreground">Contribution amount</span>
+                                    <span className="text-muted-foreground">
+                                        {mode === 'campaign' ? 'Campaign amount' : 'Contribution amount'}
+                                    </span>
                                     <span className="font-medium tabular-money">
                                         {formatCurrency(estimate.contributionKobo, currency, { fromMinorUnits: true })}
                                     </span>
