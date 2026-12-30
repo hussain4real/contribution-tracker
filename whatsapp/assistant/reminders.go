@@ -133,10 +133,7 @@ func checkReminder(ctx context.Context, m *agents.WhatsAppMember, member *models
 	if len(n.ResolveChannels(ctx, user)) == 0 {
 		return nil, nil
 	}
-	since := now.Add(-24 * time.Hour)
-	recent, err := db.Table("contribution_reminder_deliveries").WhereEq("contribution_id", row.ID).
-		WhereEq("channel", "whatsapp").WhereNe("id", deliveryID).WhereNe("status", "unavailable").
-		WhereRaw("(status = 'queued' OR created_at >= ? OR attempted_at >= ? OR accepted_at >= ?)", since, since, since).Exists(ctx)
+	recent, err := notifications.HasRecentWhatsAppReminder(ctx, row.ID, deliveryID)
 	if err != nil || recent {
 		return nil, err
 	}

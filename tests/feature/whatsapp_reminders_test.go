@@ -13,6 +13,7 @@ import (
 
 	"app/enums"
 	"app/models"
+	"app/notifications"
 	"app/plans"
 	"app/whatsapp/assistant"
 )
@@ -23,7 +24,7 @@ func reminderOfficer(t *testing.T) (assistantFixture, *queuetest.Fake) {
 	f.client.TravelTo(time.Date(2026, 3, 15, 10, 0, 0, 0, time.UTC))
 	f.treasurer(t)
 	f.transactions(t, "enable")
-	return f, queuetest.New(f.client, queuetest.Only(assistant.SendReminder{}))
+	return f, queuetest.New(f.client, queuetest.Only(assistant.SendReminder{}, notifications.SendContributionReminder{}))
 }
 
 func (f assistantFixture) reminderRecipient(t *testing.T, name, phone string) (models.User, *models.FamilyMembership, models.Contribution) {
@@ -411,4 +412,90 @@ func TestWhatsAppReminderPreventsAutomaticRetriesOfUncertainProviderResults(t *t
 	}
 	c.AssertDatabaseHas("contribution_reminder_deliveries", db.Values{"id": job.DeliveryID, "status": "failed", "provider_message_id": nil})
 	requireWhatsAppText(t, f.send(t, "REMIND March 2026"), "No eligible recipients")
+}
+
+func TestWhatsAppReminderAndScheduledRemindersShareDeliveryHistory(t *testing.T) {
+	for _, first := range []string{"officer queued", "officer sent", "scheduled"} {
+		t.Run(first, func(t *testing.T) {
+			f, queued := reminderOfficer(t)
+			c := f.client
+			c.TravelTo(time.Date(2026, 3, 25, 7, 0, 0, 0, time.UTC))
+			ctx := c.Context()
+			_, _, due := f.reminderRecipient(t, "Ada Okafor", "15550100131")
+			cmd := confirmAction(t, f.send(t, "REMIND 2026-03"))
+			if first != "scheduled" {
+				requireWhatsAppText(t, f.send(t, cmd), "WhatsApp reminders queued")
+				queued.AssertPushedTimes[assistant.SendReminder](1)
+				if first == "officer sent" {
+					if err := queued.Pushed[assistant.SendReminder]()[0].Job.Handle(ctx); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			c.Travel(time.Minute)
+			c.Command("contributions:remind").AssertSuccessful()
+			if first == "scheduled" {
+				requireWhatsAppText(t, f.send(t, cmd), "No eligible recipients")
+				queued.AssertNotPushed[assistant.SendReminder]()
+			}
+			requireWhatsAppText(t, f.send(t, "REMIND 2026-03"), "No eligible recipients")
+			for _, channel := range []string{"database", "mail", "webpush", "whatsapp"} {
+				count, err := db.Table("contribution_reminder_deliveries").WhereEq("contribution_id", due.ID).WhereEq("channel", channel).Count(ctx)
+				if err != nil || count != 1 {
+					t.Fatalf("expected one %s delivery, got %d, err %v", channel, count, err)
+				}
+			}
+			if first == "officer sent" {
+				c.Travel(72 * time.Hour)
+				c.Command("contributions:remind").AssertSuccessful()
+				c.AssertDatabaseHas("contribution_reminder_deliveries", db.Values{
+					"contribution_id": due.ID, "channel": "whatsapp", "reminder_type": "follow_up", "status": "queued",
+				})
+			}
+		})
+	}
+}
+
+func TestScheduledWhatsAppReminderRechecksDeliveryBeforeSending(t *testing.T) {
+	for _, change := range []string{"unchanged", "recent delivery", "paid"} {
+		t.Run(change, func(t *testing.T) {
+			f, queued := reminderOfficer(t)
+			c := f.client
+			c.TravelTo(time.Date(2026, 3, 25, 7, 0, 0, 0, time.UTC))
+			ctx := c.Context()
+			_, member, due := f.reminderRecipient(t, "Ada Okafor", "15550100131")
+			c.Command("contributions:remind").AssertSuccessful()
+			row, err := model.Query[models.ContributionReminderDelivery]().WhereEq("contribution_id", due.ID).WhereEq("channel", "whatsapp").First(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch change {
+			case "recent delivery":
+				now := c.Now()
+				if err := model.Create(ctx, &models.ContributionReminderDelivery{
+					ContributionID: due.ID, Channel: "whatsapp", ReminderType: "reminder", Status: "accepted", AcceptedAt: &now,
+				}); err != nil {
+					t.Fatal(err)
+				}
+			case "paid":
+				f.payment(t, member, due, 4000, 1)
+			}
+			before := len(f.api.Recorded())
+			for _, j := range queued.Pushed[notifications.SendContributionReminder]() {
+				if j.Job.DeliveryID == row.ID {
+					if err := j.Job.Handle(ctx); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			status, calls := "unavailable", 0
+			if change == "unchanged" {
+				status, calls = "accepted", 1
+			}
+			c.AssertDatabaseHas("contribution_reminder_deliveries", db.Values{"id": row.ID, "status": status})
+			if len(f.api.Recorded()) != before+calls {
+				t.Fatalf("expected %d provider calls", calls)
+			}
+		})
+	}
 }

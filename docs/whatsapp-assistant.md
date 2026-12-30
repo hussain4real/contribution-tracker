@@ -64,7 +64,7 @@ With **Enable transactions** on, officers who can view reports and members and r
 3. Type the exact confirmation within ten minutes, or send `CANCEL`. A voice note can prepare the preview. Only typed confirmation queues messages. If the list or amounts change, ask for another preview.
 4. Check **Contributions → the member’s contribution → Reminder Delivery Log** for delivery updates. Queued messages still have to pass a final eligibility check. WhatsApp acceptance and delivery are separate steps.
 
-Each preview covers up to 20 recipients. Larger groups need individual previews. The assistant skips paid or unscheduled contributions, archived members, shared or unverified WhatsApp numbers, disabled channels or reminder types, and contributions with pending WhatsApp reminders or attempts in the past 24 hours. A branch officer must be able to view all balances included in a message. The family needs enough WhatsApp allowance for the preview, confirmation reply and recipients.
+Each preview covers up to 20 recipients. Larger groups need individual previews. The assistant skips paid or unscheduled contributions, archived members, shared or unverified WhatsApp numbers, disabled channels or reminder types, and contributions with pending WhatsApp reminders or attempts in the past 24 hours. The automatic schedule respects the same WhatsApp delivery history and still sends other enabled channels. A branch officer must be able to view all balances included in a message. The family needs enough WhatsApp allowance for the preview, confirmation reply and recipients.
 
 ## Privacy
 

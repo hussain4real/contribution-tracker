@@ -25,6 +25,7 @@ type ContributionReminderNotification struct {
 	Family       models.Family
 	Type         string // "reminder" | "follow_up"
 	Channels     []string
+	Scheduled    bool
 }
 
 func NewContributionReminderNotification(contribution models.Contribution, family models.Family, reminderType string) ContributionReminderNotification {
