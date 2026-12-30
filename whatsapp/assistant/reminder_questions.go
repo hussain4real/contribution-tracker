@@ -65,7 +65,7 @@ func (p *pendingReply) reminderAnswer(ctx context.Context, m *agents.WhatsAppMem
 		return agents.WhatsAppAnswer{Text: restricted}, nil
 	}
 	if !m.Transactions.Enabled() {
-		return agents.WhatsAppAnswer{Text: transactionHelp(ctx, m.Transactions)}, nil
+		return agents.WhatsAppAnswer{Text: transactionHelp(ctx, m)}, nil
 	}
 	q := p.Question
 	if q.Intent == "remind_scope" {

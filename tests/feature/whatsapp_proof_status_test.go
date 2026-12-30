@@ -57,8 +57,8 @@ func TestWhatsAppProofStatusStaysPersonalEvenForAnOfficer(t *testing.T) {
 			t.Fatal("exposed a private submission")
 		}
 	}
-	requireWhatsAppText(t, f.send(t, "PROOFS"), "No contribution proofs yet")
-	requireWhatsAppText(t, f.send(t, "Why was my proof rejected?"), "no rejected contribution proofs")
+	requireWhatsAppText(t, f.send(t, "PROOFS"), "No payment proofs yet")
+	requireWhatsAppText(t, f.send(t, "Why was my proof rejected?"), "no rejected payment proofs")
 	f.ai.AssertNothingPrompted()
 	c.AssertDatabaseCount("payment_batches", 0)
 }

@@ -17,7 +17,7 @@ func pendingReviews(ctx context.Context, m *agents.WhatsAppMember) (string, erro
 		return restricted, nil
 	}
 	if !a.Enabled() {
-		return transactionHelp(ctx, a), nil
+		return transactionHelp(ctx, m), nil
 	}
 	var lines []string
 	if a.ReviewProof {

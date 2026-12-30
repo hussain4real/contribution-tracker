@@ -57,7 +57,7 @@ func WhatsAppLabel(value string) string {
 }
 
 type WhatsAppQuestion struct {
-	Intent      string `json:"intent" ai:"enum=balance|dues|pay|campaigns|payments|receipt|fund|summary|unpaid|member|report|submit_proof|record_payment|record_expense|transactions|help"`
+	Intent      string `json:"intent" ai:"enum=balance|dues|pay|campaigns|online_status|payments|receipt|fund|summary|unpaid|member|report|submit_proof|record_payment|record_expense|transactions|help"`
 	Year        int    `json:"year" description:"Four-digit year, or 0 for all dates."`
 	Month       int    `json:"month" description:"Month 1 to 12, or 0 for all months."`
 	Receipt     int64  `json:"receipt" description:"Explicit receipt number, otherwise 0."`
@@ -101,9 +101,9 @@ func InterpretWhatsApp(ctx context.Context, member *WhatsAppMember, text string)
 		slog.WarnContext(ctx, "WhatsApp question classification unavailable")
 		return WhatsAppQuestion{Intent: "unavailable"}, nil
 	}
-	if (question.Intent == "pay" || question.Intent == "campaigns") &&
+	if (question.Intent == "pay" || question.Intent == "campaigns" || question.Intent == "online_status") &&
 		(question.Receipt != 0 || question.Amount != "" || question.Description != "" ||
-			(question.Intent == "campaigns" && (question.Month != 0 || question.Year != 0)) ||
+			(question.Intent != "pay" && (question.Month != 0 || question.Year != 0)) ||
 			(question.Intent == "pay" && question.Year != 0 && (question.Year < 2000 || question.Year > 2100))) {
 		return WhatsAppQuestion{Intent: "help"}, nil
 	}
@@ -148,6 +148,7 @@ func classifyWhatsApp(ctx context.Context, member *WhatsAppMember, text string) 
 	instructions := "Today is " + date.Now(ctx).UTC().Format("2006-01-02") + ". Classify the member's question. " +
 		"Use balance for their own balance, dues for their unpaid periods or whether they paid, " +
 		"payments for their posted payment history, receipt for one personal payment receipt. " +
+		"Use online_status to check whether their online payment went through. Do not supply dates, IDs, names or amounts for this lookup. " +
 		"Use pay for a link to pay their own contributions online, campaigns for their own or household campaign balances or payment links. " +
 		"These only open the signed-in website. Never record a payment for a request to pay. Never supply a link, amount or ID for these intents. " +
 		"Resolve dates only if requested, using the current year for a month without a year. " +

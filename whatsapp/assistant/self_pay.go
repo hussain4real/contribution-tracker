@@ -138,19 +138,23 @@ func (p pendingReply) campaignBalance(ctx context.Context, m *agents.WhatsAppMem
 	return campaignReply(ctx, m, heading, items[start:end], false, tip)
 }
 
+func installmentLabel(campaign string, id int64, installment int, household bool) string {
+	name := shortLabel(campaign)
+	if name == "" || unsafeNote.MatchString(name) || agents.SensitiveWhatsAppInput(name) {
+		name = "Campaign"
+	}
+	owner := "Personal"
+	if household {
+		owner = "Household"
+	}
+	return fmt.Sprintf("*%s* · %s\nItem #%d · Installment %d", name, owner, id, installment)
+}
+
 func campaignReply(ctx context.Context, m *agents.WhatsAppMember, heading string, items []campaigns.Installment, detail bool, tip string) (agents.WhatsAppAnswer, error) {
 	parts := []string{heading}
 	answer := agents.WhatsAppAnswer{FollowUp: "campaigns"}
 	for _, item := range items {
-		name := shortLabel(item.CampaignName)
-		if name == "" || unsafeNote.MatchString(name) || agents.SensitiveWhatsAppInput(name) {
-			name = "Campaign"
-		}
-		owner := "Personal"
-		if item.SubjectType == "household" {
-			owner = "Household"
-		}
-		line := fmt.Sprintf("*%s* · %s\nItem #%d · Installment %d · Due %s", name, owner, item.ID, item.InstallmentNumber, item.DueDate.Format("2 Jan 2006"))
+		line := installmentLabel(item.CampaignName, item.ID, item.InstallmentNumber, item.SubjectType == "household") + " · Due " + item.DueDate.Format("2 Jan 2006")
 		if detail {
 			line += fmt.Sprintf("\nExpected · %s\nPaid · %s\nWaived · %s", m.Money(item.ExpectedAmount), m.Money(item.PaidAmount), m.Money(item.WaivedAmount))
 		}
@@ -169,6 +173,9 @@ func campaignReply(ctx context.Context, m *agents.WhatsAppMember, heading string
 		parts = append(parts, "Sign in to FamilyFund to review the installment and fees before paying.")
 	} else {
 		parts = append(parts, "Online payments are unavailable for this family. Ask your family officer how to pay.")
+	}
+	if m.Transactions.Proof {
+		parts = append(parts, fmt.Sprintf("Already transferred? Attach your receipt with *PROOF CAMPAIGN #%d 4000*, replacing the item number and amount with yours.", items[0].ID))
 	}
 	if tip != "" {
 		parts = append(parts, tip)

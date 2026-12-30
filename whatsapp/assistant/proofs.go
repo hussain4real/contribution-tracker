@@ -3,6 +3,7 @@ package assistant
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -31,16 +32,60 @@ type proofFile struct {
 	row     models.PaymentProof
 }
 
-func proofPreview(m *agents.WhatsAppMember, in transactionInput, day date.Date) review {
-	body := fmt.Sprintf("📎 *Your contribution proof*\n\n%s · *%s*\nPaid · %s · %s",
-		agents.WhatsAppLabel(m.DisplayName()), m.Money(in.Amount), day.Format("2 Jan 2006"), in.Method.Label())
+const campaignProofHint = "🎯 *Submit a campaign transfer*\n\nSend *CAMPAIGNS* for item numbers. Attach your JPG, PNG or PDF with *PROOF CAMPAIGN #42 4000* using your item number and amount. Add the transfer date as YYYY-MM-DD if needed. For a photo, use *SCAN CAMPAIGN #42*. Track submissions with *CAMPAIGN PROOFS*."
+
+func proofPreview(ctx context.Context, m *agents.WhatsAppMember, in transactionInput, day date.Date) (review, error) {
+	r := review{}
+	title, target := "Your contribution proof", ""
+	if in.ObligationID != 0 {
+		if !m.CanViewCampaigns {
+			return review{}, refusal(restricted)
+		}
+		item, err := m.CampaignPayer.Installment(ctx, in.ObligationID)
+		if err != nil {
+			return review{}, err
+		}
+		if item == nil || item.RemainingAmount <= 0 {
+			return review{}, refusal(campaignUnavailable)
+		}
+		if in.Amount > item.RemainingAmount {
+			return review{}, refusal(fmt.Sprintf("📎 *Check the amount*\n\nThe remaining balance for item #%d is %s. Ask a family officer about a larger transfer.", item.ID, m.Money(item.RemainingAmount)))
+		}
+		title = "Your campaign proof"
+		target = fmt.Sprintf("%s\nRemaining · %s\n\n", installmentLabel(item.CampaignName, item.ID, item.InstallmentNumber, item.SubjectType == "household"), m.Money(item.RemainingAmount))
+		r.Target = item.ID
+		r.Version = fmt.Sprintf("%d/%d/%d/%d/%d", item.CampaignID, item.HouseholdID, item.ExpectedAmount, item.PaidAmount, item.WaivedAmount)
+	}
+	if in.Kind == "scan" {
+		r.Body = target + scanConsent
+		return r, nil
+	}
+	body := fmt.Sprintf("📎 *%s*\n\n%s%s · *%s*\nPaid · %s · %s",
+		title, target, agents.WhatsAppLabel(m.DisplayName()), m.Money(in.Amount), day.Format("2 Jan 2006"), in.Method.Label())
 	if in.Scanned {
-		body += "\n\n🔎 Check the scanned amount and date against your receipt. If either is wrong, send *CANCEL* and attach it again with *PROOF* and the correct details."
+		caption := "PROOF"
+		if in.ObligationID > 0 {
+			caption = fmt.Sprintf("PROOF CAMPAIGN #%d", in.ObligationID)
+		}
+		body += "\n\n🔎 Check the scanned amount and date against your receipt. If either is wrong, send *CANCEL* and attach it again with *" + caption + "* and the correct details."
 	}
 	if in.Media.ID != "" {
 		body += "\n\nShare the attached receipt with your family’s reviewing officers? This submits a proof for review and does not record a payment."
 	}
-	return review{Body: body}
+	r.Body = body
+	return r, nil
+}
+
+// Recheck before reading media or resending a preview. Confirmation also rechecks under the family lock.
+func (d *draft) campaignUnchanged(ctx context.Context, m *agents.WhatsAppMember) (bool, error) {
+	if d.Input.ObligationID == 0 {
+		return true, nil
+	}
+	check, err := prepare(ctx, m, d.Input)
+	if _, refused := errors.AsType[refusal](err); refused {
+		return false, nil
+	}
+	return err == nil && check.same(d.Review), err
 }
 
 func (p pendingReply) uploadProof(ctx context.Context, m *agents.WhatsAppMember, msg whatsapp.Inbound, in transactionInput) (*proofFile, error) {
@@ -62,6 +107,9 @@ func (p pendingReply) uploadProof(ctx context.Context, m *agents.WhatsAppMember,
 	if err != nil || !ok {
 		return nil, err
 	}
+	if ok, err := d.campaignUnchanged(ctx, m); err != nil || !ok {
+		return nil, err
+	}
 	data, err := services.From(ctx).WhatsApp.Download(ctx, d.Input.Media, 10<<20)
 	if err != nil {
 		return nil, nil
@@ -73,6 +121,9 @@ func (p pendingReply) uploadProof(ctx context.Context, m *agents.WhatsAppMember,
 		Filename: "receipt." + ext, MimeType: d.Input.Media.MimeType, Size: int64(len(data)), SHA256: fmt.Sprintf("%x", sha256.Sum256(data)),
 		IdempotencyKey: d.ID, Ready: true, Status: enums.PaymentProofStatusPending,
 	}}
+	if d.Input.ObligationID > 0 {
+		f.row.TargetType, f.row.CampaignObligationID = "campaign_obligation", &d.Input.ObligationID
+	}
 	f.row.PaidAt, err = date.Parse(d.Input.Day)
 	if err != nil {
 		return nil, err
@@ -95,6 +146,9 @@ func (f *proofFile) cleanup(ctx context.Context) {
 
 func (d *draft) submitProof(ctx context.Context, m *agents.WhatsAppMember, file *proofFile) (string, error) {
 	if file == nil || file.draftID != d.ID {
+		if d.Input.ObligationID > 0 {
+			return "", refusal("⚠️ *Receipt not submitted*\n\nI couldn’t verify or save the file.\n\n" + campaignProofHint)
+		}
 		return "", refusal("⚠️ *Receipt not submitted*\n\nI couldn’t verify or save the file. Please send it again with a *PROOF* caption or upload it in FamilyFund.")
 	}
 	row := &file.row
@@ -117,7 +171,11 @@ func (d *draft) submitProof(ctx context.Context, m *agents.WhatsAppMember, file 
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("📎 *Proof #%d submitted* · %s\n\nAwaiting officer review. Your contribution balance hasn’t changed.\n\nSend *PROOF #%d* to check the status.\n\n🔗 *Check status*\n%s", row.ID, m.Money(row.Amount), row.ID, link), nil
+	balance := "contribution"
+	if row.CampaignObligationID != nil {
+		balance = "campaign"
+	}
+	return fmt.Sprintf("📎 *Proof #%d submitted* · %s\n\nAwaiting officer review. Your %s balance hasn’t changed.\n\nSend *PROOF #%d* to check the status.\n\n🔗 *Check status*\n%s", row.ID, m.Money(row.Amount), balance, row.ID, link), nil
 }
 
 func openProofs(m *agents.WhatsAppMember) *model.Builder[models.PaymentProof] {

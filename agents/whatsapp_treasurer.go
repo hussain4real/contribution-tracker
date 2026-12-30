@@ -18,17 +18,19 @@ import (
 // WhatsAppMember is scoped to the linked family, independently of the user's web session.
 type WhatsAppMember struct {
 	*models.FamilyMembership
-	Transactions                     WhatsAppTransactions
-	CanPayOnline, CanViewCampaigns   bool
-	CampaignPayer                    campaigns.Payer
-	reports, fund, members, activity bool
-	branches, reportBranches         []int64
+	Transactions                                     WhatsAppTransactions
+	CanPayOnline, CanCheckPayments, CanViewCampaigns bool
+	CampaignPayer                                    campaigns.Payer
+	reports, fund, members, activity                 bool
+	branches, reportBranches                         []int64
 }
 
 func NewWhatsAppMember(ctx context.Context, member *models.FamilyMembership, ent plans.Entitlements, paymentsConfigured bool) (*WhatsAppMember, error) {
+	canCheck := plans.AllowsStrict(ent, plans.OnlinePayments)
 	m := &WhatsAppMember{
 		FamilyMembership: member,
-		CanPayOnline:     paymentsConfigured && member.Family.HasBankDetails() && plans.AllowsStrict(ent, plans.OnlinePayments),
+		CanPayOnline:     paymentsConfigured && member.Family.HasBankDetails() && canCheck,
+		CanCheckPayments: canCheck,
 		CanViewCampaigns: plans.AllowsStrict(ent, plans.Campaigns),
 	}
 	if m.CanViewCampaigns {
@@ -77,7 +79,7 @@ func (m *WhatsAppMember) CanReport() bool {
 }
 
 func (m *WhatsAppMember) SameAccess(other *WhatsAppMember) bool {
-	return m.CanPayOnline == other.CanPayOnline && m.CanViewCampaigns == other.CanViewCampaigns && m.CampaignPayer == other.CampaignPayer &&
+	return m.CanPayOnline == other.CanPayOnline && m.CanCheckPayments == other.CanCheckPayments && m.CanViewCampaigns == other.CanViewCampaigns && m.CampaignPayer == other.CampaignPayer &&
 		m.Transactions == other.Transactions && m.reports == other.reports && m.members == other.members && m.fund == other.fund && m.activity == other.activity &&
 		(m.branches == nil) == (other.branches == nil) && slices.Equal(m.branches, other.branches) &&
 		(m.reportBranches == nil) == (other.reportBranches == nil) && slices.Equal(m.reportBranches, other.reportBranches)
@@ -85,11 +87,17 @@ func (m *WhatsAppMember) SameAccess(other *WhatsAppMember) bool {
 
 func (m *WhatsAppMember) Help() string {
 	personal := personalHelp
+	if m.CanCheckPayments {
+		personal += "\n• *STATUS* · Check your online payments and receipts"
+	}
 	if m.CanPayOnline {
 		personal += "\n• *PAY* · Open Self-Pay, or *PAY March* for one month"
 	}
 	if m.CanViewCampaigns {
 		personal += "\n• *CAMPAIGNS* · Personal and household balances"
+		if m.Transactions.Proof {
+			personal += "\n• *PROOF CAMPAIGN #42 4000* · Submit a transfer receipt for item #42\n• *CAMPAIGN PROOFS* · Track your campaign submissions"
+		}
 	}
 	if m.CanPayOnline {
 		personal += "\n_Sign in to FamilyFund to review fees and pay. Never send card details in chat._"

@@ -40,6 +40,7 @@ type Status struct {
 	FamilyID            int64      `json:"familyId,omitempty"`
 	CanSubmitProof      bool       `json:"canSubmitProof"`
 	CanPayOnline        bool       `json:"canPayOnline"`
+	CanCheckPayments    bool       `json:"canCheckPayments"`
 	CanViewCampaigns    bool       `json:"canViewCampaigns"`
 	CanRemind           bool       `json:"canRemind"`
 	CanTransact         bool       `json:"canTransact"`
@@ -110,6 +111,7 @@ func Profile(ctx context.Context, user *models.User) (Status, error) {
 	state.Family = member.Family.Name
 	state.Treasurer = member.CanReport()
 	state.CanSubmitProof = member.Transactions.Proof
+	state.CanCheckPayments = member.CanCheckPayments
 	state.CanPayOnline, state.CanViewCampaigns = member.CanPayOnline, member.CanViewCampaigns
 	if state.Linked {
 		state.CanTransact = member.Transactions.Eligible()

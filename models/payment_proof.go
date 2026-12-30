@@ -41,11 +41,12 @@ type PaymentProof struct {
 	CreatedAt            time.Time                `json:"created_at" db:"created_at"`
 	UpdatedAt            time.Time                `json:"updated_at" db:"updated_at"`
 
-	Family       *Family           `json:"family,omitzero" model:"belongs_to,foreign_key=family_id"`
-	Membership   *FamilyMembership `json:"membership,omitzero" model:"belongs_to,foreign_key=family_membership_id"`
-	Submitter    *User             `json:"submitter,omitzero" model:"belongs_to,foreign_key=submitted_by"`
-	Reviewer     *User             `json:"reviewer,omitzero" model:"belongs_to,foreign_key=reviewed_by"`
-	PaymentBatch *PaymentBatch     `json:"payment_batch,omitzero" model:"belongs_to,foreign_key=payment_batch_id"`
+	Family             *Family             `json:"family,omitzero" model:"belongs_to,foreign_key=family_id"`
+	Membership         *FamilyMembership   `json:"membership,omitzero" model:"belongs_to,foreign_key=family_membership_id"`
+	Submitter          *User               `json:"submitter,omitzero" model:"belongs_to,foreign_key=submitted_by"`
+	Reviewer           *User               `json:"reviewer,omitzero" model:"belongs_to,foreign_key=reviewed_by"`
+	PaymentBatch       *PaymentBatch       `json:"payment_batch,omitzero" model:"belongs_to,foreign_key=payment_batch_id"`
+	CampaignObligation *CampaignObligation `json:"campaign_obligation,omitzero" model:"belongs_to,foreign_key=campaign_obligation_id"`
 }
 
 func (PaymentProof) TableName() string {

@@ -13,6 +13,7 @@ type WhatsAppAnswer struct {
 	MemberID    int64
 	Receipts    []int64
 	Obligations []int64
+	Attempts    []int64
 }
 
 func spokenAmount(amount int64, currency string) string {
