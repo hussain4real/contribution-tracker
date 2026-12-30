@@ -39,10 +39,11 @@ type refusal string
 func (e refusal) Error() string { return string(e) }
 
 type transactionGuard struct {
-	Access      agents.WhatsAppTransactions
-	Branches    []int64
-	AllBranches bool
-	Preview     string
+	Access          agents.WhatsAppTransactions
+	Branches        []int64
+	AllBranches     bool
+	Preview         string
+	CampaignProofID int64
 }
 
 func scope(m *agents.WhatsAppMember) transactionGuard {
@@ -57,6 +58,12 @@ func (g transactionGuard) valid(ctx context.Context, member *agents.WhatsAppMemb
 	if !g.matches(member) {
 		return false, nil
 	}
+	if g.CampaignProofID > 0 {
+		if !member.CanViewCampaigns {
+			return false, nil
+		}
+		return (pendingReply{ProofScope: "campaign"}).personalProofs(member).WhereEq("id", g.CampaignProofID).Exists(ctx)
+	}
 	if g.Preview == "" {
 		return true, nil
 	}
@@ -68,7 +75,10 @@ func (g transactionGuard) valid(ctx context.Context, member *agents.WhatsAppMemb
 		return false, err
 	}
 	d, err := draftFor(ctx, &link, member)
-	return d != nil && d.ID == g.Preview, err
+	if err != nil || d == nil || d.ID != g.Preview {
+		return false, err
+	}
+	return d.campaignUnchanged(ctx, member)
 }
 
 type review struct {
@@ -124,6 +134,11 @@ func (p *pendingReply) transaction(ctx context.Context, member *agents.WhatsAppM
 	switch in.Kind {
 	case "invalid":
 		return invalidInput, nil
+	case "campaign_proof_help":
+		if !member.Transactions.Proof || !member.CanViewCampaigns {
+			return restricted, nil
+		}
+		return campaignProofHint, nil
 	case "scan_help":
 		if !member.Transactions.Proof {
 			return restricted, nil
@@ -136,7 +151,7 @@ func (p *pendingReply) transaction(ctx context.Context, member *agents.WhatsAppM
 	case "bad_file":
 		return fileHint, nil
 	case "transactions":
-		return transactionHelp(ctx, member.Transactions), nil
+		return transactionHelp(ctx, member), nil
 	case "pending":
 		return pendingReviews(ctx, member)
 	}
@@ -262,6 +277,9 @@ func handleTransaction(ctx context.Context, link *models.WhatsAppAssistantLink, 
 		if err != nil {
 			return actionFailure(err)
 		}
+		if current.Input.ObligationID > 0 && file != nil {
+			g.CampaignProofID = file.row.ID
+		}
 		return body, nil
 	}
 	if in.Kind == "read" {
@@ -272,9 +290,12 @@ func handleTransaction(ctx context.Context, link *models.WhatsAppAssistantLink, 
 			return "", err
 		}
 		if !in.Scanned {
+			if current.Input.ObligationID != 0 {
+				return "📎 *Receipt not read*\n\n" + campaignProofHint, nil
+			}
 			return unreadableReceipt, nil
 		}
-		in.Kind, in.Code = "proof", ""
+		in.Kind, in.Code, in.ObligationID = "proof", "", current.Input.ObligationID
 	}
 	if in.Kind == "attachment" {
 		if current == nil || current.Input.Kind != "proof" || current.Input.Media.ID != "" || sent.Unix() < current.Created.Unix() {

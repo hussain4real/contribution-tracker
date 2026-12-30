@@ -22,6 +22,7 @@ import (
 	"go.laravel.com/web"
 
 	"app/audit"
+	"app/campaigns"
 	"app/enums"
 	"app/familymw"
 	"app/finance"
@@ -86,7 +87,7 @@ func Index(r *web.Request) *web.Response {
 	q := model.Query[models.PaymentProof]().
 		WhereEq("family_id", family.ID).
 		WhereEq("ready", true).
-		With("submitter", "reviewer", "payment_batch").
+		With("submitter", "reviewer", "payment_batch", "campaign_obligation.campaign").
 		OrderByDesc("id").
 		Limit(100)
 	if !canReview {
@@ -101,11 +102,9 @@ func Index(r *web.Request) *web.Response {
 	for _, p := range rows {
 		targetLabel := "Monthly contributions"
 		if p.CampaignObligationID != nil {
-			if ob, err := model.Query[models.CampaignObligation]().
-				WhereEq("id", *p.CampaignObligationID).
-				With("campaign").
-				First(r); err == nil && ob.Campaign != nil {
-				targetLabel = fmt.Sprintf("%s (#%d)", ob.Campaign.Name, ob.InstallmentNumber)
+			targetLabel = "Campaign installment"
+			if ob := p.CampaignObligation; ob != nil && ob.FamilyID == family.ID && ob.Campaign != nil && ob.Campaign.FamilyID == family.ID {
+				targetLabel = fmt.Sprintf("%s · Item #%d · Installment %d", ob.Campaign.Name, ob.ID, ob.InstallmentNumber)
 			}
 		}
 
@@ -155,7 +154,21 @@ func Index(r *web.Request) *web.Response {
 	obligations := []map[string]any{}
 	ent, _ := plans.ForFamily(r, family)
 	if plans.AllowsFrom(ent, plans.Campaigns) && membership != nil {
-		obligations = loadCampaignObligations(r, family, membership)
+		payer, err := campaigns.PayerFor(r, membership)
+		if err != nil {
+			return web.Fail(err)
+		}
+		items, err := payer.OpenInstallments(r)
+		if err != nil {
+			return web.Fail(err)
+		}
+		for _, item := range items {
+			obligations = append(obligations, map[string]any{
+				"id":               item.ID,
+				"label":            fmt.Sprintf("%s · Item #%d · Installment %d — %s", item.CampaignName, item.ID, item.InstallmentNumber, item.SubjectName),
+				"remaining_amount": item.RemainingAmount,
+			})
+		}
 	}
 
 	return inertia.Render("Payments/Proofs", inertia.Props{
@@ -440,53 +453,6 @@ func Reject(r *web.Request) *web.Response {
 	}
 
 	return web.Back().With("success", "Payment proof rejected.")
-}
-
-func loadCampaignObligations(r *web.Request, family *models.Family, membership *models.FamilyMembership) []map[string]any {
-	var householdID *int64
-	if hm, err := model.Query[models.HouseholdMembership]().WhereEq("family_membership_id", membership.ID).First(r); err == nil {
-		householdID = &hm.HouseholdID
-	}
-
-	q := model.Query[models.CampaignObligation]().
-		WhereEq("family_id", family.ID).
-		WhereRaw("campaign_id IN (SELECT id FROM campaigns WHERE status = ?)", string(enums.CampaignStatusActive)).
-		With("campaign").
-		OrderBy("due_date")
-	if householdID != nil {
-		q = q.WhereRaw("(family_membership_id = ? OR household_id = ?)", membership.ID, *householdID)
-	} else {
-		q = q.WhereEq("family_membership_id", membership.ID)
-	}
-	obs, err := q.Get(r)
-	if err != nil {
-		return []map[string]any{}
-	}
-
-	out := make([]map[string]any, 0)
-	for _, ob := range obs {
-		paid, _ := db.Table("campaign_payment_allocations").
-			WhereEq("campaign_obligation_id", ob.ID).
-			WhereRaw("NOT EXISTS (SELECT 1 FROM financial_reversals WHERE reversible_type = ? AND reversible_id = campaign_payment_allocations.payment_batch_id)", audit.MorphPaymentBatch).
-			Sum[int64](r, "amount")
-		waived, _ := db.Table("campaign_obligation_waivers").
-			WhereEq("campaign_obligation_id", ob.ID).
-			Sum[int64](r, "amount")
-		rem := ob.ExpectedAmount - paid - waived
-		if rem <= 0 {
-			continue
-		}
-		name := "Campaign"
-		if ob.Campaign != nil {
-			name = ob.Campaign.Name
-		}
-		out = append(out, map[string]any{
-			"id":               ob.ID,
-			"label":            fmt.Sprintf("%s — %s (#%d)", name, ob.SubjectName, ob.InstallmentNumber),
-			"remaining_amount": rem,
-		})
-	}
-	return out
 }
 
 func sanitizeFilename(name, fallback string) string {

@@ -22,7 +22,7 @@ type lookupTopic struct {
 	FamilyID, MembershipID, SubjectID, ProofID int64
 	Intent                                     string
 	Year, Month                                int
-	Receipts, Obligations                      []int64
+	Receipts, Obligations, Attempts            []int64
 	SentAt                                     time.Time
 }
 
@@ -36,7 +36,7 @@ func (p pendingReply) rememberLookup(ctx context.Context, answer agents.WhatsApp
 		return
 	}
 	topic := lookupTopic{FamilyID: p.FamilyID, MembershipID: p.MembershipID, SubjectID: answer.MemberID, ProofID: p.ProofID,
-		Intent: answer.FollowUp, Year: p.Question.Year, Month: p.Question.Month, Receipts: answer.Receipts, Obligations: answer.Obligations, SentAt: sentAt}
+		Intent: answer.FollowUp, Year: p.Question.Year, Month: p.Question.Month, Receipts: answer.Receipts, Obligations: answer.Obligations, Attempts: answer.Attempts, SentAt: sentAt}
 	if sealed, err := crypt.Encrypt(ctx, topic); err == nil {
 		_ = cache.Put(ctx, p.topicKey(), sealed, conversationTTL)
 	}
@@ -71,7 +71,7 @@ var (
 
 func (p *pendingReply) interpret(ctx context.Context, member *agents.WhatsAppMember, msg whatsapp.Inbound) (agents.WhatsAppQuestion, error) {
 	text := strings.ToLower(strings.Join(strings.Fields(strings.TrimRight(msg.Text, ".?!")), " "))
-	if agents.SensitiveWhatsAppInput(msg.Text) && !proofCommand.MatchString(text) && !campaignItem.MatchString(text) {
+	if agents.SensitiveWhatsAppInput(msg.Text) && !proofCommand.MatchString(text) && !campaignItem.MatchString(text) && !statusNumber.MatchString(text) {
 		return agents.InterpretWhatsApp(ctx, member, msg.Text)
 	}
 	now := date.Now(ctx).UTC()
@@ -80,6 +80,9 @@ func (p *pendingReply) interpret(ctx context.Context, member *agents.WhatsAppMem
 		return q, nil
 	}
 	if q, ok := p.proofQuestion(text, topic); ok {
+		return q, nil
+	}
+	if q, ok := p.onlineQuestion(text, topic); ok {
 		return q, nil
 	}
 	if q, ok := p.reminderQuestion(text, topic, now); ok {
@@ -159,17 +162,22 @@ func choiceIndex(choice string) int {
 	return map[string]int{"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "1": 1, "2": 2, "3": 3, "4": 4, "5": 5}[choice]
 }
 
+func receiptPosition(text string) (int, bool) {
+	if match := receiptChoice.FindStringSubmatch(text); match != nil {
+		return choiceIndex(match[1]), true
+	}
+	switch text {
+	case "show me the receipt", "get the receipt", "send me the receipt", "the receipt", "receipt for that one", "show me that receipt", "that receipt":
+		return 0, true
+	}
+	return 0, false
+}
+
 func (p *pendingReply) receiptQuestion(text string, topic lookupTopic) (agents.WhatsAppQuestion, bool) {
 	q := agents.WhatsAppQuestion{Intent: "missing_receipt", Year: topic.Year, Month: topic.Month}
-	index := 0
-	if match := receiptChoice.FindStringSubmatch(text); match != nil {
-		index = choiceIndex(match[1])
-	} else {
-		switch text {
-		case "show me the receipt", "get the receipt", "send me the receipt", "the receipt", "receipt for that one", "show me that receipt", "that receipt":
-		default:
-			return agents.WhatsAppQuestion{}, false
-		}
+	index, ok := receiptPosition(text)
+	if !ok {
+		return agents.WhatsAppQuestion{}, false
 	}
 	if topic.Intent != "payments" && topic.Intent != "choose_receipt" {
 		return q, true

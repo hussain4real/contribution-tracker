@@ -354,35 +354,42 @@ export default function PaymentsProofs({
                             />
                         </CardContent>
                     ) : (
-                        <Table>
+                        <Table stackBelow="receipts">
                             <TableHeader>
                                 <TableRow>
-                                    <TableHead>Submitted By</TableHead>
+                                    <TableHead>Proof / Submitted by</TableHead>
                                     <TableHead>Target / Method</TableHead>
                                     <TableHead>Paid Date</TableHead>
-                                    <TableHead>Status</TableHead>
                                     <TableHead className="text-right">Amount</TableHead>
+                                    <TableHead>Status</TableHead>
                                     <TableHead className="text-right">Actions</TableHead>
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
                                 {proofs.map((proof) => (
                                     <TableRow key={proof.id}>
-                                        <TableCell>
+                                        <TableCell stackFullWidth>
+                                            <p className="font-semibold">Proof #{proof.id}</p>
                                             <p className="font-medium">{proof.submitted_by_name}</p>
                                             <p className="text-xs text-muted-foreground">{proof.filename}</p>
                                         </TableCell>
-                                        <TableCell>
+                                        <TableCell stackFullWidth stackLabel="Target / Method">
                                             <p className="text-sm">{proof.target_label}</p>
                                             <p className="text-xs text-muted-foreground">
                                                 {proof.method_label}
                                                 {proof.reference ? ` · ${proof.reference}` : ''}
                                             </p>
                                         </TableCell>
-                                        <TableCell className="text-sm text-muted-foreground">
+                                        <TableCell stackLabel="Paid date" className="text-sm text-muted-foreground">
                                             {formatDate(proof.paid_at)}
                                         </TableCell>
-                                        <TableCell>
+                                        <TableCell
+                                            stackLabel="Amount"
+                                            className="text-right font-semibold tabular-money"
+                                        >
+                                            {formatCurrency(proof.amount, currency)}
+                                        </TableCell>
+                                        <TableCell stackFullWidth stackLabel="Status">
                                             <Badge variant={PROOF_VARIANT[proof.status] ?? 'secondary'}>
                                                 {proof.status_label}
                                             </Badge>
@@ -392,18 +399,19 @@ export default function PaymentsProofs({
                                                 </p>
                                             )}
                                             {proof.rejection_reason && (
-                                                <p className="mt-1 max-w-[180px] truncate text-[11px] text-destructive">
-                                                    {proof.rejection_reason}
-                                                </p>
+                                                <details className="mt-1 max-w-48 text-xs">
+                                                    <summary className="cursor-pointer py-1 font-medium text-primary">
+                                                        Rejection reason
+                                                    </summary>
+                                                    <p className="[overflow-wrap:anywhere]">{proof.rejection_reason}</p>
+                                                </details>
                                             )}
                                         </TableCell>
-                                        <TableCell className="text-right font-semibold tabular-money">
-                                            {formatCurrency(proof.amount, currency)}
-                                        </TableCell>
-                                        <TableCell className="text-right">
-                                            <div className="inline-flex items-center gap-2">
+                                        <TableCell stackFullWidth className="text-right">
+                                            <div className="inline-flex flex-wrap items-center gap-2">
                                                 <a
                                                     href={routes.family.proofs.download(slug, proof.id)}
+                                                    aria-label={`Download proof #${proof.id}`}
                                                     className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
                                                 >
                                                     <Download className="h-3.5 w-3.5" aria-hidden="true" />

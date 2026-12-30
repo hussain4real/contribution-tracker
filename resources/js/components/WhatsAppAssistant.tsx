@@ -13,6 +13,7 @@ interface LinkStatus {
     familyId?: number;
     canSubmitProof: boolean;
     canPayOnline: boolean;
+    canCheckPayments: boolean;
     canViewCampaigns: boolean;
     canRemind: boolean;
     canTransact: boolean;
@@ -207,6 +208,12 @@ export function WhatsAppAssistant({ userId, verified }: { userId: number; verifi
                             month. Sign in to FamilyFund to review the fees and pay. Keep card details out of chat.
                         </p>
                     )}
+                    {state.linked && state.canCheckPayments && (
+                        <p>
+                            Send <strong>STATUS</strong> to check your online payments. Use <strong>STATUS #42</strong>{' '}
+                            with the payment number shown to find its receipt.
+                        </p>
+                    )}
                     {state.linked && state.canViewCampaigns && (
                         <p>
                             Send <strong>CAMPAIGNS</strong> for your personal and shared household balances.
@@ -222,19 +229,43 @@ export function WhatsAppAssistant({ userId, verified }: { userId: number; verifi
                     {state.linked && state.canSubmitProof && (
                         <>
                             <p>
-                                Caption a JPG or PNG transfer receipt with <strong>SCAN</strong>. Type the{' '}
-                                <strong>READ</strong> code to let FamilyFund read the amount and date on its server.
-                                Check the preview before you confirm.
-                            </p>
-                            <p>
-                                To enter the details yourself, attach a JPG, PNG or PDF with a caption like{' '}
-                                <strong>PROOF 4000</strong>. The file limit is 10 MB. Only confirmation shares your
-                                proof with officers. Your balance changes only after approval.
-                            </p>
-                            <p>
                                 Send <strong>PROOFS</strong> for recent submissions or <strong>PROOF #42</strong> with
                                 your proof number for the status and any rejection reason.
+                                {state.canViewCampaigns && (
+                                    <>
+                                        {' '}
+                                        Use <strong>CAMPAIGN PROOFS</strong> for campaigns only.
+                                    </>
+                                )}
                             </p>
+                            <details className="rounded-lg border border-border px-3">
+                                <summary className="cursor-pointer py-3 font-medium text-primary">
+                                    Send a transfer receipt
+                                </summary>
+                                <div className="space-y-3 pb-3">
+                                    <p>
+                                        <strong className="text-foreground">Contributions</strong>
+                                        <br />
+                                        Attach a JPG, PNG or PDF up to 10 MB with a caption like{' '}
+                                        <strong>PROOF 4000</strong>. Replace 4000 with your amount. To read the amount
+                                        and date from a photo, use <strong>SCAN</strong>.
+                                    </p>
+                                    {state.canViewCampaigns && (
+                                        <p>
+                                            <strong className="text-foreground">Campaigns</strong>
+                                            <br />
+                                            Get your item number from <strong>CAMPAIGNS</strong>. Use{' '}
+                                            <strong>PROOF CAMPAIGN #42 4000</strong> with your item number and amount,
+                                            or <strong>SCAN CAMPAIGN #42</strong> for a photo.
+                                        </p>
+                                    )}
+                                    <p>
+                                        For a scan, type the <strong>READ</strong> code to let FamilyFund read the photo
+                                        on its server. Check the preview. Only confirmation shares your receipt with
+                                        officers. Your balance changes after approval.
+                                    </p>
+                                </div>
+                            </details>
                         </>
                     )}
                     {state.linked ? (

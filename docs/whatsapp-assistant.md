@@ -36,6 +36,14 @@ Payment links are available when your family has online payments set up. Sign in
 
 These lookups work without enabling officer transactions. Officers can use `PAY` for their own dues. `PAYMENT` followed by an amount and a member name is a separate command for recording a payment.
 
+## Check an online payment
+
+Send `STATUS` for up to five recent online contributions, campaign payments and autopay attempts in the linked family. Ask “Did my payment go through?” for the latest attempt. To check one payment, send `STATUS #42` with the **payment number** shown. You can also ask “Show me the second receipt” within five minutes of the list.
+
+**Recorded** means FamilyFund found a matching payment and receipt. Sign in to open it. **Pending** and **Verified** mean a receipt is still outstanding. **Needs review** means FamilyFund couldn’t match the payment to a posted receipt. **Failed**, **Abandoned** and **Reversed** describe attempts that do not currently count toward your balance. If you were debited and see no receipt, ask a family officer before paying again.
+
+The assistant checks FamilyFund’s records. A status request never starts a checkout or charges you. Keep bank references and card details out of chat. Use `PAYMENTS` for posted history, including transfers recorded by officers.
+
 ## Send a contribution receipt
 
 Attach your own JPG, PNG or PDF (up to 10 MB) with a caption such as `PROOF 4000`. You can also send “I just transferred ₦4,000” and attach the file when prompted. Check the amount, date, payment method and family. Once you confirm, FamilyFund shares the receipt with reviewing officers. Your balance changes only after approval. You can follow its status in **Payment Proofs**.
@@ -48,9 +56,18 @@ For a transfer photo, you can have FamilyFund fill in the details.
 
 The reader accepts one completed bank transfer with a clear amount, a matching currency and a date such as “28 March 2026” or “2026-03-28”. It supports positive whole amounts, English labels, and images up to 8 megapixels and 6,000 pixels per side.
 
-## Check a contribution proof
+## Submit a campaign transfer
 
-Send `PROOFS` for your five latest submissions in the selected family. Send `PROOF #42` with your own proof number to see its current status and any safe rejection note. Keep the # sign. Without it, `PROOF 42` starts a new draft for an amount of 42. You can also ask “Was my proof approved?” or “Why was my proof rejected?” For sensitive review notes, open **Payment Proofs** after signing in. These lookups never submit, approve or cancel a draft.
+1. Send `CAMPAIGNS` and find the **item number** for your personal or shared household installment.
+2. Attach your transfer receipt with the caption `PROOF CAMPAIGN #42 4000`, replacing 42 with your item number and 4000 with the amount you transferred. Add a date if needed, as in `PROOF CAMPAIGN #42 4000 2026-03-28`. You can also send the command first and attach the file when prompted.
+3. For a JPG or PNG, you can use `SCAN CAMPAIGN #42` instead. The same separate permission to read a photo applies.
+4. Check the family, campaign, installment, remaining balance, amount and date. Type the exact confirmation within ten minutes to share the receipt with reviewing officers. Send `CANCEL` to discard it. If the installment changes, request a fresh preview.
+
+Until an officer approves the proof in **Payment Proofs**, your balance stays the same. Send `CAMPAIGN PROOFS` to track your own campaign submissions. A **proof number** refers to one submission and is separate from the campaign item number.
+
+## Check a payment proof
+
+Send `PROOFS` for your five latest contribution and campaign submissions in the selected family. Send `PROOF #42` with your own proof number to see its current status and any safe rejection note. Keep the # sign. Without it, `PROOF 42` starts a new draft for an amount of 42. You can also ask “Was my proof approved?” or “Why was my proof rejected?” For sensitive review notes, open **Payment Proofs** after signing in. These lookups never submit, approve or cancel a draft.
 
 ## Enable officer actions
 
@@ -73,7 +90,7 @@ Send `PROOFS` for your five latest submissions in the selected family. Send `PRO
 
 Use whole amounts in your family’s currency, with an optional `YYYY-MM-DD` after the amount. Dates default to the day the message was sent in UTC. Proofs and payments default to bank transfer. Add `CASH` after the amount or date for cash.
 
-FamilyFund records transactions without moving money. A member cannot review their own proof or decide their own expense request in WhatsApp. Expense approvals depend on the family’s plan and settings. Officers with access limited to particular branches cannot use family-wide expense requests in chat. For campaign proofs, use the website.
+FamilyFund records transactions without moving money. A member cannot review their own proof or decide their own expense request in WhatsApp. Expense approvals depend on the family’s plan and settings. Officers with access limited to particular branches cannot use family-wide expense requests in chat. Officers review campaign proofs on the website.
 
 If a reply is delayed, check the ledger before creating a new draft. A repeated confirmation cannot record the same draft twice. **Disable transactions** in your profile to turn off officer actions for that family. **Disconnect assistant**, `UNLINK` or changing your WhatsApp number removes access for all linked families. Previously recorded transactions remain in the ledger.
 
@@ -92,4 +109,4 @@ Each preview covers up to 20 recipients. Larger groups need individual previews.
 
 Typed commands such as `BALANCE` skip AI. The AI provider transcribes voice notes and may interpret questions in your own words or suggest a draft. It receives no receipt files or ledger query results. Voice notes use your family’s AI allowance. FamilyFund generates spoken summaries on its own server and sends the audio through WhatsApp.
 
-FamilyFund keeps private assistant messages out of the shared family inbox. For follow-ups, it keeps encrypted references to the topic, period, membership, selected member, campaign installment, proof or receipt numbers and message time for up to five minutes. Each queued reminder carries a separate encrypted authorization for its recipient. Delivery history and the officer’s batch audit remain available. It does not save a transcript or recording to the ledger. Submitted proofs, approved records, audit entries and ordinary payment notifications follow the same visibility rules as in FamilyFund. Never share passwords, one-time login codes or card details in chat.
+FamilyFund keeps private assistant messages out of the shared family inbox. For follow-ups, it keeps encrypted references to the topic, period, membership, selected member, campaign installment, online payment, proof or receipt numbers and message time for up to five minutes. Each queued reminder carries a separate encrypted authorization for its recipient. Delivery history and the officer’s batch audit remain available. It does not save a transcript or recording to the ledger. Submitted proofs, approved records, audit entries and ordinary payment notifications follow the same visibility rules as in FamilyFund. Never share passwords, one-time login codes or card details in chat.
