@@ -33,6 +33,8 @@ func prepare(ctx context.Context, m *agents.WhatsAppMember, in transactionInput)
 		return review{}, refusal(restricted)
 	}
 	switch in.Kind {
+	case "invite":
+		return in.Invitation.preview(ctx, m)
 	case "remind":
 		return reminderPreview(ctx, m, in)
 	case "approve_proof", "reject_proof":
@@ -155,8 +157,10 @@ func paymentBranch(ctx context.Context, m *agents.WhatsAppMember, target *models
 	return branch, nil
 }
 
-func (d *draft) apply(ctx context.Context, m *agents.WhatsAppMember, file *proofFile, key uuid.UUID) (string, error) {
+func (d *draft) apply(ctx context.Context, m *agents.WhatsAppMember, file *proofFile, key uuid.UUID, guard *transactionGuard) (string, error) {
 	switch d.Input.Kind {
+	case "invite":
+		return d.Input.Invitation.create(ctx, m, guard)
 	case "remind":
 		return d.queueReminders(ctx, m)
 	case "proof":

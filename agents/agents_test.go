@@ -14,6 +14,7 @@ import (
 	"go.laravel.com/auth"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
+	"go.laravel.com/httpclienttest"
 	"go.laravel.com/mail"
 	"go.laravel.com/mailtest"
 	"go.laravel.com/model"
@@ -24,7 +25,6 @@ import (
 	"app/mails"
 	"app/models"
 	"app/tests"
-	"app/whatsapp"
 )
 
 type testFixture struct {
@@ -748,6 +748,29 @@ func TestExpenseGovernanceRedirectsHighValueExpensesToApproval(t *testing.T) {
 	}
 }
 
+func TestInvitationWorkflowLinksAndDefaultRole(t *testing.T) {
+	client := tests.New(t)
+	ctx := client.Context()
+	fx := seedFamilyFixture(t, ctx)
+	workflows := agents.NewAiFamilyWorkflows()
+	url := "/f/" + fx.family.Slug + "/family/invitations"
+	read, err := workflows.Read(ctx, &fx.admin, &fx.family, "invitations", "{}")
+	if err != nil || read["source_url"] != url {
+		t.Fatal("the assistant must link to Family Invitations", err)
+	}
+	data := read["data"].(map[string]any)
+	if roles := data["roles"].([]string); len(roles) != 3 || roles[0] != "member" {
+		t.Fatal("member must be the first role for an administrator", roles)
+	}
+	change, err := workflows.ChangeData(ctx, &fx.admin, &fx.family, "cancel_invitation", `{"invitation":42}`)
+	if err != nil || change.URL != url+"/42" || change.Destination != url {
+		t.Fatal("a cancellation should return to the family invitation list", err)
+	}
+	if _, err := workflows.Read(ctx, &fx.member, &fx.family, "invitations", "{}"); err == nil {
+		t.Fatal("members cannot view invitations")
+	}
+}
+
 func TestWorkflowPrepareAndReadReview(t *testing.T) {
 	client := tests.New(t)
 	ctx := client.Context()
@@ -859,6 +882,38 @@ func TestSendInvitationToolApprovalPauseAndResume(t *testing.T) {
 	}
 }
 
+func TestInvitationApprovalDefaultsToMemberWithNoTier(t *testing.T) {
+	client := tests.New(t)
+	ctx := client.Context()
+	fx := seedFamilyFixture(t, ctx)
+	activateAiFeature(t, ctx)
+	emails := mailtest.New(client)
+	fake := aitest.New(client).PreventStrayPrompts()
+	fake.For(agents.FamilyAssistantName,
+		aitest.Reply{}.CallWithID("call_defaults", agents.ToolNameSendInvitation, map[string]any{
+			"delivery_method": "email", "email": "new@example.test",
+		}),
+		aitest.Text("Invitation sent."),
+	)
+
+	paused, err := agents.RunChat(ctx, &fx.admin, "", "Invite new@example.test.")
+	if err != nil || !paused.AwaitingApproval() {
+		t.Fatal("expected a pending invitation without requiring a role or tier", err)
+	}
+	emails.AssertNothingSent()
+	approvals := agents.NewAiToolApprovals()
+	pending, err := approvals.Pending(ctx, paused.ConversationID, agents.OwnerForMembership(&fx.adminMem))
+	if err != nil || pending == nil {
+		t.Fatal("missing invitation review", err)
+	}
+	_, err = approvals.Resume(ctx, &fx.admin, &fx.adminMem, paused.ConversationID, pending.MessageID, map[string]string{"call_defaults": "approve"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	emails.AssertSentTimes[mails.FamilyInvitationMail](1)
+	client.AssertDatabaseHas("family_invitations", db.Values{"family_id": fx.family.ID, "email": "new@example.test", "role": "member", "family_category_id": nil})
+}
+
 func TestSendInvitationApprovalDenyDoesNotCreateInvitation(t *testing.T) {
 	client := tests.New(t)
 	ctx := client.Context()
@@ -904,18 +959,18 @@ func TestSendInvitationApprovalDenyDoesNotCreateInvitation(t *testing.T) {
 }
 
 func TestSendInvitationToolWhatsAppDeliveryAfterApproval(t *testing.T) {
+	t.Setenv("WHATSAPP_BASE_URL", "https://graph.test")
+	t.Setenv("WHATSAPP_ACCESS_TOKEN", "fake")
+	t.Setenv("WHATSAPP_PHONE_NUMBER_ID", "456")
+	t.Setenv("WHATSAPP_INVITATION_TEMPLATE_NAME", "family_invitation")
 	client := tests.New(t)
 	ctx := client.Context()
 	fx := seedFamilyFixture(t, ctx)
 	activateAiFeature(t, ctx)
 
-	origWA := agents.SendInvitationWhatsApp
-	t.Cleanup(func() { agents.SendInvitationWhatsApp = origWA })
-	var waCalls []string
-	agents.SendInvitationWhatsApp = func(_ context.Context, to, familyName, roleLabel, acceptURL string) whatsapp.SendResult {
-		waCalls = append(waCalls, to+"|"+familyName+"|"+roleLabel+"|"+acceptURL)
-		return whatsapp.SendResult{Success: true, WAMessageID: "wamid.test"}
-	}
+	api := httpclienttest.New(client).Respond("graph.test/*/456/messages", httpclienttest.JSON(map[string]any{
+		"messages": []map[string]string{{"id": "wamid.test"}},
+	}))
 
 	fake := aitest.New(client).PreventStrayPrompts()
 	fake.For(agents.FamilyAssistantName,
@@ -932,9 +987,7 @@ func TestSendInvitationToolWhatsAppDeliveryAfterApproval(t *testing.T) {
 	if err != nil || !paused.AwaitingApproval() {
 		t.Fatalf("expected paused approval turn, err=%v", err)
 	}
-	if len(waCalls) != 0 {
-		t.Fatalf("WhatsApp invitation must not send before approval, got %v", waCalls)
-	}
+	api.AssertSentCount(0)
 
 	approvals := agents.NewAiToolApprovals()
 	pending, err := approvals.Pending(ctx, paused.ConversationID, agents.OwnerForMembership(&fx.adminMem))
@@ -947,9 +1000,13 @@ func TestSendInvitationToolWhatsAppDeliveryAfterApproval(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("Resume approve failed: %v", err)
 	}
-	if len(waCalls) != 1 || !strings.Contains(waCalls[0], "+2348012345678|Okafor Family|Member|") {
-		t.Fatalf("expected 1 WhatsApp invitation call, got %v", waCalls)
+	api.AssertSentCount(1)
+	payload := api.Recorded()[0].Request.Data()
+	body, _ := json.Marshal(payload["template"])
+	if payload["to"] != "2348012345678" || !strings.Contains(string(body), "Okafor Family") || !strings.Contains(string(body), "Member") {
+		t.Fatal("expected a family invitation to the approved WhatsApp number")
 	}
+	client.AssertDatabaseHas("whatsapp_messages", db.Values{"wa_message_id": "wamid.test", "family_id": fx.family.ID, "payload": nil, "to": nil})
 }
 
 func TestChangeFamilyWorkflowApprovalPauseAndResume(t *testing.T) {

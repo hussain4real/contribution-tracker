@@ -12,10 +12,11 @@ import (
 type WhatsAppTransactions struct {
 	GrantID                                                        int64
 	Proof, Payment, Expense, ReviewProof, Decide, Requests, Remind bool
+	Invite, InviteOfficers                                         bool
 }
 
 func (a WhatsAppTransactions) Eligible() bool {
-	return a.Payment || a.Expense || a.Decide || a.Remind
+	return a.Payment || a.Expense || a.Decide || a.Remind || a.Invite
 }
 
 func (a WhatsAppTransactions) Enabled() bool {
@@ -34,6 +35,8 @@ func (m *WhatsAppMember) transactionAccess(ctx context.Context, ent plans.Entitl
 	}
 	can := func(p enums.FamilyPermission) bool { return membershipHasPermission(m.FamilyMembership, p) }
 	officer := m.Role == enums.RoleAdmin || m.Role == enums.RoleFinancialSecretary
+	a.Invite = m.branches == nil && m.CanInvite(enums.RoleMember)
+	a.InviteOfficers = a.Invite && m.CanInvite(enums.RoleAdmin)
 	a.Payment = plans.AllowsStrict(ent, plans.ManualPayments) && can(enums.FamilyPermissionPaymentsRecord) && can(enums.FamilyPermissionMembersView)
 	a.Expense = can(enums.FamilyPermissionExpensesRecord)
 	a.ReviewProof = a.Proof && a.Payment && officer
@@ -58,6 +61,9 @@ func (a WhatsAppTransactions) Help() string {
 			"• *PROOFS* · Track your submissions, or *PROOF #42* for details")
 	}
 	if a.Enabled() {
+		if a.Invite {
+			lines = append(lines, "• *INVITE* · Share one contact card, or type INVITE and a WhatsApp number or email")
+		}
 		if a.Remind {
 			lines = append(lines, "• *REMIND 2026-03* · Preview WhatsApp reminders for unpaid members")
 		}

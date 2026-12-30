@@ -42,8 +42,6 @@ var (
 	currencyCodePattern = regexp.MustCompile(`^[A-Z]{3}$`)
 	numericIDPattern    = regexp.MustCompile(`^[0-9]{1,20}$`)
 	dateYMDPattern      = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
-	e164PhonePattern    = regexp.MustCompile(`^\+[1-9]\d{6,14}$`)
-	emailPattern        = regexp.MustCompile(`^[^\s@]+@[^\s@]+\.[^\s@]+$`)
 )
 
 // StatusError is an error carrying an HTTP status code compatible with web.Fail.
@@ -200,8 +198,7 @@ func canRecordPayments(membership *models.FamilyMembership) bool {
 }
 
 func canAddMembers(membership *models.FamilyMembership) bool {
-	return membershipHasPermission(membership, enums.FamilyPermissionMembersManage) ||
-		membershipHasPermission(membership, enums.FamilyPermissionPaymentsRecord)
+	return membership.CanInvite(enums.RoleMember)
 }
 
 func isAdmin(membership *models.FamilyMembership) bool {
@@ -239,30 +236,6 @@ func familyAllowsPlanFeature(ctx context.Context, family *models.Family, feat st
 		return true, nil
 	}
 	return plans.Allows(ctx, family, feat)
-}
-
-func memberLimitError(ctx context.Context, family *models.Family) (string, error) {
-	if family == nil {
-		return "", nil
-	}
-	if family.MaxMembers != nil {
-		count, err := db.Table("family_members").
-			WhereEq("family_id", family.ID).
-			WhereNull("archived_at").
-			Count(ctx)
-		if err != nil {
-			return "", err
-		}
-		if int64(count) >= *family.MaxMembers {
-			return fmt.Sprintf("This family has reached its active member limit of %d.", *family.MaxMembers), nil
-		}
-		return "", nil
-	}
-	msg, err := plans.MemberLimitError(ctx, family)
-	if err != nil || msg == nil {
-		return "", err
-	}
-	return *msg, nil
 }
 
 func requiredExpenseApprovals(family *models.Family, amount int64) (int, error) {

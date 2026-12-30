@@ -61,6 +61,14 @@ export default function Privacy() {
                                 analytics described below. We may also share information when required by law.
                             </p>
                             <p>
+                                When you choose a contact in the invitation form, your device handles the selection.
+                                FamilyFund receives the number or email you confirm. We don’t upload your address book
+                                or the contact file. In the WhatsApp Assistant, invitation commands and shared contact
+                                cards stay out of the family inbox and are processed without AI. A preview expires after
+                                ten minutes. After you confirm, we store the invitation and send a link to that
+                                destination.
+                            </p>
+                            <p>
                                 When you send a voice note to the linked WhatsApp Assistant, our AI provider processes
                                 the recording to transcribe your question and may interpret the text. FamilyFund keeps
                                 assistant questions and replies out of the shared family inbox. To answer follow-up
