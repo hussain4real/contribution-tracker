@@ -232,7 +232,7 @@ func Index(r *web.Request) *web.Response {
 
 	var invitationOptions *finance.InvitationOptions
 	if !readOnly {
-		invitationOptions, err = finance.InvitationOptionsFor(r, membership)
+		invitationOptions, err = finance.InvitationOptionsFor(r, membership, family, user)
 		if err != nil {
 			return web.Fail(err)
 		}

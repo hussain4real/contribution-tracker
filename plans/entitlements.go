@@ -294,6 +294,28 @@ func WhatsAppMessagesThisMonth(ctx context.Context, familyID int64) (int, error)
 		Count(ctx)
 }
 
+// WhatsAppCapacity includes pending sends so concurrent approvals cannot reserve the same allowance.
+func WhatsAppCapacity(ctx context.Context, family *models.Family, additional int) (bool, error) {
+	limit, err := MonthlyWhatsAppLimit(ctx, family)
+	if err != nil || limit == nil {
+		return err == nil, err
+	}
+	used, err := WhatsAppMessagesThisMonth(ctx, family.ID)
+	if err != nil {
+		return false, err
+	}
+	reminders, err := db.Table("contribution_reminder_deliveries").WhereEq("channel", "whatsapp").WhereEq("status", "queued").
+		WhereRaw("contribution_id IN (SELECT id FROM contributions WHERE family_id = ?)", family.ID).Count(ctx)
+	if err != nil {
+		return false, err
+	}
+	now := date.Now(ctx).UTC()
+	invitations, err := db.Table("family_invitations").WhereEq("family_id", family.ID).WhereEq("delivery_method", "whatsapp").
+		WhereIn("delivery_status", []string{"queued", "sending"}).WhereNull("accepted_at").WhereGt("expires_at", now).
+		WhereGt("created_at", now.Add(-models.InvitationQueueLifetime)).Count(ctx)
+	return used+reminders+invitations+additional <= *limit, err
+}
+
 // MemberLimitError returns a user-facing error message if the family cannot add another active member.
 func MemberLimitError(ctx context.Context, family *models.Family) (*string, error) {
 	ent, err := ForFamily(ctx, family)

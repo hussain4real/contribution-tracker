@@ -6,6 +6,7 @@ ignore ./node_modules
 
 require (
 	github.com/dustin/go-humanize v1.1.0
+	github.com/nyaruka/phonenumbers v1.8.1
 	github.com/spatie/laravel-backup-go v0.1.6
 	github.com/spatie/laravel-pdf-go v0.1.4
 	go.laravel.com v0.7.0

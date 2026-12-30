@@ -86,4 +86,5 @@ var All = []db.Migration{
 	{Name: "2026_12_29_194048_add_pending_transaction_to_whatsapp_assistant_links_table", Run: addPendingTransactionToWhatsappAssistantLinksTable},
 	{Name: "2026_12_29_212448_create_whatsapp_spoken_replies_table", Run: createWhatsappSpokenRepliesTable},
 	{Name: "2026_12_30_061600_create_family_trial_welcomes_table", Run: createFamilyTrialWelcomesTable},
+	{Name: "2026_12_30_201743_add_delivery_status_to_family_invitations_table", Run: addDeliveryStatusToFamilyInvitationsTable},
 }

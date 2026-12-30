@@ -82,10 +82,10 @@ func amount(text, currency string) int64 {
 }
 
 // Confirmation is parsed exclusively from the sender's entire text, never a caption or AI result.
-func transactionCommand(m whatsapp.Inbound, currency string) (transactionInput, bool) {
+func transactionCommand(m whatsapp.Inbound, currency, country string) (transactionInput, bool) {
 	invalid := transactionInput{Kind: "invalid"}
 	if m.Type == "contacts" || (m.Type == "text" && invitationMention.MatchString(m.Text)) {
-		return invitationCommand(m), true
+		return invitationCommand(m, country), true
 	}
 	text := m.Text
 	media := m.Type == "image" || m.Type == "document"
@@ -295,7 +295,7 @@ func transactionHelp(ctx context.Context, m *agents.WhatsAppMember) string {
 	}
 	if a.Enabled() {
 		if a.Invite {
-			lines = append(lines, "\n👥 *Invite a family member*\nShare one WhatsApp contact or send *INVITE* followed by a number with country code or an email address. The default role is Member.")
+			lines = append(lines, "\n👥 *Invite family members*\nShare up to 20 contact cards together or type *INVITE* followed by numbers or emails separated by commas. Check the full numbers before confirming. The default role is Member.")
 		}
 		if a.Remind {
 			lines = append(lines, "\n🔔 *Preview WhatsApp reminders*\n*REMIND 2026-03* for unpaid members or *REMIND Ada Okafor 2026-03* for one person. After *UNPAID*, try “Remind them”. Check the recipients and balances, then type the confirmation to queue each message.")

@@ -160,7 +160,7 @@ func paymentBranch(ctx context.Context, m *agents.WhatsAppMember, target *models
 func (d *draft) apply(ctx context.Context, m *agents.WhatsAppMember, file *proofFile, key uuid.UUID, guard *transactionGuard) (string, error) {
 	switch d.Input.Kind {
 	case "invite":
-		return d.Input.Invitation.create(ctx, m, guard)
+		return d.Input.Invitation.create(ctx, m, guard, d.LinkID)
 	case "remind":
 		return d.queueReminders(ctx, m)
 	case "proof":

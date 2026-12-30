@@ -6,4 +6,4 @@ import (
 	"app/agents"
 )
 
-var All []laravel.Listener = agents.UsageListeners()
+var All = append(agents.UsageListeners(), laravel.ListenQueued(queueInvitation))

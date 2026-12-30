@@ -25,8 +25,9 @@ import (
 )
 
 type InvitationOptions struct {
-	Roles      []map[string]string  `json:"roles"`
-	Categories []InvitationCategory `json:"categories"`
+	DefaultCountry string               `json:"defaultCountry"`
+	Roles          []map[string]string  `json:"roles"`
+	Categories     []InvitationCategory `json:"categories"`
 }
 
 type InvitationCategory struct {
@@ -36,11 +37,11 @@ type InvitationCategory struct {
 	MonthlyAmount int64  `json:"monthly_amount" db:"monthly_amount"`
 }
 
-func InvitationOptionsFor(ctx context.Context, member *models.FamilyMembership) (*InvitationOptions, error) {
+func InvitationOptionsFor(ctx context.Context, member *models.FamilyMembership, family *models.Family, user *models.User) (*InvitationOptions, error) {
 	if !member.CanInvite(enums.RoleMember) {
 		return nil, nil
 	}
-	opts := &InvitationOptions{}
+	opts := &InvitationOptions{DefaultCountry: InvitationCountry(family, user)}
 	for _, role := range []enums.Role{enums.RoleMember, enums.RoleFinancialSecretary, enums.RoleAdmin} {
 		if member.CanInvite(role) {
 			opts.Roles = append(opts.Roles, map[string]string{"value": string(role), "label": role.Label()})
@@ -103,71 +104,113 @@ func invitationEmail(raw string) string {
 
 // CheckInvitation runs the same checks for a preview and for the final, locked creation.
 func CheckInvitation(ctx context.Context, in CreateInvitationInput) (CreateInvitationInput, error) {
+	if _, err := checkInvitationScope(ctx, &in, 1); err != nil {
+		return in, err
+	}
+	checked, err := checkInvitationContact(ctx, in, 0)
+	if err == nil && checked.DeliveryMethod == enums.InvitationDeliveryMethodWhatsApp {
+		err = checkInvitationWhatsAppQuota(ctx, in.Family, 1)
+	}
+	return checked, err
+}
+
+func checkInvitationScope(ctx context.Context, in *CreateInvitationInput, count int) (int64, error) {
 	if in.Role == "" {
 		in.Role = enums.RoleMember
 	}
 	if !in.Role.Valid() {
-		return in, &InvitationError{"role", "Select a valid role."}
+		return 0, &InvitationError{"role", "Select a valid role."}
 	}
-	if in.Family == nil || in.InvitedBy == nil || in.Family.IsArchived() || in.Family.IsSuspended() {
-		return in, ErrCannotInvite
+	if in.Family == nil || in.InvitedBy == nil || in.InvitedBy.IsArchived() || in.Family.IsArchived() || in.Family.IsSuspended() {
+		return 0, ErrCannotInvite
 	}
 	actor, err := model.Query[models.FamilyMembership]().WhereEq("family_id", in.Family.ID).
 		WhereEq("user_id", in.InvitedBy.ID).WhereNull("archived_at").With("family_role").First(ctx)
 	if db.IsNotFound(err) {
-		return in, ErrCannotInvite
+		return 0, ErrCannotInvite
 	}
 	if err != nil {
-		return in, err
+		return 0, err
 	}
 	if !actor.CanInvite(in.Role) {
-		return in, ErrCannotInvite
+		return 0, ErrCannotInvite
 	}
-	if msg, err := plans.MemberLimitError(ctx, in.Family); err != nil {
-		return in, err
-	} else if msg != nil {
-		return in, &InvitationError{"delivery_method", *msg}
-	}
-	if limit := in.Family.MaxMembers; limit != nil {
-		count, err := db.Table("family_members").WhereEq("family_id", in.Family.ID).WhereNull("archived_at").Count(ctx)
-		if err != nil {
-			return in, err
-		}
-		if int64(count) >= *limit {
-			return in, &InvitationError{"delivery_method", fmt.Sprintf("This family has reached its active member limit of %d.", *limit)}
-		}
+	if err := checkInvitationCapacity(ctx, in.Family, count); err != nil {
+		return 0, err
 	}
 	if in.FamilyCategoryID != nil {
 		exists, err := db.Table("family_categories").WhereEq("family_id", in.Family.ID).WhereEq("id", *in.FamilyCategoryID).Exists(ctx)
 		if err != nil {
-			return in, err
+			return 0, err
 		}
 		if !exists {
-			return in, &InvitationError{"family_category_id", "The selected category does not belong to this family."}
+			return 0, &InvitationError{"family_category_id", "The selected category does not belong to this family."}
 		}
 	}
 
+	return actor.ID, nil
+}
+
+func checkInvitationCapacity(ctx context.Context, family *models.Family, additional int) error {
+	ent, err := plans.ForFamily(ctx, family)
+	if err != nil {
+		return err
+	}
+	if ent.Inactive {
+		return ErrCannotInvite
+	}
+	limit := ent.MaxMembers
+	if family.MaxMembers != nil && (limit == nil || *family.MaxMembers < *limit) {
+		limit = family.MaxMembers
+	}
+	if limit == nil {
+		return nil
+	}
+	members, err := db.Table("family_members").WhereEq("family_id", family.ID).WhereNull("archived_at").Count(ctx)
+	if err != nil {
+		return err
+	}
+	pending, err := model.Query[models.FamilyInvitation]().WhereEq("family_id", family.ID).WhereNull("accepted_at").WhereGt("expires_at", date.Now(ctx).UTC()).Count(ctx)
+	if err != nil {
+		return err
+	}
+	if int64(members+pending+additional) > *limit {
+		return &InvitationError{"delivery_method", fmt.Sprintf("This family has room for %d more invitations. Pending invitations count toward the %d-member limit.", max(0, *limit-int64(members+pending)), *limit)}
+	}
+	return nil
+}
+
+func checkInvitationContact(ctx context.Context, in CreateInvitationInput, existingID int64) (CreateInvitationInput, error) {
 	members := db.Table("family_members").Join("users", "users.id", "=", "family_members.user_id").
 		WhereEq("family_members.family_id", in.Family.ID)
 	pending := db.Table("family_invitations").WhereEq("family_id", in.Family.ID).
 		WhereEq("delivery_method", in.DeliveryMethod).WhereNull("accepted_at").WhereGt("expires_at", date.Now(ctx).UTC())
+	if existingID != 0 {
+		pending = pending.Where("id", "!=", existingID)
+	}
 	var field, label string
 	switch in.DeliveryMethod {
 	case enums.InvitationDeliveryMethodEmail:
 		field, label = "email", "email address"
-		if in.Email == nil || invitationEmail(*in.Email) == "" {
+		var email string
+		if in.Email != nil {
+			email = invitationEmail(*in.Email)
+		}
+		if email == "" {
 			return in, &InvitationError{field, "Enter one valid email address."}
 		}
-		email := invitationEmail(*in.Email)
 		in.Email, in.WhatsappPhone = &email, nil
 		members = members.WhereRaw("LOWER(users.email) = ?", email)
 		pending = pending.WhereRaw("LOWER(email) = ?", email)
 	case enums.InvitationDeliveryMethodWhatsApp:
 		field, label = "whatsapp_phone", "WhatsApp number"
-		if in.WhatsappPhone == nil || InvitationPhone(*in.WhatsappPhone) == "" {
+		var phone string
+		if in.WhatsappPhone != nil {
+			phone = InvitationPhone(*in.WhatsappPhone)
+		}
+		if phone == "" {
 			return in, &InvitationError{field, "Include the country code, for example +2348012345678."}
 		}
-		phone := InvitationPhone(*in.WhatsappPhone)
 		in.Email, in.WhatsappPhone = nil, &phone
 		numbers := []string{phone, phone[1:]}
 		members = members.WhereIn("users.whatsapp_phone", numbers)
@@ -203,20 +246,24 @@ func CreateInvitation(ctx context.Context, input CreateInvitationInput) (*models
 		if err != nil {
 			return nil, err
 		}
-		var token [32]byte
-		if _, err := rand.Read(token[:]); err != nil {
-			return nil, err
-		}
-		inv := models.FamilyInvitation{
-			FamilyID: family.ID, InvitedBy: &in.InvitedBy.ID, Email: in.Email, DeliveryMethod: in.DeliveryMethod,
-			WhatsappPhone: in.WhatsappPhone, Role: in.Role, FamilyCategoryID: in.FamilyCategoryID,
-			Token: hex.EncodeToString(token[:]), ExpiresAt: date.Now(ctx).UTC().Add(7 * 24 * time.Hour),
-		}
-		if err := model.Create(ctx, &inv); err != nil {
-			return nil, err
-		}
-		return &inv, nil
+		return insertInvitation(ctx, in, nil)
 	})
+}
+
+func insertInvitation(ctx context.Context, in CreateInvitationInput, status *string) (*models.FamilyInvitation, error) {
+	var token [32]byte
+	if _, err := rand.Read(token[:]); err != nil {
+		return nil, err
+	}
+	inv := models.FamilyInvitation{
+		DeliveryStatus: status, FamilyID: in.Family.ID, InvitedBy: &in.InvitedBy.ID, Email: in.Email, DeliveryMethod: in.DeliveryMethod,
+		WhatsappPhone: in.WhatsappPhone, Role: in.Role, FamilyCategoryID: in.FamilyCategoryID,
+		Token: hex.EncodeToString(token[:]), ExpiresAt: date.Now(ctx).UTC().Add(7 * 24 * time.Hour),
+	}
+	if err := model.Create(ctx, &inv); err != nil {
+		return nil, err
+	}
+	return &inv, nil
 }
 
 func DeliverInvitation(ctx context.Context, family *models.Family, inv *models.FamilyInvitation, client *whatsapp.Client) error {

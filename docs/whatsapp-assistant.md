@@ -26,16 +26,18 @@ You can ask a follow-up by text or voice for five minutes after an answer. Each 
 
 After switching families or when the context expires, start with a full question. Send `HELP` for your available commands.
 
-## Invite a family member
+## Invite family members
 
-If you can invite people across the family, open **Settings → Profile → WhatsApp Assistant** and choose **Enable transactions** for that family. Send `INVITE` in the linked chat to see your options.
+If you can invite people across the family, open **Settings → Profile → WhatsApp Assistant** and choose **Enable transactions** for that family.
 
-1. Share one WhatsApp contact card with a single destination, or type `INVITE +2348012345678` or `INVITE ada@example.com`. Include the country code. For a contact with multiple destinations, type only the one you want to use.
-2. The role defaults to **Member**. If you manage roles, you can explicitly add `as admin` or `as financial secretary` to a typed invitation. You can assign a contribution tier later.
-3. Review the family, destination and role. Type the exact `CONFIRM TX-…` shown within ten minutes, or send `CANCEL`. A card or voice note cannot confirm an invitation.
-4. Check **Family Invitations** for acceptance. Links expire after seven days. If delivery is uncertain, check with the recipient before cancelling a pending invitation and creating another.
+1. Share up to 20 contacts together in the linked WhatsApp chat. Each card needs one number or email. For a card with several details, type the one you want instead. You can also send a list such as `INVITE 08031234567, ada@example.com`. Separate destinations with commas or line breaks.
+2. Check the family and every destination in the preview. FamilyFund suggests a country for local numbers using the family currency or, when no country is clear from the currency, your verified WhatsApp number. For a relative abroad, use their full number including `+` and the country code. If a number looks wrong, send `CANCEL` and submit a corrected list.
+3. Everyone defaults to **Member**. Officers who manage roles can add `as admin` or `as financial secretary` at the end of a typed invitation. That role applies to the entire list. Send separate lists for different roles.
+4. Type the exact `CONFIRM TX-…` shown within ten minutes, or send `CANCEL`. A shared card or voice note cannot confirm an invitation. Each recipient gets a separate private invitation.
 
-In the app, open **AI Assistant → Invite member**. Choose a phone contact if your browser supports it. You can also select a single contact file (.vcf) on browsers without a picker, or paste a number or email. Select one destination, review the invitation and choose **Send invitation**. The picker keeps contact files and unselected details on your device. Details typed into the normal AI conversation are part of that chat.
+In the app, open **Family Invitations → Send invitation** or **AI Assistant → Invite members**. Select contacts using the phone picker where supported, choose one or more .vcf files, or enter the details manually. Choose one destination per person and adjust the country for any local number as needed. Review the complete list, shared role and optional contribution tier before sending. Contact files and unselected details stay on the device. Information sent in a regular AI conversation is part of that chat.
+
+Check **Family Invitations** for individual results. A queued invitation is waiting to be sent. **Awaiting acceptance** means the provider accepted the request. If delivery is unconfirmed, check with the recipient before cancelling and trying again. Pending invitations count toward the member limit. Links expire after seven days.
 
 ## Pay online
 

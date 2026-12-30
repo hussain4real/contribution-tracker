@@ -62,7 +62,7 @@ func (a WhatsAppTransactions) Help() string {
 	}
 	if a.Enabled() {
 		if a.Invite {
-			lines = append(lines, "• *INVITE* · Share one contact card, or type INVITE and a WhatsApp number or email")
+			lines = append(lines, "• *INVITE* · Share up to 20 contact cards or type INVITE with numbers or emails separated by commas")
 		}
 		if a.Remind {
 			lines = append(lines, "• *REMIND 2026-03* · Preview WhatsApp reminders for unpaid members")

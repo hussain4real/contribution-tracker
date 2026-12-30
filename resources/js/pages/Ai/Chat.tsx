@@ -38,7 +38,12 @@ import {
 } from '@/components/ui';
 import { useAppProps } from '@/hooks/useAppProps';
 import { AppLayout } from '@/layouts/AppLayout';
-import { isContactInvitePrompt } from '@/lib/invitationContacts';
+import {
+    invitationListPrompt,
+    isContactInvitePrompt,
+    maxInvitationContacts,
+    type InvitationDestination,
+} from '@/lib/invitationContacts';
 import { routes } from '@/lib/routes';
 import { cn, formatRelativeTime } from '@/lib/utils';
 
@@ -256,13 +261,21 @@ function InvitationApproval({ args, family }: { args: Record<string, unknown>; f
     const value = (key: string) => (typeof args[key] === 'string' ? args[key].trim() : '');
     const role = value('role') || 'member';
     const whatsapp = value('delivery_method') === 'whatsapp';
+    const destinations =
+        Array.isArray(args.contacts) && args.contacts.length
+            ? args.contacts.map(String)
+            : [value(whatsapp ? 'whatsapp_phone' : 'email')];
     return (
         <div className="space-y-1 rounded-md bg-muted p-3 text-sm break-words">
             <p className="font-medium">{family}</p>
-            <p>
-                {whatsapp ? 'WhatsApp' : 'Email'} ·{' '}
-                <bdi className="break-all">{value(whatsapp ? 'whatsapp_phone' : 'email')}</bdi>
-            </p>
+            {destinations.length > 1 && <p>{destinations.length} private invitations</p>}
+            <ol className="list-decimal space-y-1 pl-5">
+                {destinations.map((contact) => (
+                    <li key={contact}>
+                        {contact.includes('@') ? 'Email' : 'WhatsApp'} · <bdi className="break-all">{contact}</bdi>
+                    </li>
+                ))}
+            </ol>
             <p>
                 Role · <strong>{humanizeToolName(role)}</strong>
             </p>
@@ -306,6 +319,7 @@ export default function AiChat({
 
     const [input, setInput] = useState('');
     const [inviteOpen, setInviteOpen] = useState(openInvite);
+    const [inviteContacts, setInviteContacts] = useState<InvitationDestination[]>([]);
     const [isStreaming, setIsStreaming] = useState(false);
     const [streamError, setStreamError] = useState<string | null>(null);
     const [activeToolName, setActiveToolName] = useState<string | null>(null);
@@ -511,8 +525,16 @@ export default function AiChat({
             if (!trimmed || isStreaming || readOnly || aiQuota.exhausted) return;
 
             setStreamError(null);
+            const contacts = canInvite ? invitationListPrompt(trimmed) : null;
+            if (contacts && contacts.length > maxInvitationContacts) {
+                setStreamError(
+                    `Invite up to ${maxInvitationContacts} people at a time. Shorten the list and try again.`,
+                );
+                return;
+            }
             setInput('');
-            if (canInvite && isContactInvitePrompt(trimmed)) {
+            if (canInvite && (contacts || isContactInvitePrompt(trimmed))) {
+                setInviteContacts(contacts ?? []);
                 setInviteOpen(true);
                 return;
             }
@@ -896,7 +918,7 @@ export default function AiChat({
                                 disabled={isStreaming || isTranscribing || isRecording}
                                 onClick={() => setInviteOpen(true)}
                             >
-                                Invite member
+                                Invite members
                             </Button>
                         )}
                         {activeToolName && (
@@ -1202,7 +1224,15 @@ export default function AiChat({
             </div>
 
             {canInvite && inviteOpen && invitationOptions && (
-                <InvitationDialog key={slug} {...invitationOptions} onClose={() => setInviteOpen(false)} />
+                <InvitationDialog
+                    key={slug}
+                    {...invitationOptions}
+                    initialContacts={inviteContacts}
+                    onClose={() => {
+                        setInviteOpen(false);
+                        setInviteContacts([]);
+                    }}
+                />
             )}
             <ConfirmDialog
                 open={deletingConv !== null}
