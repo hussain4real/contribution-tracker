@@ -60,6 +60,9 @@ func (p pendingReply) readReceipt(ctx context.Context, m *agents.WhatsAppMember,
 	if err != nil || !ok {
 		return err
 	}
+	if ok, err := d.campaignUnchanged(ctx, m); err != nil || !ok {
+		return err
+	}
 	in.Media = d.Input.Media
 	data, err := services.From(ctx).WhatsApp.Download(ctx, in.Media, 10<<20)
 	if err != nil {

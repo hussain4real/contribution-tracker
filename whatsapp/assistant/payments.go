@@ -24,11 +24,11 @@ func prepare(ctx context.Context, m *agents.WhatsAppMember, in transactionInput)
 		if !a.Proof {
 			return review{}, refusal(restricted)
 		}
-		return review{Body: scanConsent}, nil
+		return proofPreview(ctx, m, in, date.Date{})
 	}
 	if in.Kind != "proof" && !a.Enabled() {
 		if a.Eligible() {
-			return review{}, refusal(transactionHelp(ctx, a))
+			return review{}, refusal(transactionHelp(ctx, m))
 		}
 		return review{}, refusal(restricted)
 	}
@@ -51,7 +51,7 @@ func prepare(ctx context.Context, m *agents.WhatsAppMember, in transactionInput)
 		return review{}, refusal("📅 *Check the amount and date*\n\nUse a positive whole amount and a valid date no later than today.")
 	}
 	if in.Kind == "proof" && a.Proof {
-		return proofPreview(m, in, day), nil
+		return proofPreview(ctx, m, in, day)
 	}
 	if in.Kind == "expense" && a.Expense {
 		return expensePreview(ctx, m, in, day)

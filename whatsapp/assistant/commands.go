@@ -17,20 +17,24 @@ import (
 )
 
 type transactionInput struct {
-	Kind        string
-	Amount      int64
-	Day         string
-	Method      enums.PaymentMethod
-	Detail      string
-	Record      int64
-	Year, Month int
-	AllMembers  bool
-	Scanned     bool
-	Code        string
-	Media       whatsapp.Media
+	Kind         string
+	Amount       int64
+	Day          string
+	Method       enums.PaymentMethod
+	Detail       string
+	Record       int64
+	ObligationID int64
+	Year, Month  int
+	AllMembers   bool
+	Scanned      bool
+	Code         string
+	Media        whatsapp.Media
 }
 
 var (
+	campaignNumber      = regexp.MustCompile(`^#[1-9][0-9]*$`)
+	campaignWord        = regexp.MustCompile(`(?i)\bcampaigns?\b`)
+	privateCampaign     = regexp.MustCompile(`(?i)^/?(?:proof|scan)\s+campaign\b|\bcampaign\s+(?:proofs?|receipt)\b|\bproofs?\s+(?:for\s+)?(?:my\s+)?campaigns?\b`)
 	privateAction       = regexp.MustCompile(`(?i)^/?(?:(?:transactions|pending|cancel|confirm|approve|reject|post|proof|payment|expense|scan)$|read\s+sc-|(?:approve|reject|post)\s+(?:proof|expense)\b|confirm\s+tx-|(?:receipt|proof|payment|expense)\s+(?:[[:alpha:]]{3}\s*)?[\p{Sc}\s+\-]*[0-9])`)
 	confirmationMention = regexp.MustCompile(`(?i)\b(?:tx|sc)-[a-z2-7]{8}`)
 	differentAmount     = regexp.MustCompile(`(?i)(?:[-−+/]\s*[\p{Sc}]?\s*[0-9]|(?:^|\s)[.,][0-9]|[0-9](?:[\p{L}/]|\s*%)|\b(?:minus|negative|hundred|thousand|million|kobo|cents?|percent|dollars?|pounds?|euros?)\b)`)
@@ -45,11 +49,14 @@ var (
 )
 
 func privateTransaction(m whatsapp.Inbound) bool {
-	return privatePayment.MatchString(strings.TrimSpace(m.Text)) || privatePayment.MatchString(strings.TrimSpace(m.Caption)) ||
-		privateProof.MatchString(m.Text) || privateProof.MatchString(strings.TrimSpace(m.Caption)) ||
-		reminderCommand.MatchString(m.Text) || reminderCommand.MatchString(strings.TrimSpace(m.Caption)) ||
-		privateAction.MatchString(m.Text) || privateAction.MatchString(strings.TrimSpace(m.Caption)) ||
-		confirmationMention.MatchString(m.Text) || confirmationMention.MatchString(m.Caption)
+	for _, raw := range []string{m.Text, m.Caption} {
+		text := strings.TrimSpace(raw)
+		if privateCampaign.MatchString(text) || privateStatus.MatchString(text) || privatePayment.MatchString(text) ||
+			privateProof.MatchString(text) || reminderCommand.MatchString(text) || privateAction.MatchString(text) || confirmationMention.MatchString(text) {
+			return true
+		}
+	}
+	return false
 }
 
 func amount(text, currency string) int64 {
@@ -83,12 +90,6 @@ func transactionCommand(m whatsapp.Inbound, currency string) (transactionInput, 
 		if text == "" {
 			return transactionInput{Kind: "attachment", Media: m.Media}, true
 		}
-		if strings.EqualFold(text, "scan") {
-			if m.Media.MimeType == "application/pdf" {
-				return transactionInput{Kind: "scan_help"}, true
-			}
-			return transactionInput{Kind: "scan", Media: m.Media}, true
-		}
 		if utf8.RuneCountInString(text) > 120 {
 			return invalid, true
 		}
@@ -110,12 +111,30 @@ func transactionCommand(m whatsapp.Inbound, currency string) (transactionInput, 
 		return transactionInput{}, false
 	}
 	kind := strings.ToLower(fields[0])
-	if media && kind != "proof" {
+	args := fields[1:]
+	if media && kind != "proof" && kind != "scan" {
 		return invalid, true
 	}
-	args := fields[1:]
+	var obligationID int64
+	if (kind == "proof" || kind == "scan") && len(args) > 0 && strings.EqualFold(args[0], "campaign") {
+		if len(args) < 2 || !campaignNumber.MatchString(args[1]) {
+			return transactionInput{Kind: "campaign_proof_help"}, true
+		}
+		id, err := strconv.ParseInt(args[1][1:], 10, 64)
+		if err != nil {
+			return transactionInput{Kind: "campaign_proof_help"}, true
+		}
+		obligationID, args = id, args[2:]
+		invalid.Kind = "campaign_proof_help"
+	}
 	switch kind {
 	case "scan":
+		if media && m.Media.MimeType != "application/pdf" && len(args) == 0 {
+			return transactionInput{Kind: "scan", Media: m.Media, ObligationID: obligationID}, true
+		}
+		if obligationID > 0 {
+			return transactionInput{Kind: "campaign_proof_help"}, true
+		}
 		return transactionInput{Kind: "scan_help"}, true
 	case "cancel":
 		return invalid, true
@@ -142,10 +161,10 @@ func transactionCommand(m whatsapp.Inbound, currency string) (transactionInput, 
 		}
 		return transactionInput{Kind: kind + "_" + resource, Record: id, Detail: reason}, true
 	case "proof", "payment", "expense":
-		if kind == "payment" && len(args) > 0 && strings.EqualFold(strings.TrimRight(args[0], ".?!"), "link") {
+		if kind == "payment" && len(args) > 0 && (strings.EqualFold(strings.TrimRight(args[0], ".?!"), "link") || strings.EqualFold(strings.TrimRight(args[0], ".?!"), "status")) {
 			return transactionInput{}, false
 		}
-		if !media && kind == "proof" && len(args) > 0 && (strings.HasPrefix(args[0], "#") || strings.EqualFold(args[0], "status")) {
+		if !media && obligationID == 0 && kind == "proof" && len(args) > 0 && (strings.HasPrefix(args[0], "#") || strings.EqualFold(args[0], "status")) {
 			return transactionInput{}, false
 		}
 		if len(args) == 0 {
@@ -154,7 +173,7 @@ func transactionCommand(m whatsapp.Inbound, currency string) (transactionInput, 
 		if len(args) > 1 && (strings.EqualFold(args[0], currency) || (args[0] == "₦" && currency == "NGN")) {
 			args = args[1:]
 		}
-		in := transactionInput{Kind: kind, Amount: amount(args[0], currency), Day: m.SentAt.UTC().Format(time.DateOnly), Media: m.Media}
+		in := transactionInput{Kind: kind, ObligationID: obligationID, Amount: amount(args[0], currency), Day: m.SentAt.UTC().Format(time.DateOnly), Media: m.Media}
 		if in.Amount == 0 {
 			return invalid, true
 		}
@@ -168,6 +187,9 @@ func transactionCommand(m whatsapp.Inbound, currency string) (transactionInput, 
 			if len(args) > 0 {
 				switch strings.ToLower(args[0]) {
 				case "cash":
+					if obligationID > 0 {
+						return invalid, true
+					}
 					in.Method = enums.PaymentMethodCash
 					args = args[1:]
 				case "transfer", "bank_transfer":
@@ -192,8 +214,8 @@ func suggestedAction(q agents.WhatsAppQuestion, m whatsapp.Inbound, currency str
 	in := transactionInput{Day: m.SentAt.UTC().Format(time.DateOnly)}
 	invalid := transactionInput{Kind: "invalid"}
 	switch q.Intent {
-	case "transactions":
-		return transactionInput{Kind: "transactions"}, true
+	case "transactions", "campaign_proof_help":
+		return transactionInput{Kind: q.Intent}, true
 	case "submit_proof":
 		in.Kind = "proof"
 	case "record_payment":
@@ -204,6 +226,9 @@ func suggestedAction(q agents.WhatsAppQuestion, m whatsapp.Inbound, currency str
 		in.Detail = strings.TrimSpace(q.Description)
 	default:
 		return transactionInput{}, false
+	}
+	if (in.Kind == "proof" || in.Kind == "payment") && campaignWord.MatchString(m.Text) {
+		return transactionInput{Kind: "campaign_proof_help"}, true
 	}
 	// The provider cannot supply a different amount, invent a name or infer a date.
 	text := strings.Join(strings.Fields(m.Text), " ")
@@ -247,12 +272,16 @@ func exactPhrase(text, phrase string) bool {
 	return regexp.MustCompile(`(?i)(?:^|[^\pL\pN\pM])` + regexp.QuoteMeta(phrase) + `(?:$|[^\pL\pN\pM])`).MatchString(text)
 }
 
-func transactionHelp(ctx context.Context, a agents.WhatsAppTransactions) string {
+func transactionHelp(ctx context.Context, m *agents.WhatsAppMember) string {
+	a := m.Transactions
 	lines := []string{"🧾 *Transactions*"}
 	if a.Proof {
 		lines = append(lines, "\n📎 *Submit your own proof*\nCaption a JPG, PNG or PDF up to 10 MB with *PROOF 4000*. Or send the command first, then attach the file. A family officer reviews it before any payment is recorded.",
 			"\n📷 *SCAN* · Caption a JPG or PNG transfer receipt. Type the *READ* code to let FamilyFund read the amount and date, then check your preview before confirming.",
 			"\n🔎 *PROOFS* · Your five latest submissions. Use *PROOF #42* to check one proof and any rejection reason.")
+	}
+	if a.Proof && m.CanViewCampaigns {
+		lines = append(lines, "\n"+campaignProofHint)
 	}
 	if a.Eligible() && !a.Enabled() {
 		lines = append(lines, "\n🔒 *Officer actions are off*\nChoose *Enable transactions* for this family in your signed-in profile.\n"+urls.To(ctx, "/settings/profile"))
