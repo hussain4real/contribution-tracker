@@ -269,13 +269,26 @@ func insertInvitation(ctx context.Context, in CreateInvitationInput, status *str
 func DeliverInvitation(ctx context.Context, family *models.Family, inv *models.FamilyInvitation, client *whatsapp.Client) error {
 	acceptURL := urls.To(ctx, "/invitations/"+inv.Token+"/accept")
 	if inv.DeliveryMethod == enums.InvitationDeliveryMethodWhatsApp {
-		if res := client.SendInvitation(ctx, family.ID, inv.Contact(), family.Name, inv.Role.Label(), acceptURL); !res.Success || res.WAMessageID == "" {
+		row := client.PostInvitation(ctx, family.ID, inv.Contact(), family.Name, inv.Role.Label(), acceptURL)
+		if inv.DeliveryStatus != nil {
+			return finishWhatsAppInvitation(ctx, inv, row)
+		}
+		if row != nil {
+			if err := model.Create(ctx, row); err != nil {
+				return err
+			}
+		}
+		if row == nil || row.WAMessageID == nil {
 			return errors.New("WhatsApp invitation delivery could not be confirmed")
 		}
 		return nil
 	}
-	return mail.To(mail.Addr(inv.Contact())).Send(ctx, mails.FamilyInvitationMail{
+	err := mail.To(mail.Addr(inv.Contact())).Send(ctx, mails.FamilyInvitationMail{
 		Invitation: *inv, FamilyName: family.Name, RoleLabel: inv.Role.Label(),
 		ExpiresAt: inv.ExpiresAt.Format("Jan 2, 2006"), AcceptURL: acceptURL,
 	})
+	if inv.DeliveryStatus != nil {
+		return finishQueuedInvitation(ctx, inv, err == nil)
+	}
+	return err
 }

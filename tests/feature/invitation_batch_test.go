@@ -19,6 +19,7 @@ import (
 	"app/mails"
 	"app/models"
 	"app/plans"
+	"app/services"
 )
 
 func invitationOfficer(t *testing.T) (assistantFixture, *queuetest.Fake) {
@@ -199,6 +200,57 @@ func TestWebInvitationBatchChecksEveryDestinationAndCapacity(t *testing.T) {
 	c.AssertDatabaseHas("family_invitations", db.Values{"role": "member", "whatsapp_phone": "+2348031234568"})
 }
 
+func useWhatsAppMessages(t *testing.T, f assistantFixture, count int) {
+	t.Helper()
+	c := f.client
+	ctx := c.Context()
+	used, err := plans.WhatsAppMessagesThisMonth(ctx, f.family.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for ; used < count; used++ {
+		if err := db.Table("whatsapp_messages").Insert(ctx, db.Values{"family_id": f.family.ID, "direction": "outbound", "status": "sent", "created_at": c.Now()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestInvitationBatchConvertsReservationsToUsageOnce(t *testing.T) {
+	f, queued := invitationOfficer(t)
+	c := f.client
+	ctx := c.Context()
+	useWhatsAppMessages(t, f, 98)
+	path := "/f/" + f.family.Slug + "/family/invitations"
+	c.ActingAs(&f.user).From(path).PostJSON(path, map[string]any{"contacts": []string{"+15550100061", "+15550100062"}}).AssertRedirectBackWithoutErrors()
+	queued.AssertPushedTimes[listeners.SendInvitation](2)
+	jobs := queued.Pushed[listeners.SendInvitation]()
+	before := len(f.api.Recorded())
+
+	// Pause the first worker immediately after delivery, before its handler returns.
+	first, err := model.Query[models.FamilyInvitation]().WhereEq("id", jobs[0].Job.ID).First(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := model.Update(ctx, &first, db.Values{"delivery_status": "sending"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := finance.DeliverInvitation(ctx, &f.family, &first, services.From(ctx).WhatsApp); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := plans.WhatsAppCapacity(ctx, &f.family, 1); err != nil || ok {
+		t.Fatalf("the last slot should still be reserved: %v, %v", ok, err)
+	}
+	for _, job := range []listeners.SendInvitation{jobs[1].Job, jobs[0].Job} {
+		if err := job.Handle(ctx); err != nil {
+			t.Fatal(err)
+		}
+		c.AssertDatabaseHas("family_invitations", db.Values{"id": job.ID, "delivery_status": "submitted"})
+	}
+	if used, err := plans.WhatsAppMessagesThisMonth(ctx, f.family.ID); err != nil || used != 100 || len(f.api.Recorded()) != before+2 {
+		t.Fatalf("expected the two remaining sends exactly once, used %d messages: %v", used, err)
+	}
+}
+
 func TestInvitationBatchSizeRoleAndReservedWhatsAppAllowance(t *testing.T) {
 	f, queued := invitationOfficer(t)
 	c := f.client
@@ -213,15 +265,7 @@ func TestInvitationBatchSizeRoleAndReservedWhatsAppAllowance(t *testing.T) {
 	if err := model.Update(ctx, f.member, db.Values{"role": enums.RoleAdmin}); err != nil {
 		t.Fatal(err)
 	}
-	used, err := plans.WhatsAppMessagesThisMonth(ctx, f.family.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for ; used < 98; used++ {
-		if err := db.Table("whatsapp_messages").Insert(ctx, db.Values{"family_id": f.family.ID, "direction": "outbound", "status": "sent", "created_at": c.Now()}); err != nil {
-			t.Fatal(err)
-		}
-	}
+	useWhatsAppMessages(t, f, 98)
 	phones := []string{"+15550100001", "+15550100002", "+15550100003"}
 	c.ActingAs(&f.user).PostJSON(path, map[string]any{"contacts": phones}).AssertUnprocessable()
 	c.ActingAs(&f.user).From(path).PostJSON(path, map[string]any{"contacts": phones[:2]}).AssertRedirectBackWithoutErrors()
@@ -239,15 +283,7 @@ func TestInvitationBatchChecksQuotaOnlyForWhatsAppRecipients(t *testing.T) {
 	mail := mailtest.New(c)
 	confirmation := confirmAction(t, f.send(t, "INVITE 08031234567, available@example.test"))
 	requireWhatsAppText(t, f.send(t, confirmation), "2 invitations queued")
-	used, err := plans.WhatsAppMessagesThisMonth(ctx, f.family.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for ; used < 100; used++ {
-		if err := db.Table("whatsapp_messages").Insert(ctx, db.Values{"family_id": f.family.ID, "direction": "outbound", "status": "sent", "created_at": c.Now()}); err != nil {
-			t.Fatal(err)
-		}
-	}
+	useWhatsAppMessages(t, f, 100)
 	before := len(f.api.Recorded())
 	for _, j := range queued.Pushed[listeners.SendInvitation]() {
 		if err := j.Job.Handle(ctx); err != nil {

@@ -156,6 +156,14 @@ func (c *Client) Send(ctx context.Context, to string, message Message, familyID,
 		message.UserID = userID
 	}
 
+	result, row := c.postMessage(ctx, to, message)
+	if err := model.Create(ctx, row); err != nil {
+		slog.WarnContext(ctx, "Failed to record outbound WhatsApp message", "error", err)
+	}
+	return result
+}
+
+func (c *Client) postMessage(ctx context.Context, to string, message Message) (SendResult, *models.WhatsAppMessage) {
 	payload := message.ToPayload(to)
 	res := c.post(ctx, "messages", payload, message.private)
 
@@ -170,14 +178,12 @@ func (c *Client) Send(ctx context.Context, to string, message Message, familyID,
 		}
 	}
 
-	c.recordOutbound(ctx, to, message, payload, waMessageID, res)
-
 	return SendResult{
 		Success:     res.Success,
 		WAMessageID: waMessageID,
 		Error:       res.Error,
 		ErrorCode:   res.ErrorCode,
-	}
+	}, c.outboundMessage(ctx, to, message, payload, waMessageID, res)
 }
 
 func (c *Client) SendTemplate(ctx context.Context, to, templateName string, bodyParams []string, languageCode string, familyID, userID *int64) SendResult {
@@ -195,16 +201,19 @@ func (c *Client) SendPrivateText(ctx context.Context, to, body string, familyID 
 	return c.Send(ctx, to, message, familyID, nil)
 }
 
-func (c *Client) SendInvitation(ctx context.Context, familyID int64, to, familyName, roleLabel, acceptURL string) SendResult {
+// PostInvitation returns the private delivery record for the caller to save with its quota reservation.
+func (c *Client) PostInvitation(ctx context.Context, familyID int64, to, familyName, roleLabel, acceptURL string) *models.WhatsAppMessage {
 	if c.cfg.Invitation.Name == "" {
 		slog.WarnContext(ctx, "WhatsApp invitation template is not configured")
-		return SendResult{Error: "WhatsApp invitation template is not configured."}
+		return nil
 	}
 
 	message := NewTemplateMessage(c.cfg.Invitation.Name, c.cfg.Invitation.Language, familyName, roleLabel, acceptURL)
 	// Invitation URLs are private. Count the send without copying the token into the family inbox.
 	message.private = true
-	return c.Send(ctx, NormalisePhone(to), message, &familyID, nil)
+	message.FamilyID = &familyID
+	_, row := c.postMessage(ctx, NormalisePhone(to), message)
+	return row
 }
 
 func (c *Client) SendOnboardingNotice(ctx context.Context, to, name, familyName, roleLabel, email, loginURL string) SendResult {
@@ -268,7 +277,7 @@ func (c *Client) post(ctx context.Context, endpoint string, payload map[string]a
 	return apiResponse{Success: true, Data: data}
 }
 
-func (c *Client) recordOutbound(ctx context.Context, to string, message Message, payload map[string]any, waMessageID string, res apiResponse) {
+func (c *Client) outboundMessage(ctx context.Context, to string, message Message, payload map[string]any, waMessageID string, res apiResponse) *models.WhatsAppMessage {
 	status := "sent"
 	if !res.Success {
 		status = "failed"
@@ -306,9 +315,7 @@ func (c *Client) recordOutbound(ctx context.Context, to string, message Message,
 		row.Type = models.WhatsAppPrivate
 		row.From, row.To, row.Body, row.Payload, row.ErrorMessage = nil, nil, nil, nil, nil
 	}
-	if err := model.Create(ctx, &row); err != nil {
-		slog.WarnContext(ctx, "Failed to record outbound WhatsApp message", "error", err)
-	}
+	return &row
 }
 
 func envOr(key, fallback string) string {

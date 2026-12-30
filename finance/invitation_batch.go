@@ -227,11 +227,30 @@ func (a InvitationAuthorization) Send(ctx context.Context, client *whatsapp.Clie
 		return err
 	}
 	// Once a provider call starts a timeout could mean acceptance. Never retry a claimed send.
-	status := "submitted"
-	if err := DeliverInvitation(ctx, &family, &inv, client); err != nil {
-		status = "unconfirmed"
+	return DeliverInvitation(ctx, &family, &inv, client)
+}
+
+func finishQueuedInvitation(ctx context.Context, inv *models.FamilyInvitation, confirmed bool) error {
+	status := "unconfirmed"
+	if confirmed {
+		status = "submitted"
 	}
-	_, err = db.Table("family_invitations").WhereEq("id", a.ID).WhereEq("delivery_status", "sending").
+	_, err := db.Table("family_invitations").WhereEq("id", inv.ID).WhereEq("family_id", inv.FamilyID).WhereEq("delivery_status", "sending").
 		Update(ctx, db.Values{"delivery_status": status, "updated_at": date.Now(ctx).UTC()})
 	return err
+}
+
+// Replace the reservation with the outbound message atomically under the same lock as quota checks.
+func finishWhatsAppInvitation(ctx context.Context, inv *models.FamilyInvitation, row *models.WhatsAppMessage) error {
+	return db.Transaction(ctx, func(ctx context.Context) error {
+		if _, err := model.Query[models.Family]().WhereEq("id", inv.FamilyID).LockForUpdate().First(ctx); err != nil {
+			return err
+		}
+		if row != nil {
+			if err := model.Create(ctx, row); err != nil {
+				return err
+			}
+		}
+		return finishQueuedInvitation(ctx, inv, row != nil && row.WAMessageID != nil)
+	})
 }
