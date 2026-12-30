@@ -39,6 +39,7 @@ type Status struct {
 	LinkID              int64      `json:"linkId,omitempty"`
 	FamilyID            int64      `json:"familyId,omitempty"`
 	CanSubmitProof      bool       `json:"canSubmitProof"`
+	CanRemind           bool       `json:"canRemind"`
 	CanTransact         bool       `json:"canTransact"`
 	TransactionsEnabled bool       `json:"transactionsEnabled"`
 	SpokenReplies       bool       `json:"spokenReplies"`
@@ -109,6 +110,7 @@ func Profile(ctx context.Context, user *models.User) (Status, error) {
 	state.CanSubmitProof = member.Transactions.Proof
 	if state.Linked {
 		state.CanTransact = member.Transactions.Eligible()
+		state.CanRemind = member.Transactions.Remind
 		state.TransactionsEnabled = member.Transactions.GrantID > 0
 	}
 	state.familyID = member.FamilyID

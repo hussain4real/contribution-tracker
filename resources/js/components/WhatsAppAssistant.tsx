@@ -12,6 +12,7 @@ interface LinkStatus {
     linkId?: number;
     familyId?: number;
     canSubmitProof: boolean;
+    canRemind: boolean;
     canTransact: boolean;
     transactionsEnabled: boolean;
     spokenReplies: boolean;
@@ -190,7 +191,8 @@ export function WhatsAppAssistant({ userId, verified }: { userId: number; verifi
                 <div className="space-y-2 text-sm text-muted-foreground">
                     <p>
                         Ask about your balance, unpaid months, payments and receipts in{' '}
-                        <strong className="text-foreground">{state.family}</strong>.
+                        <strong className="text-foreground">{state.family}</strong>. For five minutes, you can follow up
+                        with “What about last month?”
                     </p>
                     <p>
                         You can type or record a WhatsApp voice note up to 60 seconds (2 MB). Our AI provider
@@ -313,7 +315,13 @@ export function WhatsAppAssistant({ userId, verified }: { userId: number; verifi
                                 <strong>{state.family}</strong> within your role. Only enable this on a private device.
                             </>
                         )}{' '}
-                        {state.canTransact && 'Confirm each action in WhatsApp within 10 minutes or send CANCEL.'}
+                        {state.canRemind && (
+                            <>
+                                Send <strong>REMIND</strong> to preview WhatsApp contribution reminders. Check each
+                                recipient and balance before sending.{' '}
+                            </>
+                        )}
+                        {state.canTransact && 'Type the confirmation within 10 minutes or send CANCEL.'}
                     </p>
                     <Button
                         size="sm"

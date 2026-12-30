@@ -90,7 +90,7 @@ func (p *pendingReply) interpretVoice(ctx context.Context, member *agents.WhatsA
 		p.VoiceDraft = &draft
 	} else {
 		q.Amount, q.Description = "", ""
-		if q.Intent != "member" {
+		if q.Intent != "member" && q.Intent != "remind" {
 			q.Member = ""
 		}
 		p.Question = &q

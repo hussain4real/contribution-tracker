@@ -10,6 +10,8 @@ type WhatsAppAnswer struct {
 	Text     string
 	Spoken   string
 	FollowUp string
+	MemberID int64
+	Receipts []int64
 }
 
 func spokenAmount(amount int64, currency string) string {

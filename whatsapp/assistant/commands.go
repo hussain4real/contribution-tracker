@@ -17,14 +17,16 @@ import (
 )
 
 type transactionInput struct {
-	Kind   string
-	Amount int64
-	Day    string
-	Method enums.PaymentMethod
-	Detail string
-	Record int64
-	Code   string
-	Media  whatsapp.Media
+	Kind        string
+	Amount      int64
+	Day         string
+	Method      enums.PaymentMethod
+	Detail      string
+	Record      int64
+	Year, Month int
+	AllMembers  bool
+	Code        string
+	Media       whatsapp.Media
 }
 
 var (
@@ -41,7 +43,8 @@ var (
 )
 
 func privateTransaction(m whatsapp.Inbound) bool {
-	return privateAction.MatchString(m.Text) || privateAction.MatchString(strings.TrimSpace(m.Caption)) ||
+	return reminderCommand.MatchString(m.Text) || reminderCommand.MatchString(strings.TrimSpace(m.Caption)) ||
+		privateAction.MatchString(m.Text) || privateAction.MatchString(strings.TrimSpace(m.Caption)) ||
 		confirmationMention.MatchString(m.Text) || confirmationMention.MatchString(m.Caption)
 }
 
@@ -232,6 +235,9 @@ func transactionHelp(ctx context.Context, a agents.WhatsAppTransactions) string 
 		lines = append(lines, "\n🔒 *Officer actions are off*\nChoose *Enable transactions* for this family in your signed-in profile.\n"+urls.To(ctx, "/settings/profile"))
 	}
 	if a.Enabled() {
+		if a.Remind {
+			lines = append(lines, "\n🔔 *Preview WhatsApp reminders*\n*REMIND 2026-03* for unpaid members or *REMIND Ada Okafor 2026-03* for one person. After *UNPAID*, try “Remind them”. Check the recipients and balances, then type the confirmation to queue each message.")
+		}
 		if a.Payment {
 			lines = append(lines, "\n💳 *Record a payment*\n*PAYMENT 4000 Ada Okafor* or *PAYMENT 4000 2026-03-01 CASH Ada Okafor*. Check the payment allocation before confirming.")
 		}
