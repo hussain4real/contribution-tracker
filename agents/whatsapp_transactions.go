@@ -53,7 +53,9 @@ func (m *WhatsAppMember) transactionAccess(ctx context.Context, ent plans.Entitl
 func (a WhatsAppTransactions) Help() string {
 	var lines []string
 	if a.Proof {
-		lines = append(lines, "• *PROOF 4000* · Attach your receipt with this caption for officer review")
+		lines = append(lines, "• *SCAN* · Caption a transfer photo to preview the amount and date",
+			"• *PROOF 4000* · Attach your receipt with this caption for officer review",
+			"• *PROOFS* · Track your submissions, or *PROOF #42* for details")
 	}
 	if a.Enabled() {
 		if a.Remind {

@@ -29,7 +29,8 @@ read -r keytype keydata _ < "$1"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y ca-certificates curl openssl nginx postgresql postgresql-client \
-    sudo snapd dbus-user-session fonts-liberation fonts-noto-core python3.12 python3.12-venv
+    sudo snapd dbus-user-session fonts-liberation fonts-noto-core python3.12 python3.12-venv \
+    tesseract-ocr tesseract-ocr-eng
 systemctl enable --now postgresql nginx snapd.socket
 snap wait system seed.loaded
 snap list chromium >/dev/null 2>&1 || snap install chromium

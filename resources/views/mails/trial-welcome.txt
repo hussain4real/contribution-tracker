@@ -1,0 +1,39 @@
+FamilyFund • Family plan active
+
+Six months on us.
+
+{{.FamilyName}} now has the Family plan at no cost until {{.TrialEnd}}.
+
+Open setup checklist
+{{.Setup}}
+
+Your plan includes up to {{.Members}} members, reminders and financial reports. You also get {{.AIRequests}} AI requests and {{.WhatsAppMessages}} WhatsApp messages per month, shared by the family.
+
+1. Set up your family profile
+Open Family Settings ({{.Settings}}). Check your family name, currency and monthly due day, then choose Save settings. Under Contribution Categories, select Add tier to set a monthly amount for each group, such as students or working adults.
+
+2. Invite family members
+Open Family Invitations ({{.Invitations}}). Choose Send invitation, select email or WhatsApp and enter your relative’s contact details. Select a role, usually Member. Pick a tier or assign it later, then send. The invitation is valid for seven days.
+
+3. Verify your WhatsApp number
+Open your Profile ({{.Profile}}). Enter your WhatsApp number with a plus sign and country code, without spaces. Tap Open WhatsApp and send “Hi” to FamilyFund from that number. Return to your profile and tap Send code. Type the six digits from WhatsApp into your profile and tap Verify code.
+
+4. Connect the AI assistant
+In your profile, check the family shown under WhatsApp Assistant. Tap Get a link code, then Copy message. Tap Open WhatsApp and send the complete LINK message to FamilyFund within 10 minutes. Look for Connected in your profile. The connection lasts until you unlink it or change your WhatsApp number.
+
+Try it in the FamilyFund WhatsApp chat
+
+Ask one question at a time about your own records, or send a command from the list below.
+
+“Did I pay last month?”
+
+BALANCE  See what you owe
+DUES  Check unpaid months
+RECEIPT  Find your latest receipt
+HELP  See all commands
+
+Use a private phone. Enter the verification code only on FamilyFund. Send the LINK message only in the FamilyFund chat. Never share either code with anyone else.
+
+Your free trial ends on {{.TrialEnd}}. No automatic charge is scheduled. If you don’t subscribe, your family returns to the Free plan.
+
+You received this account update because you’re a verified administrator of {{.FamilyName}} on FamilyFund.

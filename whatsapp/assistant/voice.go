@@ -27,7 +27,7 @@ const (
 	typedAction = "⌨️ *Please type that action*\n\nFor your privacy, type account commands, approvals and the exact confirmation shown in your preview. A voice note can’t confirm a transaction."
 )
 
-var typedOnly = regexp.MustCompile(`(?i)\b(?:confirm(?:ation)?|approve|reject|post|cancel|unlink|switch|human|tx[ -])\b|^/?(?:link|families)\b`)
+var typedOnly = regexp.MustCompile(`(?i)\b(?:confirm(?:ation)?|approve|reject|post|cancel|unlink|switch|human|scan|read sc[ -]|tx[ -])\b|^/?(?:link|families)\b`)
 
 func (p *pendingReply) interpretVoice(ctx context.Context, member *agents.WhatsAppMember, msg whatsapp.Inbound) error {
 	quota, err := plans.AIQuotaError(ctx, member.Family)

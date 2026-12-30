@@ -7,6 +7,7 @@ var All = []laravel.Command{
 	&DispatchAutopayCharges{},
 	&DispatchDueContributionReminders{},
 	&DispatchScheduledReports{},
+	&DispatchTrialWelcomes{},
 	&GenerateExpenseDrafts{},
 	&GenerateMonthlyContributions{},
 	&InstallPaymentRiskModel{},
