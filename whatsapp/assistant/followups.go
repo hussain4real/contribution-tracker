@@ -22,7 +22,7 @@ type lookupTopic struct {
 	FamilyID, MembershipID, SubjectID, ProofID int64
 	Intent                                     string
 	Year, Month                                int
-	Receipts                                   []int64
+	Receipts, Obligations                      []int64
 	SentAt                                     time.Time
 }
 
@@ -36,7 +36,7 @@ func (p pendingReply) rememberLookup(ctx context.Context, answer agents.WhatsApp
 		return
 	}
 	topic := lookupTopic{FamilyID: p.FamilyID, MembershipID: p.MembershipID, SubjectID: answer.MemberID, ProofID: p.ProofID,
-		Intent: answer.FollowUp, Year: p.Question.Year, Month: p.Question.Month, Receipts: answer.Receipts, SentAt: sentAt}
+		Intent: answer.FollowUp, Year: p.Question.Year, Month: p.Question.Month, Receipts: answer.Receipts, Obligations: answer.Obligations, SentAt: sentAt}
 	if sealed, err := crypt.Encrypt(ctx, topic); err == nil {
 		_ = cache.Put(ctx, p.topicKey(), sealed, conversationTTL)
 	}
@@ -71,11 +71,14 @@ var (
 
 func (p *pendingReply) interpret(ctx context.Context, member *agents.WhatsAppMember, msg whatsapp.Inbound) (agents.WhatsAppQuestion, error) {
 	text := strings.ToLower(strings.Join(strings.Fields(strings.TrimRight(msg.Text, ".?!")), " "))
-	if agents.SensitiveWhatsAppInput(msg.Text) && !proofCommand.MatchString(text) {
+	if agents.SensitiveWhatsAppInput(msg.Text) && !proofCommand.MatchString(text) && !campaignItem.MatchString(text) {
 		return agents.InterpretWhatsApp(ctx, member, msg.Text)
 	}
 	now := date.Now(ctx).UTC()
 	topic := p.recentTopic(ctx, msg.SentAt)
+	if q, ok := p.paymentQuestion(text, topic, now); ok {
+		return q, nil
+	}
 	if q, ok := p.proofQuestion(text, topic); ok {
 		return q, nil
 	}
@@ -88,7 +91,7 @@ func (p *pendingReply) interpret(ctx context.Context, member *agents.WhatsAppMem
 	if year, month, ok := agents.WhatsAppFollowUpPeriod(text, now); ok {
 		q := agents.WhatsAppQuestion{Year: topic.yearFor(text, year, month), Month: month}
 		switch topic.Intent {
-		case "balance", "dues", "payments", "summary", "report", "unpaid":
+		case "balance", "dues", "payments", "pay", "summary", "report", "unpaid":
 			q.Intent = topic.Intent
 		case "unpaid_month":
 			q.Intent = "unpaid"
@@ -128,7 +131,7 @@ func (p *pendingReply) interpret(ctx context.Context, member *agents.WhatsAppMem
 			q.Intent, q.Member = strings.TrimSuffix(topic.Intent, "_name"), text
 			return q, nil
 		}
-	case "balance", "dues", "payments":
+	case "balance", "dues", "pay", "payments":
 		switch text {
 		case "and my payments", "show my payments", "what did i pay then", "how much did i pay then":
 			q.Intent = "payments"
@@ -146,17 +149,21 @@ func looksLikeName(text string) bool {
 		return false
 	}
 	switch strings.Fields(text)[0] {
-	case "help", "hi", "hello", "menu", "balance", "dues", "payments", "receipt", "fund", "summary", "report", "member", "unpaid", "my", "me", "i", "the", "our", "what", "how", "did", "show", "who", "and":
+	case "help", "hi", "hello", "menu", "balance", "dues", "pay", "campaigns", "campaign", "payments", "receipt", "fund", "summary", "report", "member", "unpaid", "my", "me", "i", "the", "our", "what", "how", "did", "show", "who", "and":
 		return false
 	}
 	return true
+}
+
+func choiceIndex(choice string) int {
+	return map[string]int{"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "1": 1, "2": 2, "3": 3, "4": 4, "5": 5}[choice]
 }
 
 func (p *pendingReply) receiptQuestion(text string, topic lookupTopic) (agents.WhatsAppQuestion, bool) {
 	q := agents.WhatsAppQuestion{Intent: "missing_receipt", Year: topic.Year, Month: topic.Month}
 	index := 0
 	if match := receiptChoice.FindStringSubmatch(text); match != nil {
-		index = map[string]int{"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "1": 1, "2": 2, "3": 3, "4": 4, "5": 5}[match[1]]
+		index = choiceIndex(match[1])
 	} else {
 		switch text {
 		case "show me the receipt", "get the receipt", "send me the receipt", "the receipt", "receipt for that one", "show me that receipt", "that receipt":

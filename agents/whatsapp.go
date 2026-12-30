@@ -57,7 +57,7 @@ func WhatsAppLabel(value string) string {
 }
 
 type WhatsAppQuestion struct {
-	Intent      string `json:"intent" ai:"enum=balance|dues|payments|receipt|fund|summary|unpaid|member|report|submit_proof|record_payment|record_expense|transactions|help"`
+	Intent      string `json:"intent" ai:"enum=balance|dues|pay|campaigns|payments|receipt|fund|summary|unpaid|member|report|submit_proof|record_payment|record_expense|transactions|help"`
 	Year        int    `json:"year" description:"Four-digit year, or 0 for all dates."`
 	Month       int    `json:"month" description:"Month 1 to 12, or 0 for all months."`
 	Receipt     int64  `json:"receipt" description:"Explicit receipt number, otherwise 0."`
@@ -101,6 +101,12 @@ func InterpretWhatsApp(ctx context.Context, member *WhatsAppMember, text string)
 		slog.WarnContext(ctx, "WhatsApp question classification unavailable")
 		return WhatsAppQuestion{Intent: "unavailable"}, nil
 	}
+	if (question.Intent == "pay" || question.Intent == "campaigns") &&
+		(question.Receipt != 0 || question.Amount != "" || question.Description != "" ||
+			(question.Intent == "campaigns" && (question.Month != 0 || question.Year != 0)) ||
+			(question.Intent == "pay" && question.Year != 0 && (question.Year < 2000 || question.Year > 2100))) {
+		return WhatsAppQuestion{Intent: "help"}, nil
+	}
 	if question.Intent == "member" && !nameInQuestion(question.Member, text) {
 		return WhatsAppQuestion{Intent: "invalid_member"}, nil
 	}
@@ -116,8 +122,8 @@ func (question WhatsAppQuestion) Answer(ctx context.Context, member *WhatsAppMem
 		return WhatsAppAnswer{Text: member.Help()}, nil
 	}
 	switch question.Intent {
-	case "balance", "dues":
-		return personalContributions(ctx, member.FamilyMembership, question, voice)
+	case "balance", "dues", "pay":
+		return personalContributions(ctx, member, question, voice)
 	case "payments", "receipt":
 		return personalPayments(ctx, member.FamilyMembership, question, voice)
 	case "fund", "summary", "unpaid", "member", "report", "invalid_period", "invalid_member":
@@ -142,6 +148,8 @@ func classifyWhatsApp(ctx context.Context, member *WhatsAppMember, text string) 
 	instructions := "Today is " + date.Now(ctx).UTC().Format("2006-01-02") + ". Classify the member's question. " +
 		"Use balance for their own balance, dues for their unpaid periods or whether they paid, " +
 		"payments for their posted payment history, receipt for one personal payment receipt. " +
+		"Use pay for a link to pay their own contributions online, campaigns for their own or household campaign balances or payment links. " +
+		"These only open the signed-in website. Never record a payment for a request to pay. Never supply a link, amount or ID for these intents. " +
 		"Resolve dates only if requested, using the current year for a month without a year. " +
 		"Use 0 for unspecified numbers and an empty string for member unless asking about a named person. " +
 		"Use help for ambiguity, multiple requests, other families, workspace changes, sending reminders, unsupported requests or unrelated questions. " +
@@ -164,7 +172,7 @@ func (q WhatsAppQuestion) period() string {
 	return ""
 }
 
-func personalContributions(ctx context.Context, member *models.FamilyMembership, question WhatsAppQuestion, voice bool) (WhatsAppAnswer, error) {
+func personalContributions(ctx context.Context, member *WhatsAppMember, question WhatsAppQuestion, voice bool) (WhatsAppAnswer, error) {
 	contributions, err := model.Query[models.Contribution]().
 		WhereEq("family_id", member.FamilyID).WhereEq("user_id", member.UserID).
 		WhereEqIf(question.Year != 0, "year", question.Year).
@@ -179,7 +187,8 @@ func personalContributions(ctx context.Context, member *models.FamilyMembership,
 	}
 	now := date.Now(ctx).UTC()
 	currency := WhatsAppLabel(familyCurrency(member.Family))
-	var outstanding, overdue, paid int64
+	var outstanding, overdue, paid, payable int64
+	var target, label string
 	unpaid := 0
 	var lines []string
 	for _, c := range contributions {
@@ -189,6 +198,14 @@ func personalContributions(ctx context.Context, member *models.FamilyMembership,
 			continue
 		}
 		outstanding += remaining
+		if c.WithinOnlinePaymentWindow(now) {
+			if payable == 0 {
+				target, label = strconv.FormatInt(c.ID, 10), c.PeriodLabel()
+			} else {
+				target, label = "choose", "Choose months"
+			}
+			payable += remaining
+		}
 		unpaid++
 		if c.IsOverdue(now) {
 			overdue += remaining
@@ -216,6 +233,21 @@ func personalContributions(ctx context.Context, member *models.FamilyMembership,
 		if unpaid > len(lines) {
 			summary += fmt.Sprintf("\n_Showing %d of %d unpaid periods._", len(lines), unpaid)
 		}
+	}
+	switch {
+	case member.CanPayOnline && payable > 0:
+		checkout, err := urls.Route(ctx, "pay.index", "current_family", member.Family.Slug, "contribution", target)
+		if err != nil {
+			return WhatsAppAnswer{}, err
+		}
+		summary += fmt.Sprintf("\n\n🔗 *Pay online · %s*\n%s available to pay. Sign in to review fees and confirm.\n%s", label, member.Money(payable), checkout)
+	case question.Intent == "pay" && !member.CanPayOnline:
+		summary += "\n\nOnline payments are unavailable for this family. Ask your family officer how to pay."
+	case question.Intent == "pay":
+		summary += "\n\nYou can pay up to six months in advance. These months aren’t open for online payment yet."
+	}
+	if question.Intent == "pay" {
+		spoken = ""
 	}
 	link, err := urls.Route(ctx, "contributions.my", member.Family.Slug)
 	if err != nil {

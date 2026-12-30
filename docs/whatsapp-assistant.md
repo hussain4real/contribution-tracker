@@ -26,6 +26,16 @@ You can ask a follow-up by text or voice for five minutes after an answer. Each 
 
 After switching families or when the context expires, start with a full question. Send `HELP` for your available commands.
 
+## Pay online
+
+Send `PAY` to see your contribution balance and open **Self-Pay**. If several months are open, choose which ones to pay. For one month, send `PAY March 2026` or `PAY 2026-03`. You can pay up to six months in advance. `BALANCE` and `DUES` also include a link when you have eligible contributions.
+
+Send `CAMPAIGNS` to see open installments in active campaigns. Personal balances and shared household balances are shown separately. Each item shows its due date and remaining amount after payments and waivers. Send `CAMPAIGNS 2` for the next five items, or `CAMPAIGN #42` with the item number shown to see the breakdown. After a list you can also say “Pay the second one” for up to five minutes.
+
+Payment links are available when your family has online payments set up. Sign in with your own account, check the family, item, amount and fees, then choose **Pay** to continue to Paystack. An old link can become unavailable after a payment or membership change. Ask again for current balances. Opening a link never starts checkout. Keep card details, PINs and verification codes out of chat.
+
+These lookups work without enabling officer transactions. Officers can use `PAY` for their own dues. `PAYMENT` followed by an amount and a member name is a separate command for recording a payment.
+
 ## Send a contribution receipt
 
 Attach your own JPG, PNG or PDF (up to 10 MB) with a caption such as `PROOF 4000`. You can also send “I just transferred ₦4,000” and attach the file when prompted. Check the amount, date, payment method and family. Once you confirm, FamilyFund shares the receipt with reviewing officers. Your balance changes only after approval. You can follow its status in **Payment Proofs**.
@@ -82,4 +92,4 @@ Each preview covers up to 20 recipients. Larger groups need individual previews.
 
 Typed commands such as `BALANCE` skip AI. The AI provider transcribes voice notes and may interpret questions in your own words or suggest a draft. It receives no receipt files or ledger query results. Voice notes use your family’s AI allowance. FamilyFund generates spoken summaries on its own server and sends the audio through WhatsApp.
 
-FamilyFund keeps private assistant messages out of the shared family inbox. For follow-ups, it keeps encrypted references to the topic, period, membership, selected member, proof or receipt numbers and message time for up to five minutes. Each queued reminder carries a separate encrypted authorization for its recipient. Delivery history and the officer’s batch audit remain available. It does not save a transcript or recording to the ledger. Submitted proofs, approved records, audit entries and ordinary payment notifications follow the same visibility rules as in FamilyFund. Never share passwords, one-time login codes or card details in chat.
+FamilyFund keeps private assistant messages out of the shared family inbox. For follow-ups, it keeps encrypted references to the topic, period, membership, selected member, campaign installment, proof or receipt numbers and message time for up to five minutes. Each queued reminder carries a separate encrypted authorization for its recipient. Delivery history and the officer’s batch audit remain available. It does not save a transcript or recording to the ledger. Submitted proofs, approved records, audit entries and ordinary payment notifications follow the same visibility rules as in FamilyFund. Never share passwords, one-time login codes or card details in chat.

@@ -12,6 +12,8 @@ interface LinkStatus {
     linkId?: number;
     familyId?: number;
     canSubmitProof: boolean;
+    canPayOnline: boolean;
+    canViewCampaigns: boolean;
     canRemind: boolean;
     canTransact: boolean;
     transactionsEnabled: boolean;
@@ -199,6 +201,18 @@ export function WhatsAppAssistant({ userId, verified }: { userId: number; verifi
                         transcribes the recording. Your questions stay out of the family inbox. Always type transaction
                         confirmations.
                     </p>
+                    {state.linked && state.canPayOnline && (
+                        <p>
+                            Send <strong>PAY</strong> to choose unpaid months or <strong>PAY March</strong> for one
+                            month. Sign in to FamilyFund to review the fees and pay. Keep card details out of chat.
+                        </p>
+                    )}
+                    {state.linked && state.canViewCampaigns && (
+                        <p>
+                            Send <strong>CAMPAIGNS</strong> for your personal and shared household balances.
+                            {state.canPayOnline && ' Each open installment has its own payment link.'}
+                        </p>
+                    )}
                     {state.treasurer && (
                         <p>
                             Send <strong>SUMMARY</strong> for this month’s contributions or <strong>REPORT</strong> for

@@ -64,6 +64,11 @@ func (c Contribution) EffectiveDueDate() date.Date {
 	return ContributionDueDateForMonth(int(c.Year), int(c.Month), ContributionDueDay)
 }
 
+func (c Contribution) WithinOnlinePaymentWindow(now time.Time) bool {
+	now = now.UTC()
+	return c.Year*12+c.Month <= int64(now.Year()*12+int(now.Month())+6)
+}
+
 func (c Contribution) TotalPaid() int64 {
 	var total int64
 	for _, p := range c.Payments {
