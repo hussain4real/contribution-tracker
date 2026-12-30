@@ -12,6 +12,7 @@ import (
 	"go.laravel.com/model"
 
 	"app/agents"
+	"app/finance"
 	"app/models"
 	"app/plans"
 	"app/services"
@@ -150,7 +151,7 @@ func (p *pendingReply) answer(ctx context.Context, member *agents.WhatsAppMember
 		text, err := p.transaction(ctx, member, message, action)
 		return agents.WhatsAppAnswer{Text: text}, err
 	}
-	if action, ok := transactionCommand(message, member.Family.Currency); ok {
+	if action, ok := transactionCommand(message, member.Family.Currency, finance.InvitationCountry(member.Family, member.User)); ok {
 		return transaction(action)
 	}
 	if p.Question == nil && p.VoiceDraft == nil {

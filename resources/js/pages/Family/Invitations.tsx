@@ -1,6 +1,6 @@
 import { router } from '@inertiajs/react';
 import { Mail, MessageCircle, Trash2, UserPlus } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { InvitationDialog, type InvitationOptions } from '@/components/InvitationDialog';
 import {
     Badge,
@@ -27,6 +27,7 @@ interface InvitationRow {
     email: string | null;
     delivery_method: 'email' | 'whatsapp' | (string & {});
     delivery_method_label: string;
+    delivery_status: 'queued' | 'sending' | 'not_sent' | 'submitted' | 'unconfirmed' | null;
     whatsapp_phone: string | null;
     contact: string;
     role: string;
@@ -52,6 +53,7 @@ export default function FamilyInvitations({
     invitations,
     family_name,
     open_invite_form,
+    defaultCountry,
     roles,
     categories,
 }: FamilyInvitationsProps) {
@@ -61,6 +63,19 @@ export default function FamilyInvitations({
     const [inviteOpen, setInviteOpen] = useState(open_invite_form);
     const [cancelling, setCancelling] = useState<InvitationRow | null>(null);
     const [busy, setBusy] = useState(false);
+
+    useEffect(() => {
+        if (
+            inviteOpen ||
+            cancelling ||
+            !invitations.some(
+                (row) => row.is_pending && (row.delivery_status === 'queued' || row.delivery_status === 'sending'),
+            )
+        )
+            return;
+        const timer = window.setTimeout(() => router.reload({ only: ['invitations'] }), 5000);
+        return () => window.clearTimeout(timer);
+    }, [invitations, inviteOpen, cancelling]);
 
     const handleCancel = () => {
         if (!cancelling) return;
@@ -76,7 +91,12 @@ export default function FamilyInvitations({
 
     const statusBadge = (inv: InvitationRow) => {
         if (inv.is_accepted) return <Badge variant="success">Accepted</Badge>;
+        if (inv.delivery_status === 'not_sent') return <Badge variant="destructive">Not sent</Badge>;
         if (inv.is_expired) return <Badge variant="secondary">Expired</Badge>;
+        if (inv.delivery_status === 'queued') return <Badge variant="info">Queued</Badge>;
+        if (inv.delivery_status === 'sending') return <Badge variant="info">Sending</Badge>;
+        if (inv.delivery_status === 'unconfirmed') return <Badge variant="warning">Delivery unconfirmed</Badge>;
+        if (inv.delivery_status === 'submitted') return <Badge variant="info">Awaiting acceptance</Badge>;
         return <Badge variant="warning">Pending</Badge>;
     };
 
@@ -105,7 +125,7 @@ export default function FamilyInvitations({
             ) : (
                 <Card className="overflow-hidden">
                     <CardContent className="p-0">
-                        <Table>
+                        <Table stackBelow="register" aria-label="Family invitations">
                             <TableHeader>
                                 <TableRow>
                                     <TableHead>Contact</TableHead>
@@ -119,15 +139,17 @@ export default function FamilyInvitations({
                             <TableBody>
                                 {invitations.map((inv) => (
                                     <TableRow key={inv.id}>
-                                        <TableCell>
-                                            <p className="font-medium">{inv.contact}</p>
+                                        <TableCell stackFullWidth stackLabel="Contact">
+                                            <p className="font-medium [overflow-wrap:anywhere]">
+                                                <bdi>{inv.contact}</bdi>
+                                            </p>
                                             {inv.invited_by && (
                                                 <p className="text-xs text-muted-foreground">
                                                     Invited by {inv.invited_by}
                                                 </p>
                                             )}
                                         </TableCell>
-                                        <TableCell>
+                                        <TableCell stackLabel="Channel">
                                             <span className="inline-flex items-center gap-1.5 text-sm">
                                                 {inv.delivery_method === 'whatsapp' ? (
                                                     <MessageCircle
@@ -143,19 +165,22 @@ export default function FamilyInvitations({
                                                 {inv.delivery_method_label}
                                             </span>
                                         </TableCell>
-                                        <TableCell>
+                                        <TableCell stackLabel="Role & tier">
                                             <p className="text-sm font-medium">{inv.role_label}</p>
                                             <p className="text-xs text-muted-foreground">
                                                 {inv.category_label ?? 'Unassigned'}
                                             </p>
                                         </TableCell>
-                                        <TableCell>{statusBadge(inv)}</TableCell>
-                                        <TableCell className="text-sm text-muted-foreground">
+                                        <TableCell stackFullWidth stackLabel="Status">
+                                            {statusBadge(inv)}
+                                        </TableCell>
+                                        <TableCell stackLabel="Expires" className="text-sm text-muted-foreground">
                                             {formatDate(inv.expires_at)}
                                         </TableCell>
                                         <TableCell className="text-right">
                                             {inv.is_pending && inv.can_cancel && (
                                                 <Button
+                                                    aria-label={`Cancel invitation to ${inv.contact}`}
                                                     variant="ghost"
                                                     size="sm"
                                                     leftIcon={
@@ -181,6 +206,7 @@ export default function FamilyInvitations({
             {inviteOpen && (
                 <InvitationDialog
                     key={slug}
+                    defaultCountry={defaultCountry}
                     roles={roles}
                     categories={categories}
                     onClose={() => setInviteOpen(false)}

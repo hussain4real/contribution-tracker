@@ -180,6 +180,13 @@ func (t *turn) route(ctx context.Context, now time.Time) error {
 			"body": "This member asked a family officer to contact them through WhatsApp Assistant.",
 		})
 		return err
+	case invitePrefix.MatchString(t.message.Text):
+		// A list of email addresses can exceed the question limit. INVITE never goes to the AI model.
+		if utf8.RuneCountInString(t.message.Text) > 3000 {
+			t.reply = "✏️ *Shorten your invitation list*\n\nSend fewer contacts so you can review every destination before confirming."
+		} else {
+			t.question = true
+		}
 	case utf8.RuneCountInString(t.message.Text) > 600:
 		t.reply = "✏️ *Please shorten your message*\n\nAsk one question at a time, up to 600 characters."
 	default:

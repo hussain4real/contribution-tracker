@@ -155,20 +155,11 @@ func checkReminderQuota(ctx context.Context, family *models.Family, count int) e
 }
 
 func checkWhatsAppAllowance(ctx context.Context, family *models.Family, count int, message string) error {
-	limit, err := plans.MonthlyWhatsAppLimit(ctx, family)
-	if err != nil || limit == nil {
-		return err
-	}
-	used, err := plans.WhatsAppMessagesThisMonth(ctx, family.ID)
+	ok, err := plans.WhatsAppCapacity(ctx, family, count)
 	if err != nil {
 		return err
 	}
-	queued, err := db.Table("contribution_reminder_deliveries").WhereEq("channel", "whatsapp").WhereEq("status", "queued").
-		WhereRaw("contribution_id IN (SELECT id FROM contributions WHERE family_id = ?)", family.ID).Count(ctx)
-	if err != nil {
-		return err
-	}
-	if used+queued+count > *limit {
+	if !ok {
 		return refusal(message)
 	}
 	return nil

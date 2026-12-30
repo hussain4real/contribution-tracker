@@ -20,45 +20,39 @@ type Inbound struct {
 	Media                     Media
 	VoiceNote                 bool
 	Caption                   string
-	Contact                   *Contact
+	Contacts                  []Contact
 }
 
-// Contact includes only the destinations on a single shared card, never the sender's profile.
+// Keep only invitation destinations from shared cards, never names or address book metadata.
 type Contact struct {
-	Phones []string
+	Phones []ContactPhone
 	Emails []string
 }
 
-func sharedContact(msg map[string]any) *Contact {
+type ContactPhone struct{ Phone, ID string }
+
+func sharedContacts(msg map[string]any) []Contact {
 	cards, _ := msg["contacts"].([]any)
-	if len(cards) != 1 {
-		return nil
-	}
-	card, _ := cards[0].(map[string]any)
-	phones, _ := card["phones"].([]any)
-	emails, _ := card["emails"].([]any)
-	contact := &Contact{}
-	for _, raw := range phones {
-		item, _ := raw.(map[string]any)
-		phone, _ := item["phone"].(string)
-		id, _ := item["wa_id"].(string)
-		if id != "" {
-			if NormalisePhone(id) != id || (phone != "" && NormalisePhone(phone) != id) {
-				return nil
-			}
-			phone = "+" + id
+	contacts := make([]Contact, 0, len(cards))
+	for _, rawCard := range cards {
+		card, _ := rawCard.(map[string]any)
+		phones, _ := card["phones"].([]any)
+		emails, _ := card["emails"].([]any)
+		var contact Contact
+		for _, raw := range phones {
+			item, _ := raw.(map[string]any)
+			phone, _ := item["phone"].(string)
+			id, _ := item["wa_id"].(string)
+			contact.Phones = append(contact.Phones, ContactPhone{Phone: phone, ID: id})
 		}
-		if phone != "" {
-			contact.Phones = append(contact.Phones, phone)
-		}
-	}
-	for _, raw := range emails {
-		item, _ := raw.(map[string]any)
-		if email, _ := item["email"].(string); email != "" {
+		for _, raw := range emails {
+			item, _ := raw.(map[string]any)
+			email, _ := item["email"].(string)
 			contact.Emails = append(contact.Emails, email)
 		}
+		contacts = append(contacts, contact)
 	}
-	return contact
+	return contacts
 }
 
 type PrivateHandler func(context.Context, Inbound) (bool, error)
@@ -203,7 +197,7 @@ func recordInboundMessage(ctx context.Context, businessID, phoneNumberID string,
 		inbound.Text = *body
 	}
 	if msgType == "contacts" {
-		inbound.Contact = sharedContact(msg)
+		inbound.Contacts = sharedContacts(msg)
 	}
 	if msgType == "image" || msgType == "document" || msgType == "audio" {
 		attachment, _ := msg[msgType].(map[string]any)

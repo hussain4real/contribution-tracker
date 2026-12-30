@@ -18,10 +18,12 @@ import (
 	"go.laravel.com/mail"
 	"go.laravel.com/mailtest"
 	"go.laravel.com/model"
+	"go.laravel.com/queuetest"
 
 	"app/agents"
 	"app/enums"
 	"app/features"
+	"app/listeners"
 	"app/mails"
 	"app/models"
 	"app/tests"
@@ -912,6 +914,67 @@ func TestInvitationApprovalDefaultsToMemberWithNoTier(t *testing.T) {
 	}
 	emails.AssertSentTimes[mails.FamilyInvitationMail](1)
 	client.AssertDatabaseHas("family_invitations", db.Values{"family_id": fx.family.ID, "email": "new@example.test", "role": "member", "family_category_id": nil})
+}
+
+func TestSendInvitationBatchToolRequiresOneApprovalForTheWholeList(t *testing.T) {
+	for _, decision := range []string{"approve", "deny", "changed"} {
+		t.Run(decision, func(t *testing.T) {
+			client := tests.New(t)
+			ctx := client.Context()
+			fx := seedFamilyFixture(t, ctx)
+			activateAiFeature(t, ctx)
+			emails := mailtest.New(client)
+			queued := queuetest.New(client, queuetest.Only(listeners.SendInvitation{}))
+			fake := aitest.New(client).PreventStrayPrompts()
+			fake.For(agents.FamilyAssistantName,
+				aitest.Reply{}.CallWithID("invite_list", agents.ToolNameSendInvitation, map[string]any{
+					"contacts": []string{"relative1@example.test", "relative2@example.test"}, "category": "employed",
+				}), aitest.Text("Reviewed invitations."))
+			paused, err := agents.RunChat(ctx, &fx.admin, "", "Invite relative1@example.test and relative2@example.test in the employed tier.")
+			if err != nil || !paused.AwaitingApproval() {
+				t.Fatal("missing batch approval", err)
+			}
+			approvals := agents.NewAiToolApprovals()
+			pending, err := approvals.Pending(ctx, paused.ConversationID, agents.OwnerForMembership(&fx.adminMem))
+			if err != nil || pending == nil || len(pending.Calls) != 1 {
+				t.Fatal("expected one approval", err)
+			}
+			items, ok := pending.Calls[0].Arguments["contacts"].([]any)
+			if !ok || len(items) != 2 || items[1] != "relative2@example.test" {
+				t.Fatal("incomplete review")
+			}
+			client.AssertDatabaseCount("family_invitations", 0)
+			queued.AssertNotPushed[listeners.SendInvitation]()
+			action := decision
+			if decision == "changed" {
+				action = "approve"
+				if err := model.Update(ctx, &fx.member, db.Values{"email": "relative2@example.test"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			_, err = approvals.Resume(ctx, &fx.admin, &fx.adminMem, paused.ConversationID, pending.MessageID, map[string]string{"invite_list": action})
+			if err != nil {
+				t.Fatal(err)
+			}
+			emails.AssertNothingSent()
+			if decision != "approve" {
+				queued.AssertNotPushed[listeners.SendInvitation]()
+				client.AssertDatabaseCount("family_invitations", 0)
+				return
+			}
+			queued.AssertPushedTimes[listeners.SendInvitation](2)
+			client.AssertDatabaseCount("family_invitations", 2)
+			for _, item := range items {
+				client.AssertDatabaseHas("family_invitations", db.Values{"family_id": fx.family.ID, "email": item, "role": "member", "family_category_id": fx.category.ID})
+			}
+			for _, job := range queued.Pushed[listeners.SendInvitation]() {
+				if err := job.Job.Handle(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+			emails.AssertSentTimes[mails.FamilyInvitationMail](2)
+		})
+	}
 }
 
 func TestSendInvitationApprovalDenyDoesNotCreateInvitation(t *testing.T) {
