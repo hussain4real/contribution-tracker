@@ -151,6 +151,10 @@ func checkReminder(ctx context.Context, m *agents.WhatsAppMember, member *models
 }
 
 func checkReminderQuota(ctx context.Context, family *models.Family, count int) error {
+	return checkWhatsAppAllowance(ctx, family, count, reminderQuota)
+}
+
+func checkWhatsAppAllowance(ctx context.Context, family *models.Family, count int, message string) error {
 	limit, err := plans.MonthlyWhatsAppLimit(ctx, family)
 	if err != nil || limit == nil {
 		return err
@@ -165,7 +169,7 @@ func checkReminderQuota(ctx context.Context, family *models.Family, count int) e
 		return err
 	}
 	if used+queued+count > *limit {
-		return refusal(reminderQuota)
+		return refusal(message)
 	}
 	return nil
 }

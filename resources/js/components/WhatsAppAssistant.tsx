@@ -16,6 +16,7 @@ interface LinkStatus {
     canCheckPayments: boolean;
     canViewCampaigns: boolean;
     canRemind: boolean;
+    canInvite: boolean;
     canTransact: boolean;
     transactionsEnabled: boolean;
     spokenReplies: boolean;
@@ -371,6 +372,13 @@ export function WhatsAppAssistant({ userId, verified }: { userId: number; verifi
                                 <strong>{state.family}</strong> within your role. Only enable this on a private device.
                             </>
                         )}{' '}
+                        {state.canInvite && (
+                            <>
+                                Send <strong>INVITE</strong> with an email or international WhatsApp number, or share
+                                one contact card. Check the destination and role before confirming. The default role is
+                                Member.{' '}
+                            </>
+                        )}
                         {state.canRemind && (
                             <>
                                 Send <strong>REMIND</strong> to preview WhatsApp contribution reminders. Check each

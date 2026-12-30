@@ -23,6 +23,7 @@ import (
 
 	"app/agents"
 	"app/enums"
+	"app/finance"
 	"app/models"
 	"app/plans"
 	"app/services"
@@ -161,7 +162,8 @@ func Index(r *web.Request) *web.Response {
 			"memberNames":            []string{},
 			"pendingApproval":        nil,
 			"readOnly":               false,
-			"initialPrompt":          "",
+			"invitationOptions":      nil,
+			"openInvite":             false,
 			"transcriptionAvailable": isTranscriptionAvailable(r),
 			"aiQuota":                QuotaStatus{},
 			"suggestedPrompts":       suggestedPromptsForRole(user.ActiveRole()),
@@ -228,16 +230,20 @@ func Index(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	initialPrompt := ""
-	if query.Prompt == "invite" {
-		initialPrompt = "Help me invite a family member."
+	var invitationOptions *finance.InvitationOptions
+	if !readOnly {
+		invitationOptions, err = finance.InvitationOptionsFor(r, membership)
+		if err != nil {
+			return web.Fail(err)
+		}
 	}
 
 	return inertia.Render("Ai/Chat", inertia.Props{
 		"conversations":          conversations,
 		"pendingApproval":        pendingApproval,
 		"readOnly":               readOnly,
-		"initialPrompt":          initialPrompt,
+		"invitationOptions":      invitationOptions,
+		"openInvite":             query.Prompt == "invite" && invitationOptions != nil && pendingApproval == nil,
 		"messages":               messages,
 		"activeConversationId":   activeConversationID,
 		"memberNames":            memberNames,
@@ -723,9 +729,6 @@ func suggestedPromptsForRole(role enums.Role) []string {
 			"Who hasn't paid their contribution this month?",
 			"Prepare a draft to record a member payment.",
 		)
-	}
-	if role.CanAddMembers() {
-		prompts = append(prompts, "Help me invite a family member.")
 	}
 	return prompts
 }

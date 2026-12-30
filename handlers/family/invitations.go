@@ -7,12 +7,10 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
-	"time"
 
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
-	"go.laravel.com/mail"
 	"go.laravel.com/model"
 	"go.laravel.com/urls"
 	"go.laravel.com/validation"
@@ -21,7 +19,6 @@ import (
 
 	"app/enums"
 	"app/finance"
-	"app/mails"
 	"app/models"
 	"app/plans"
 	"app/services"
@@ -43,7 +40,7 @@ func (f *StoreInvitationForm) Rules() validation.Rules {
 	return validation.For(f,
 		rule.Field(&f.Email, rule.Email, rule.Max(255)),
 		rule.Field(&f.WhatsappPhone, rule.Max(32)),
-		rule.Field(&f.Role, rule.Required),
+		rule.Field(&f.Role, rule.Max(32)),
 	)
 }
 
@@ -107,35 +104,20 @@ func InvitationIndex(r *web.Request) *web.Response {
 		})
 	}
 
-	cats, _ := model.Query[models.FamilyCategory]().
-		WhereEq("family_id", family.ID).
-		OrderBy("sort_order").
-		Get(r)
-	catOptions := make([]map[string]any, 0, len(cats))
-	for _, c := range cats {
-		catOptions = append(catOptions, map[string]any{
-			"id":             c.ID,
-			"name":           c.Name,
-			"slug":           c.Slug,
-			"monthly_amount": c.MonthlyAmount,
-		})
+	options, err := finance.InvitationOptionsFor(r, user.MembershipForFamilyID(family.ID))
+	if err != nil {
+		return web.Fail(err)
 	}
-
-	roles := []enums.Role{enums.RoleMember}
-	if user.CanManageRoles() {
-		roles = enums.AllRoles()
-	}
-	roleOptions := make([]map[string]string, 0, len(roles))
-	for _, rl := range roles {
-		roleOptions = append(roleOptions, map[string]string{"value": string(rl), "label": rl.Label()})
+	if options == nil {
+		return web.Abort(http.StatusForbidden)
 	}
 
 	return inertia.Render("Family/Invitations", inertia.Props{
 		"invitations":      items,
 		"family_name":      family.Name,
 		"open_invite_form": query.Invite,
-		"roles":            roleOptions,
-		"categories":       catOptions,
+		"roles":            options.Roles,
+		"categories":       options.Categories,
 	})
 }
 
@@ -159,37 +141,15 @@ func InvitationStore(r *web.Request) *web.Response {
 	if method == "" {
 		method = enums.InvitationDeliveryMethodEmail
 	}
-	if !method.Valid() {
-		return web.Invalid("delivery_method", "Select a valid delivery method.")
+	role := enums.Role(strings.TrimSpace(form.Role))
+	if role == "" {
+		role = enums.RoleMember
 	}
-	role := enums.Role(form.Role)
 	if !role.Valid() {
 		return web.Invalid("role", "Select a valid role.")
 	}
 	if !user.CanManageRoles() && role != enums.RoleMember {
 		return web.Abort(http.StatusForbidden)
-	}
-
-	if limitErr, err := plans.MemberLimitError(r, family); err != nil {
-		return web.Fail(err)
-	} else if limitErr != nil {
-		return web.Back().With("error", *limitErr)
-	}
-
-	if form.FamilyCategoryID != nil {
-		if *form.FamilyCategoryID <= 0 {
-			return web.Invalid("family_category_id", "The selected category does not belong to this family.")
-		}
-		catExists, err := model.Query[models.FamilyCategory]().
-			WhereEq("family_id", family.ID).
-			WhereEq("id", *form.FamilyCategoryID).
-			Exists(r)
-		if err != nil {
-			return web.Fail(err)
-		}
-		if !catExists {
-			return web.Invalid("family_category_id", "The selected category does not belong to this family.")
-		}
 	}
 
 	inv, err := finance.CreateInvitation(r, finance.CreateInvitationInput{
@@ -200,39 +160,20 @@ func InvitationStore(r *web.Request) *web.Response {
 		WhatsappPhone:    form.WhatsappPhone,
 		Role:             role,
 		FamilyCategoryID: form.FamilyCategoryID,
-		ExpiresIn:        7 * 24 * time.Hour,
 	})
+	if errors.Is(err, finance.ErrCannotInvite) {
+		return web.Abort(http.StatusForbidden)
+	}
+	if invalid, ok := errors.AsType[*finance.InvitationError](err); ok {
+		return web.Invalid(invalid.Field, invalid.Message)
+	}
 	if err != nil {
-		return web.Back().With("error", err.Error())
+		return web.Fail(err)
 	}
 
-	acceptURL := r.Root() + "/invitations/" + inv.Token + "/accept"
-	if urls.Has(r, "invitations.accept") {
-		if u, err := urls.Route(r, "invitations.accept", "token", inv.Token); err == nil {
-			acceptURL = u
-		}
+	if err := finance.DeliverInvitation(r, family, inv, services.From(r).WhatsApp); err != nil {
+		return web.Back().With("error", "Invitation created, but delivery couldn’t be confirmed. Check Family Invitations before trying again.")
 	}
-
-	if inv.DeliveryMethod == enums.InvitationDeliveryMethodWhatsApp && inv.WhatsappPhone != nil && *inv.WhatsappPhone != "" {
-		if svc := services.From(r); svc != nil && svc.WhatsApp != nil {
-			res := svc.WhatsApp.SendInvitation(r, *inv.WhatsappPhone, family.Name, inv.Role.Label(), acceptURL)
-			if !res.Success && res.Error != "" {
-				return web.Back().With("error", "Invitation created, but WhatsApp delivery failed: "+res.Error)
-			}
-		}
-	} else if inv.Email != nil && *inv.Email != "" {
-		if err := mail.To(mail.Addr(*inv.Email)).Send(r, mails.FamilyInvitationMail{
-			Invitation: *inv,
-			FamilyName: family.Name,
-			RoleLabel:  inv.Role.Label(),
-			ExpiresAt:  inv.ExpiresAt.Format("Jan 2, 2006"),
-			AcceptURL:  acceptURL,
-		}); err != nil {
-			r.Report(err)
-			return web.Back().With("error", "Invitation created, but email delivery failed. You can share the invite link directly.")
-		}
-	}
-
 	return web.Back().With("success", fmt.Sprintf("Invitation sent to %s via %s.", inv.Contact(), inv.DeliveryMethod.Label()))
 }
 

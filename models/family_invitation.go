@@ -30,6 +30,20 @@ type FamilyInvitation struct {
 	FamilyCategory *FamilyCategory `json:"family_category,omitzero" model:"belongs_to,foreign_key=family_category_id"`
 }
 
+func (m *FamilyMembership) CanInvite(role enums.Role) bool {
+	if m == nil || m.IsArchived() || !role.Valid() {
+		return false
+	}
+	can := func(permission enums.FamilyPermission) bool {
+		if m.FamilyRoleID != nil {
+			return m.FamilyRole != nil && m.FamilyRole.FamilyID == m.FamilyID && m.FamilyRole.HasPermission(permission)
+		}
+		return roleHasDefaultPermission(m.Role, permission)
+	}
+	return (can(enums.FamilyPermissionMembersManage) || can(enums.FamilyPermissionPaymentsRecord)) &&
+		(role == enums.RoleMember || can(enums.FamilyPermissionRolesManage))
+}
+
 func (FamilyInvitation) TableName() string {
 	return "family_invitations"
 }

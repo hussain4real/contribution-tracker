@@ -2,9 +2,7 @@ package finance
 
 import (
 	"context"
-	"crypto/rand"
 	"database/sql"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"regexp"
@@ -340,128 +338,6 @@ func OnboardingForFamily(ctx context.Context, family *models.Family) (Onboarding
 		Invitations: counts,
 		Rules:       rules,
 	}, nil
-}
-
-// CreateInvitationInput holds validated inputs to invite a member to a family.
-type CreateInvitationInput struct {
-	Family           *models.Family
-	InvitedBy        *models.User
-	DeliveryMethod   enums.InvitationDeliveryMethod
-	Email            *string
-	WhatsappPhone    *string
-	Role             enums.Role
-	FamilyCategoryID *int64
-	ExpiresIn        time.Duration
-}
-
-// CreateInvitation validates uniqueness and creates a pending FamilyInvitation row with a random token.
-func CreateInvitation(ctx context.Context, input CreateInvitationInput) (*models.FamilyInvitation, error) {
-	if input.FamilyCategoryID != nil {
-		if *input.FamilyCategoryID <= 0 {
-			return nil, errors.New("the selected category does not belong to this family")
-		}
-		catExists, err := model.Query[models.FamilyCategory]().
-			WhereEq("family_id", input.Family.ID).
-			WhereEq("id", *input.FamilyCategoryID).
-			Exists(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if !catExists {
-			return nil, errors.New("the selected category does not belong to this family")
-		}
-	}
-	if input.DeliveryMethod == enums.InvitationDeliveryMethodEmail {
-		if input.Email == nil || strings.TrimSpace(*input.Email) == "" {
-			return nil, errors.New("an email address is required")
-		}
-		lower := strings.ToLower(strings.TrimSpace(*input.Email))
-		input.Email = &lower
-		input.WhatsappPhone = nil
-
-		isMember, err := db.Table("family_members").
-			Join("users", "users.id", "=", "family_members.user_id").
-			WhereEq("family_members.family_id", input.Family.ID).
-			WhereRaw("LOWER(users.email) = ?", lower).
-			Exists(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if isMember {
-			return nil, errors.New("this user is already a member of your family")
-		}
-
-		pending, err := model.Query[models.FamilyInvitation]().
-			WhereEq("family_id", input.Family.ID).
-			WhereEq("delivery_method", input.DeliveryMethod).
-			WhereNull("accepted_at").
-			Where("expires_at", ">", date.Now(ctx).UTC()).
-			WhereRaw("LOWER(email) = ?", lower).
-			Exists(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if pending {
-			return nil, errors.New("an invitation is already pending for this email")
-		}
-	} else {
-		if input.WhatsappPhone == nil || strings.TrimSpace(*input.WhatsappPhone) == "" {
-			return nil, errors.New("a WhatsApp phone number is required")
-		}
-		phone := strings.TrimSpace(*input.WhatsappPhone)
-		input.WhatsappPhone = &phone
-		input.Email = nil
-
-		isMember, err := db.Table("family_members").
-			Join("users", "users.id", "=", "family_members.user_id").
-			WhereEq("family_members.family_id", input.Family.ID).
-			WhereEq("users.whatsapp_phone", phone).
-			Exists(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if isMember {
-			return nil, errors.New("this WhatsApp number already belongs to a member of your family")
-		}
-
-		pending, err := model.Query[models.FamilyInvitation]().
-			WhereEq("family_id", input.Family.ID).
-			WhereEq("delivery_method", input.DeliveryMethod).
-			WhereNull("accepted_at").
-			Where("expires_at", ">", date.Now(ctx).UTC()).
-			WhereEq("whatsapp_phone", phone).
-			Exists(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if pending {
-			return nil, errors.New("an invitation is already pending for this WhatsApp number")
-		}
-	}
-
-	if input.ExpiresIn <= 0 {
-		input.ExpiresIn = 7 * 24 * time.Hour
-	}
-
-	tokBytes := make([]byte, 32)
-	if _, err := rand.Read(tokBytes); err != nil {
-		return nil, err
-	}
-	inv := models.FamilyInvitation{
-		FamilyID:         input.Family.ID,
-		Email:            input.Email,
-		DeliveryMethod:   input.DeliveryMethod,
-		WhatsappPhone:    input.WhatsappPhone,
-		Role:             input.Role,
-		FamilyCategoryID: input.FamilyCategoryID,
-		Token:            hex.EncodeToString(tokBytes),
-		InvitedBy:        &input.InvitedBy.ID,
-		ExpiresAt:        date.Now(ctx).UTC().Add(input.ExpiresIn),
-	}
-	if err := model.Create(ctx, &inv); err != nil {
-		return nil, err
-	}
-	return &inv, nil
 }
 
 var nonSlugChars = regexp.MustCompile(`[^a-z0-9]+`)

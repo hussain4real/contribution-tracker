@@ -195,13 +195,16 @@ func (c *Client) SendPrivateText(ctx context.Context, to, body string, familyID 
 	return c.Send(ctx, to, message, familyID, nil)
 }
 
-func (c *Client) SendInvitation(ctx context.Context, to, familyName, roleLabel, acceptURL string) SendResult {
+func (c *Client) SendInvitation(ctx context.Context, familyID int64, to, familyName, roleLabel, acceptURL string) SendResult {
 	if c.cfg.Invitation.Name == "" {
 		slog.WarnContext(ctx, "WhatsApp invitation template is not configured")
 		return SendResult{Error: "WhatsApp invitation template is not configured."}
 	}
 
-	return c.SendTemplate(ctx, NormalisePhone(to), c.cfg.Invitation.Name, []string{familyName, roleLabel, acceptURL}, c.cfg.Invitation.Language, nil, nil)
+	message := NewTemplateMessage(c.cfg.Invitation.Name, c.cfg.Invitation.Language, familyName, roleLabel, acceptURL)
+	// Invitation URLs are private. Count the send without copying the token into the family inbox.
+	message.private = true
+	return c.Send(ctx, NormalisePhone(to), message, &familyID, nil)
 }
 
 func (c *Client) SendOnboardingNotice(ctx context.Context, to, name, familyName, roleLabel, email, loginURL string) SendResult {

@@ -26,6 +26,7 @@ type transactionInput struct {
 	ObligationID int64
 	Year, Month  int
 	AllMembers   bool
+	Invitation   inviteRequest
 	Scanned      bool
 	Code         string
 	Media        whatsapp.Media
@@ -49,9 +50,12 @@ var (
 )
 
 func privateTransaction(m whatsapp.Inbound) bool {
+	if m.Type == "contacts" {
+		return true
+	}
 	for _, raw := range []string{m.Text, m.Caption} {
 		text := strings.TrimSpace(raw)
-		if privateCampaign.MatchString(text) || privateStatus.MatchString(text) || privatePayment.MatchString(text) ||
+		if invitationMention.MatchString(text) || privateCampaign.MatchString(text) || privateStatus.MatchString(text) || privatePayment.MatchString(text) ||
 			privateProof.MatchString(text) || reminderCommand.MatchString(text) || privateAction.MatchString(text) || confirmationMention.MatchString(text) {
 			return true
 		}
@@ -80,6 +84,9 @@ func amount(text, currency string) int64 {
 // Confirmation is parsed exclusively from the sender's entire text, never a caption or AI result.
 func transactionCommand(m whatsapp.Inbound, currency string) (transactionInput, bool) {
 	invalid := transactionInput{Kind: "invalid"}
+	if m.Type == "contacts" || (m.Type == "text" && invitationMention.MatchString(m.Text)) {
+		return invitationCommand(m), true
+	}
 	text := m.Text
 	media := m.Type == "image" || m.Type == "document"
 	if media {
@@ -287,6 +294,9 @@ func transactionHelp(ctx context.Context, m *agents.WhatsAppMember) string {
 		lines = append(lines, "\n🔒 *Officer actions are off*\nChoose *Enable transactions* for this family in your signed-in profile.\n"+urls.To(ctx, "/settings/profile"))
 	}
 	if a.Enabled() {
+		if a.Invite {
+			lines = append(lines, "\n👥 *Invite a family member*\nShare one WhatsApp contact or send *INVITE* followed by a number with country code or an email address. The default role is Member.")
+		}
 		if a.Remind {
 			lines = append(lines, "\n🔔 *Preview WhatsApp reminders*\n*REMIND 2026-03* for unpaid members or *REMIND Ada Okafor 2026-03* for one person. After *UNPAID*, try “Remind them”. Check the recipients and balances, then type the confirmation to queue each message.")
 		}
