@@ -26,35 +26,45 @@ import (
 
 var (
 	invitationMention = regexp.MustCompile(`(?i)\b(?:invite|inviting|invitations?)\b`)
-	invitePrefix      = regexp.MustCompile(`(?i)^/?(?:(?:please|can you|could you|i want to|help me) )?(?:invite|send (?:an? )?invit(?:e|ation) to) +`)
+	invitePrefix      = regexp.MustCompile(`(?i)^/?(?:(?:please|can you|could you|i want to|help me) )?(?:invite|send (?:an? )?invit(?:e|ation) to)[ \t\n]+`)
 	inviteRole        = regexp.MustCompile(`(?i) as (?:an? )?(member|admin|administrator|financial[ _-]secretary)$`)
+	inviteSeparator   = regexp.MustCompile(`[,;][ \t]*\n?|\n`)
 	inviteName        = regexp.MustCompile(`^[\pL\pM'’ .-]{1,80}$`)
 	roleOrGroup       = regexp.MustCompile(`(?i)\b(?:as|admin|administrator|secretary|and|or|except|not|everyone|all)\b`)
 )
 
 type inviteRequest struct {
-	Contact string
-	Role    enums.Role
+	Contact        string
+	Contacts       []string
+	Role           enums.Role
+	InvalidContact int
 }
 
-func invitationCommand(msg whatsapp.Inbound) transactionInput {
+func invitationCommand(msg whatsapp.Inbound, country string) transactionInput {
 	help := transactionInput{Kind: "invite_help"}
 	req := inviteRequest{Role: enums.RoleMember}
+	var contacts []string
 	if msg.Type == "contacts" {
-		card := msg.Contact
-		if card == nil || len(card.Phones)+len(card.Emails) != 1 {
+		if len(msg.Contacts) > finance.MaxInvitationBatch {
 			return help
 		}
-		if len(card.Phones) == 1 {
-			req.Contact = finance.InvitationPhone(card.Phones[0])
-		} else if strings.Contains(card.Emails[0], "@") {
-			req.Contact = strings.TrimSpace(card.Emails[0])
+		for _, card := range msg.Contacts {
+			contact := ""
+			if len(card.Phones)+len(card.Emails) == 1 {
+				if len(card.Phones) == 1 {
+					phone := card.Phones[0]
+					contact = finance.SharedInvitationPhone(phone.Phone, phone.ID, country)
+				} else if strings.Contains(card.Emails[0], "@") {
+					contact = strings.TrimSpace(card.Emails[0])
+				}
+			}
+			contacts = append(contacts, contact)
 		}
 	} else {
-		if strings.ContainsAny(msg.Text, "\r\n;") || confirmationMention.MatchString(msg.Text) {
+		if confirmationMention.MatchString(msg.Text) {
 			return help
 		}
-		text := strings.Join(strings.Fields(msg.Text), " ")
+		text := strings.TrimSpace(strings.ReplaceAll(msg.Text, "\r\n", "\n"))
 		if !invitePrefix.MatchString(text) {
 			return help
 		}
@@ -70,43 +80,67 @@ func invitationCommand(msg whatsapp.Inbound) transactionInput {
 			}
 			text = strings.TrimSuffix(text, role[0])
 		}
-		// Only a literal address or international number can be the destination.
-		var name string
-		if strings.Contains(text, "@") {
-			at := strings.LastIndexByte(text, ' ') + 1
-			name, req.Contact = text[:at], text[at:]
-			if !strings.Contains(req.Contact, "@") || strings.Contains(strings.ToLower(name), "whatsapp") {
-				return help
-			}
-		} else if start := strings.IndexAny(text, "+0123456789"); start >= 0 {
-			name = text[:start]
-			if strings.Contains(strings.ToLower(name), "email") {
-				return help
-			}
-			req.Contact = finance.InvitationPhone(text[start:])
-		}
-		if name != "" && (!inviteName.MatchString(name) || roleOrGroup.MatchString(name) || !strings.HasSuffix(name, " ")) {
+		parts := strings.Split(inviteSeparator.ReplaceAllString(text, ","), ",")
+		if len(parts) > finance.MaxInvitationBatch {
 			return help
 		}
+		for _, part := range parts {
+			contacts = append(contacts, typedInvitationContact(strings.TrimSpace(part), country))
+		}
 	}
-	if req.Contact == "" || len(req.Contact) > 255 || strings.ContainsRune(req.Contact, 96) ||
-		strings.ContainsFunc(req.Contact, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) }) {
+	if len(contacts) == 0 {
 		return help
 	}
-	req.Contact = strings.ToLower(req.Contact)
+	for index, contact := range contacts {
+		if contact == "" || len(contact) > 255 || strings.ContainsRune(contact, 96) ||
+			strings.ContainsFunc(contact, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) }) {
+			help.Invitation.InvalidContact = index + 1
+			return help
+		}
+		contacts[index] = strings.ToLower(contact)
+	}
+	if len(contacts) == 1 {
+		req.Contact = contacts[0]
+	} else {
+		req.Contacts = contacts
+	}
 	return transactionInput{Kind: "invite", Invitation: req}
 }
 
-func invitationHelp(ctx context.Context, m *agents.WhatsAppMember) string {
+func typedInvitationContact(text, country string) string {
+	var name, contact string
+	if strings.Contains(text, "@") {
+		at := strings.LastIndexByte(text, ' ') + 1
+		name, contact = text[:at], text[at:]
+		if !strings.Contains(contact, "@") || strings.Contains(strings.ToLower(name), "whatsapp") {
+			return ""
+		}
+	} else if start := strings.IndexAny(text, "+0123456789("); start >= 0 {
+		name = text[:start]
+		if strings.Contains(strings.ToLower(name), "email") {
+			return ""
+		}
+		contact = finance.LocalInvitationPhone(text[start:], country)
+	}
+	if name != "" && (!inviteName.MatchString(name) || roleOrGroup.MatchString(name) || !strings.HasSuffix(name, " ")) {
+		return ""
+	}
+	return contact
+}
+
+func invitationHelp(ctx context.Context, m *agents.WhatsAppMember, invalid int) string {
 	if !m.Transactions.Invite {
 		return restricted
 	}
 	if !m.Transactions.Enabled() {
 		return "🔒 *Invitations are off*\n\nChoose *Enable transactions* for this family in your profile, then send *INVITE*.\n" + urls.To(ctx, "/settings/profile")
 	}
-	help := "👥 *Invite a family member*\n\nShare one contact with a single number or email, or type one destination. Include the country code for WhatsApp.\n\n• *INVITE +2348012345678*\n• *INVITE ada@example.com*\n\nThe role defaults to *Member*. You can assign a contribution tier later."
+	help := "👥 *Invite family members*\n\nShare up to 20 contacts together, each with a single number or email. Or type *INVITE* followed by numbers or emails separated by commas.\n\n• *INVITE +2348012345678, ada@example.com*\n\nCheck each suggested country code. Use + and the country code for a different country. The default role is *Member*. Assign tiers later."
+	if invalid > 0 {
+		help = fmt.Sprintf("✏️ *Check contact %d*\nUse one clear number with its country code or an email address for this person, then resend the list.\n\n", invalid) + help
+	}
 	if m.Transactions.InviteOfficers {
-		help += " To choose a different role, add *as admin* or *as financial secretary*."
+		help += " To change the role for everyone in the list, add *as admin* or *as financial secretary*."
 	}
 	return help + "\n\nCheck the family, contact and role before confirming. Nothing has been sent."
 }
@@ -122,8 +156,14 @@ func (i inviteRequest) input(m *agents.WhatsAppMember) finance.CreateInvitationI
 }
 
 func (i inviteRequest) allowance(ctx context.Context, m *agents.WhatsAppMember, replies int) error {
-	if !strings.Contains(i.Contact, "@") {
-		replies++
+	contacts := i.Contacts
+	if len(contacts) == 0 {
+		contacts = []string{i.Contact}
+	}
+	for _, c := range contacts {
+		if !strings.Contains(c, "@") {
+			replies++
+		}
 	}
 	return checkWhatsAppAllowance(ctx, m.Family, replies, "⏸️ *WhatsApp limit*\n\nThere aren’t enough messages left for this invitation and its confirmation. Nothing was sent.")
 }
@@ -141,6 +181,26 @@ func invitationError(err error) error {
 func (i inviteRequest) preview(ctx context.Context, m *agents.WhatsAppMember) (review, error) {
 	if !m.Transactions.Invite || !m.Transactions.Enabled() || !m.CanInvite(i.Role) {
 		return review{}, refusal(restricted)
+	}
+	if len(i.Contacts) > 0 {
+		batch := finance.InvitationBatch{Base: i.input(m), Contacts: i.Contacts}
+		if err := batch.Check(ctx, services.From(ctx).WhatsApp); err != nil {
+			return review{}, invitationError(err)
+		}
+		var body strings.Builder
+		fmt.Fprintf(&body, "👥 *Review %d invitations*\n\n", len(i.Contacts))
+		for j, c := range i.Contacts {
+			label := "WhatsApp"
+			if strings.Contains(c, "@") {
+				label = "Email"
+			}
+			fmt.Fprintf(&body, "%d. %s · ```%s```\n", j+1, label, c)
+		}
+		fmt.Fprintf(&body, "\nEveryone joins as *%s* · Assign tier later\nEach invitation is private and valid for seven days. Check the full numbers, including country codes.", i.Role.Label())
+		if i.Role != enums.RoleMember {
+			body.WriteString("\n⚠️ Everyone listed will have officer permissions.")
+		}
+		return review{Body: body.String(), Version: m.Family.Name}, nil
 	}
 	in, err := finance.CheckInvitation(ctx, i.input(m))
 	if err != nil {
@@ -163,9 +223,20 @@ type pendingInvitation struct {
 	Expires    time.Time
 }
 
-func (i inviteRequest) create(ctx context.Context, m *agents.WhatsAppMember, guard *transactionGuard) (string, error) {
+func (i inviteRequest) create(ctx context.Context, m *agents.WhatsAppMember, guard *transactionGuard, linkID int64) (string, error) {
 	if err := i.allowance(ctx, m, 1); err != nil {
 		return "", err
+	}
+	if len(i.Contacts) > 0 {
+		batch := finance.InvitationBatch{Base: i.input(m), Contacts: i.Contacts, LinkID: linkID, GrantID: m.Transactions.GrantID}
+		if err := batch.Queue(ctx, services.From(ctx).WhatsApp); err != nil {
+			return "", invitationError(err)
+		}
+		_, err := audit.Record(ctx, audit.Entry{
+			FamilyID: &m.FamilyID, ActorID: &m.UserID, AuditableType: audit.MorphFamilyMembership, AuditableID: m.ID,
+			Action: "whatsapp.invitations_queued", Metadata: map[string]any{"count": len(i.Contacts), "role": i.Role},
+		})
+		return fmt.Sprintf("📨 *%d invitations queued*\n\nEach person gets a private invitation. Track sending and acceptance in Family Invitations.\n%s", len(i.Contacts), urls.To(ctx, "/f/"+m.Family.Slug+"/family/invitations")), err
 	}
 	inv, err := finance.CreateInvitation(ctx, i.input(m))
 	if err != nil {
@@ -226,4 +297,25 @@ func (p *pendingReply) deliverInvitation(ctx context.Context, m *agents.WhatsApp
 	}
 	p.Notice = fmt.Sprintf("✅ *Invitation sent* via %s\n\nRole · *%s*\nThey have seven days to join. Track acceptance in Family Invitations.\n%s", inv.DeliveryMethod.Label(), inv.Role.Label(), urls.To(ctx, "/f/"+m.Family.Slug+"/family/invitations"))
 	return p.Notice, p.save(ctx, messageID)
+}
+
+func CanSendInvitation(ctx context.Context, a finance.InvitationAuthorization) (bool, error) {
+	link, err := model.Query[models.WhatsAppAssistantLink]().WhereEq("id", a.LinkID).WhereEq("user_id", a.ActorID).
+		WhereEq("family_id", a.FamilyID).WhereNotNull("linked_at").First(ctx)
+	if db.IsNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	// The officer's last WhatsApp reply can use the final allowance. Check delivery quota only for phone recipients.
+	user, err := verifiedOwner(ctx, link.Phone)
+	if err != nil || !matches(&link, user) {
+		return false, err
+	}
+	m, err := access(ctx, user, a.FamilyID)
+	if err != nil || m == nil || m.ID != a.MembershipID {
+		return false, err
+	}
+	return m.Transactions.Enabled() && m.Transactions.GrantID == a.GrantID && m.Transactions.Invite && m.CanInvite(a.Role), nil
 }

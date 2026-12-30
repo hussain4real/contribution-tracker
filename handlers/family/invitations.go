@@ -29,15 +29,17 @@ type InvitationIndexQuery struct {
 }
 
 type StoreInvitationForm struct {
-	Email            *string `json:"email" transform:"lowercase"`
-	DeliveryMethod   string  `json:"delivery_method"`
-	WhatsappPhone    *string `json:"whatsapp_phone"`
-	Role             string  `json:"role"`
-	FamilyCategoryID *int64  `json:"family_category_id"`
+	Contacts         []string `json:"contacts"`
+	Email            *string  `json:"email" transform:"lowercase"`
+	DeliveryMethod   string   `json:"delivery_method"`
+	WhatsappPhone    *string  `json:"whatsapp_phone"`
+	Role             string   `json:"role"`
+	FamilyCategoryID *int64   `json:"family_category_id"`
 }
 
 func (f *StoreInvitationForm) Rules() validation.Rules {
 	return validation.For(f,
+		rule.Field(&f.Contacts, rule.Max(finance.MaxInvitationBatch), rule.Each(rule.Required, rule.Max(255))),
 		rule.Field(&f.Email, rule.Email, rule.Max(255)),
 		rule.Field(&f.WhatsappPhone, rule.Max(32)),
 		rule.Field(&f.Role, rule.Max(32)),
@@ -73,6 +75,17 @@ func InvitationIndex(r *web.Request) *web.Response {
 	now := date.Now(r).UTC()
 	items := make([]map[string]any, 0, len(invs))
 	for _, inv := range invs {
+		status := inv.DeliveryStatus
+		if status != nil && !inv.CreatedAt.Add(models.InvitationQueueLifetime).After(now) {
+			if *status == "sending" {
+				s := "unconfirmed"
+				status = &s
+			}
+			if *status == "queued" {
+				s := "not_sent"
+				status = &s
+			}
+		}
 		var catLabel *string
 		if inv.FamilyCategory != nil {
 			n := inv.FamilyCategory.Name
@@ -88,6 +101,7 @@ func InvitationIndex(r *web.Request) *web.Response {
 			"email":                 inv.Email,
 			"delivery_method":       string(inv.DeliveryMethod),
 			"delivery_method_label": inv.DeliveryMethod.Label(),
+			"delivery_status":       status,
 			"whatsapp_phone":        inv.WhatsappPhone,
 			"contact":               inv.Contact(),
 			"role":                  string(inv.Role),
@@ -104,7 +118,7 @@ func InvitationIndex(r *web.Request) *web.Response {
 		})
 	}
 
-	options, err := finance.InvitationOptionsFor(r, user.MembershipForFamilyID(family.ID))
+	options, err := finance.InvitationOptionsFor(r, user.MembershipForFamilyID(family.ID), family, user)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -117,6 +131,7 @@ func InvitationIndex(r *web.Request) *web.Response {
 		"family_name":      family.Name,
 		"open_invite_form": query.Invite,
 		"roles":            options.Roles,
+		"defaultCountry":   options.DefaultCountry,
 		"categories":       options.Categories,
 	})
 }
@@ -152,6 +167,30 @@ func InvitationStore(r *web.Request) *web.Response {
 		return web.Abort(http.StatusForbidden)
 	}
 
+	if len(form.Contacts) > 0 {
+		if form.Email != nil || form.WhatsappPhone != nil || form.DeliveryMethod != "" {
+			return web.Invalid("contacts", "Choose a list of contacts or a single destination.")
+		}
+		contacts := form.Contacts
+		country := finance.InvitationCountry(family, user)
+		for index, contact := range contacts {
+			if !strings.Contains(contact, "@") {
+				contacts[index] = finance.LocalInvitationPhone(contact, country)
+			}
+		}
+		batch := finance.InvitationBatch{
+			Base:     finance.CreateInvitationInput{Family: family, InvitedBy: user, Role: role, FamilyCategoryID: form.FamilyCategoryID},
+			Contacts: contacts,
+		}
+		if err := batch.Queue(r, services.From(r).WhatsApp); err != nil {
+			return invitationFailure(err)
+		}
+		return web.Back().With("success", fmt.Sprintf("%d invitations queued. Track sending in Family Invitations.", len(contacts)))
+	}
+	if method == enums.InvitationDeliveryMethodWhatsApp && form.WhatsappPhone != nil {
+		number := finance.LocalInvitationPhone(*form.WhatsappPhone, finance.InvitationCountry(family, user))
+		form.WhatsappPhone = &number
+	}
 	inv, err := finance.CreateInvitation(r, finance.CreateInvitationInput{
 		Family:           family,
 		InvitedBy:        user,
@@ -161,20 +200,24 @@ func InvitationStore(r *web.Request) *web.Response {
 		Role:             role,
 		FamilyCategoryID: form.FamilyCategoryID,
 	})
-	if errors.Is(err, finance.ErrCannotInvite) {
-		return web.Abort(http.StatusForbidden)
-	}
-	if invalid, ok := errors.AsType[*finance.InvitationError](err); ok {
-		return web.Invalid(invalid.Field, invalid.Message)
-	}
 	if err != nil {
-		return web.Fail(err)
+		return invitationFailure(err)
 	}
 
 	if err := finance.DeliverInvitation(r, family, inv, services.From(r).WhatsApp); err != nil {
 		return web.Back().With("error", "Invitation created, but delivery couldn’t be confirmed. Check Family Invitations before trying again.")
 	}
 	return web.Back().With("success", fmt.Sprintf("Invitation sent to %s via %s.", inv.Contact(), inv.DeliveryMethod.Label()))
+}
+
+func invitationFailure(err error) *web.Response {
+	if errors.Is(err, finance.ErrCannotInvite) {
+		return web.Abort(http.StatusForbidden)
+	}
+	if invalid, ok := errors.AsType[*finance.InvitationError](err); ok {
+		return web.Invalid(invalid.Field, invalid.Message)
+	}
+	return web.Fail(err)
 }
 
 // InvitationDestroy cancels a pending family invitation.

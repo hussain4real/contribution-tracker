@@ -8,12 +8,15 @@ import (
 	"app/enums"
 )
 
+const InvitationQueueLifetime = 15 * time.Minute
+
 type FamilyInvitation struct {
 	model.Model
 
 	ID               int64                          `json:"id" db:"id"`
 	FamilyID         int64                          `json:"family_id" db:"family_id"`
 	Email            *string                        `json:"email" db:"email"`
+	DeliveryStatus   *string                        `json:"delivery_status" db:"delivery_status"`
 	DeliveryMethod   enums.InvitationDeliveryMethod `json:"delivery_method" db:"delivery_method,default"`
 	WhatsappPhone    *string                        `json:"whatsapp_phone" db:"whatsapp_phone"`
 	Role             enums.Role                     `json:"role" db:"role,default"`

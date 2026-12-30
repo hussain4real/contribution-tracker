@@ -130,10 +130,13 @@ func TestWhatsAppInvitationRequiresRoleConsentAndOneClearDestination(t *testing.
 	requireWhatsAppText(t, f.send(t, "INVITE ada@example.test as admin"), "Access restricted")
 	requireWhatsAppText(t, f.send(t, "INVITE +15550100202"), "WhatsApp invitations unavailable")
 	requireWhatsAppText(t, f.send(t, "INVITE "+f.user.Email), "already belongs")
-	for _, reply := range []string{f.shareContact(t, card, card),
+	requireWhatsAppText(t, f.shareContact(t, card, card), "Contact 2 repeats contact 1")
+	requireWhatsAppText(t, f.send(t, "invite 08012345678"), "WhatsApp invitations unavailable")
+	f.client.TravelTo(f.client.Now().Add(time.Minute))
+	for _, reply := range []string{
 		f.shareContact(t, map[string]any{"phones": []map[string]string{{"phone": "+15550100555", "wa_id": "15550100556"}}}),
 		f.shareContact(t, map[string]any{"phones": []map[string]string{{"phone": "+15550100555"}, {"phone": "+15550100556"}}}),
-		f.send(t, "Invite a@example.test and b@example.test"), f.send(t, "invite 08012345678"), f.send(t, "invite a@example.test as owner")} {
+		f.send(t, "Invite a@example.test and b@example.test"), f.send(t, "invite 08012"), f.send(t, "invite a@example.test as owner")} {
 		if strings.Contains(reply, "CONFIRM TX-") || !strings.Contains(reply, "single number") {
 			t.Fatal("ambiguous invitation should request a single contact", reply)
 		}

@@ -374,9 +374,9 @@ export function WhatsAppAssistant({ userId, verified }: { userId: number; verifi
                         )}{' '}
                         {state.canInvite && (
                             <>
-                                Send <strong>INVITE</strong> with an email or international WhatsApp number, or share
-                                one contact card. Check the destination and role before confirming. The default role is
-                                Member.{' '}
+                                Share up to 20 contacts together or send <strong>INVITE</strong> followed by numbers or
+                                emails separated by commas. Check the country codes and the role before confirming.
+                                Everyone defaults to Member.{' '}
                             </>
                         )}
                         {state.canRemind && (

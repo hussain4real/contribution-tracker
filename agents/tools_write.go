@@ -324,11 +324,12 @@ func GenerateContributionsTool(user *models.User) ai.FunctionTool[GenerateContri
 
 // SendInvitationInput is the schema input for send_invitation (approval-gated).
 type SendInvitationInput struct {
-	DeliveryMethod string `json:"delivery_method" description:"Delivery channel: email or whatsapp." ai:"enum=email|whatsapp"`
-	Email          string `json:"email,omitzero" description:"Invitee email address when delivery_method is email."`
-	WhatsappPhone  string `json:"whatsapp_phone,omitzero" description:"Invitee WhatsApp phone number in international E.164 format (e.g. +2348012345678) when delivery_method is whatsapp."`
-	Role           string `json:"role,omitzero" description:"Default member. Only specify another role when the user explicitly requests it." ai:"enum=member|admin|financial_secretary"`
-	Category       string `json:"category,omitzero" description:"Optional family contribution category slug. Omit unless requested."`
+	Contacts       []string `json:"contacts,omitzero" description:"For 2 to 20 recipients, one explicit email or international WhatsApp number per person. Omit single-recipient fields when using this list."`
+	DeliveryMethod string   `json:"delivery_method,omitzero" description:"For one recipient only, email or whatsapp." ai:"enum=email|whatsapp"`
+	Email          string   `json:"email,omitzero" description:"Invitee email address when delivery_method is email."`
+	WhatsappPhone  string   `json:"whatsapp_phone,omitzero" description:"Invitee WhatsApp phone number in international E.164 format (e.g. +2348012345678) when delivery_method is whatsapp."`
+	Role           string   `json:"role,omitzero" description:"Default member. Only specify another role when the user explicitly requests it." ai:"enum=member|admin|financial_secretary"`
+	Category       string   `json:"category,omitzero" description:"Optional family contribution category slug. Omit unless requested."`
 }
 
 func (in SendInvitationInput) prepare(ctx context.Context, user *models.User, family *models.Family, membership *models.FamilyMembership) (finance.CreateInvitationInput, error) {
@@ -358,6 +359,16 @@ func (in SendInvitationInput) prepare(ctx context.Context, user *models.User, fa
 		}
 		input.FamilyCategoryID = &id
 	}
+	if len(in.Contacts) > 0 {
+		if in.DeliveryMethod != "" || in.Email != "" || in.WhatsappPhone != "" {
+			return input, newStatusError(http.StatusUnprocessableEntity, "Use contacts alone for multiple recipients.")
+		}
+		if input.Role == "" {
+			input.Role = enums.RoleMember
+		}
+		batch := finance.InvitationBatch{Base: input, Contacts: in.Contacts}
+		return input, batch.Check(ctx, whatsapp.NewClient())
+	}
 	return finance.CheckInvitation(ctx, input)
 }
 
@@ -374,7 +385,7 @@ func SendInvitationTool(user *models.User, approved map[string]string) ai.Functi
 	approvals := NewAiToolApprovals()
 	return ai.Function(
 		ToolNameSendInvitation,
-		"Propose one email or WhatsApp invitation for approval. Default to member with no category unless explicitly specified.",
+		"Propose one invitation or one list of 2 to 20 invitations for approval. Use one shared role and category, defaulting to Member without a category.",
 		func(ctx context.Context, in SendInvitationInput) (any, error) {
 			family, membership, err := activeFamilyAndMembership(ctx, user)
 			if err != nil {
@@ -394,6 +405,17 @@ func SendInvitationTool(user *models.User, approved map[string]string) ai.Functi
 			}
 			if !consumed {
 				return map[string]any{"error": "Use the app's approval controls to send this invitation."}, nil
+			}
+			if len(in.Contacts) > 0 {
+				batch := finance.InvitationBatch{Base: input, Contacts: in.Contacts}
+				if err := batch.Queue(ctx, whatsapp.NewClient()); err != nil {
+					return invitationFailure(err)
+				}
+				return map[string]any{
+					"status":     "queued",
+					"message":    fmt.Sprintf("%d invitations queued as %s. Check Family Invitations for sending and acceptance.", len(in.Contacts), input.Role.Label()),
+					"source_url": familyRouteURL(family.Slug, "family/invitations", nil),
+				}, nil
 			}
 			inv, err := finance.CreateInvitation(ctx, input)
 			if err != nil {

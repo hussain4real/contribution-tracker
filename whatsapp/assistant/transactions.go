@@ -134,7 +134,7 @@ func (p *pendingReply) transaction(ctx context.Context, member *agents.WhatsAppM
 	}
 	switch in.Kind {
 	case "invite_help":
-		return invitationHelp(ctx, member), nil
+		return invitationHelp(ctx, member, in.Invitation.InvalidContact), nil
 	case "invalid":
 		return invalidInput, nil
 	case "campaign_proof_help":
@@ -337,7 +337,9 @@ func handleTransaction(ctx context.Context, link *models.WhatsAppAssistantLink, 
 		body += "\n\n📎 Send the receipt as a JPG, PNG or PDF (up to 10 MB) within 10 minutes. You’ll review it before submission. Send *CANCEL* to discard."
 	} else {
 		d.Code = "TX-" + strings.ToUpper(rand.Text()[:8])
-		if in.Kind == "invite" {
+		if in.Kind == "invite" && len(in.Invitation.Contacts) > 1 {
+			body += fmt.Sprintf("\n\nType *CONFIRM %s* within 10 minutes to queue all %d invitations, or *CANCEL*.\n_No invitations sent yet._", d.Code, len(in.Invitation.Contacts))
+		} else if in.Kind == "invite" {
 			body += fmt.Sprintf("\n\nType *CONFIRM %s* within 10 minutes to send this invitation, or *CANCEL*.\n_No invitation sent yet._", d.Code)
 		} else if in.Kind == "remind" {
 			body += fmt.Sprintf("\n\nType *CONFIRM %s* within 10 minutes to queue these WhatsApp messages or *CANCEL*.\n_No reminders sent yet._", d.Code)
