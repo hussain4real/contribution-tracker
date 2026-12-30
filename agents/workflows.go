@@ -59,7 +59,7 @@ var workflowReads = map[string]workflowReadDef{
 	"contribution":      {Route: "contributions.show", Path: "contributions/{contribution}", Fields: []string{"contribution"}, Role: "member"},
 	"expenses":          {Route: "expenses.index", Path: "expenses", Fields: []string{"page", "entry"}, Role: "member"},
 	"fund_adjustments":  {Route: "fund-adjustments.index", Path: "fund-adjustments", Fields: []string{"page"}, Role: "member"},
-	"invitations":       {Route: "family.invitations", Path: "invitations", Fields: []string{}, Role: "officer"},
+	"invitations":       {Route: "family.invitations", Path: "family/invitations", Fields: []string{}, Role: "inviter"},
 	"categories":        {Route: "family.settings", Path: "settings", Fields: []string{}, Role: "admin"},
 	"goals":             {Route: "family.goals.index", Path: "goals", Fields: []string{"archived", "page"}, Role: "member"},
 	"payments":          {Route: "payments.index", Path: "payments", Fields: []string{"receipt"}, Role: "officer"},
@@ -77,7 +77,7 @@ var workflowReads = map[string]workflowReadDef{
 
 var workflowChanges = map[string]workflowActionDef{
 	"review_onboarding_step":      {Route: "family.onboarding.review", Method: "PATCH", PathTemplate: "get-started/reviews", Fields: []string{"step"}, Role: "admin", Destination: "family.onboarding", DestinationPath: "get-started"},
-	"cancel_invitation":           {Route: "family.invitations.destroy", Method: "DELETE", PathTemplate: "invitations/{invitation}", TargetParams: []string{"invitation"}, Fields: []string{"invitation"}, Role: "officer", Destination: "family.invitations", DestinationPath: "invitations"},
+	"cancel_invitation":           {Route: "family.invitations.destroy", Method: "DELETE", PathTemplate: "family/invitations/{invitation}", TargetParams: []string{"invitation"}, Fields: []string{"invitation"}, Role: "inviter", Destination: "family.invitations", DestinationPath: "family/invitations"},
 	"update_member":               {Route: "members.update", Method: "PUT", PathTemplate: "members/{member}", TargetParams: []string{"member"}, Fields: []string{"member", "display_name", "role", "family_category_id", "effective_immediately"}, Role: "admin", Destination: "members.index", DestinationPath: "members"},
 	"archive_member":              {Route: "members.destroy", Method: "DELETE", PathTemplate: "members/{member}", TargetParams: []string{"member"}, Fields: []string{"member", "reason"}, Role: "admin", Destination: "members.index", DestinationPath: "members"},
 	"restore_member":              {Route: "members.restore", Method: "POST", PathTemplate: "members/{member}/restore", TargetParams: []string{"member"}, Fields: []string{"member"}, Role: "admin", Destination: "members.index", DestinationPath: "members"},
@@ -789,6 +789,8 @@ func workflowAllowsRole(membership *models.FamilyMembership, role string) bool {
 	switch role {
 	case "member":
 		return membership != nil && !membership.IsArchived()
+	case "inviter":
+		return canAddMembers(membership)
 	case "officer":
 		return canRecordPayments(membership)
 	case "admin":
@@ -941,8 +943,8 @@ func (w *AiFamilyWorkflows) queryReadData(ctx context.Context, actor *models.Use
 			return nil, err
 		}
 		roles := []string{string(enums.RoleMember)}
-		if canManageRoles(membership) {
-			roles = []string{string(enums.RoleAdmin), string(enums.RoleFinancialSecretary), string(enums.RoleMember)}
+		if membership.CanInvite(enums.RoleAdmin) {
+			roles = append(roles, string(enums.RoleFinancialSecretary), string(enums.RoleAdmin))
 		}
 		return map[string]any{"invitations": invs, "categories": cats, "roles": roles}, nil
 

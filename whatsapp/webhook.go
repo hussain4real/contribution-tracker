@@ -20,6 +20,45 @@ type Inbound struct {
 	Media                     Media
 	VoiceNote                 bool
 	Caption                   string
+	Contact                   *Contact
+}
+
+// Contact includes only the destinations on a single shared card, never the sender's profile.
+type Contact struct {
+	Phones []string
+	Emails []string
+}
+
+func sharedContact(msg map[string]any) *Contact {
+	cards, _ := msg["contacts"].([]any)
+	if len(cards) != 1 {
+		return nil
+	}
+	card, _ := cards[0].(map[string]any)
+	phones, _ := card["phones"].([]any)
+	emails, _ := card["emails"].([]any)
+	contact := &Contact{}
+	for _, raw := range phones {
+		item, _ := raw.(map[string]any)
+		phone, _ := item["phone"].(string)
+		id, _ := item["wa_id"].(string)
+		if id != "" {
+			if NormalisePhone(id) != id || (phone != "" && NormalisePhone(phone) != id) {
+				return nil
+			}
+			phone = "+" + id
+		}
+		if phone != "" {
+			contact.Phones = append(contact.Phones, phone)
+		}
+	}
+	for _, raw := range emails {
+		item, _ := raw.(map[string]any)
+		if email, _ := item["email"].(string); email != "" {
+			contact.Emails = append(contact.Emails, email)
+		}
+	}
+	return contact
 }
 
 type PrivateHandler func(context.Context, Inbound) (bool, error)
@@ -162,6 +201,9 @@ func recordInboundMessage(ctx context.Context, businessID, phoneNumberID string,
 	inbound := Inbound{ID: waID, From: from, Type: msgType, BusinessID: businessID, PhoneNumberID: phoneNumberID, ReplyPending: replyPending}
 	if body != nil {
 		inbound.Text = *body
+	}
+	if msgType == "contacts" {
+		inbound.Contact = sharedContact(msg)
 	}
 	if msgType == "image" || msgType == "document" || msgType == "audio" {
 		attachment, _ := msg[msgType].(map[string]any)

@@ -1,19 +1,15 @@
-import { Form, router } from '@inertiajs/react';
+import { router } from '@inertiajs/react';
 import { Mail, MessageCircle, Trash2, UserPlus } from 'lucide-react';
 import { useState } from 'react';
-import { InputError } from '@/components/InputError';
+import { InvitationDialog, type InvitationOptions } from '@/components/InvitationDialog';
 import {
     Badge,
     Button,
     Card,
     CardContent,
     ConfirmDialog,
-    Dialog,
     EmptyState,
-    Input,
-    Label,
     PageHeader,
-    Select,
     Table,
     TableBody,
     TableCell,
@@ -24,7 +20,7 @@ import {
 import { useAppProps } from '@/hooks/useAppProps';
 import { AppLayout } from '@/layouts/AppLayout';
 import { routes } from '@/lib/routes';
-import { formatCurrency, formatDate } from '@/lib/utils';
+import { formatDate } from '@/lib/utils';
 
 interface InvitationRow {
     id: number;
@@ -46,12 +42,10 @@ interface InvitationRow {
     created_at: string;
 }
 
-interface FamilyInvitationsProps {
+interface FamilyInvitationsProps extends InvitationOptions {
     invitations: InvitationRow[];
     family_name: string;
     open_invite_form: boolean;
-    roles: Array<{ value: string; label: string }>;
-    categories: Array<{ id: number; name: string; slug: string; monthly_amount: number }>;
 }
 
 export default function FamilyInvitations({
@@ -63,10 +57,8 @@ export default function FamilyInvitations({
 }: FamilyInvitationsProps) {
     const { family } = useAppProps();
     const slug = family?.slug ?? '';
-    const currency = family?.currency ?? 'NGN';
 
     const [inviteOpen, setInviteOpen] = useState(open_invite_form);
-    const [method, setMethod] = useState<'email' | 'whatsapp'>('email');
     const [cancelling, setCancelling] = useState<InvitationRow | null>(null);
     const [busy, setBusy] = useState(false);
 
@@ -154,7 +146,7 @@ export default function FamilyInvitations({
                                         <TableCell>
                                             <p className="text-sm font-medium">{inv.role_label}</p>
                                             <p className="text-xs text-muted-foreground">
-                                                {inv.category_label ?? 'Default tier'}
+                                                {inv.category_label ?? 'Unassigned'}
                                             </p>
                                         </TableCell>
                                         <TableCell>{statusBadge(inv)}</TableCell>
@@ -186,109 +178,14 @@ export default function FamilyInvitations({
                 </Card>
             )}
 
-            <Dialog
-                open={inviteOpen}
-                onClose={() => setInviteOpen(false)}
-                title="Invite a Family Member"
-                description="Invitations remain valid for 7 days."
-                size="md"
-            >
-                <Form
-                    action={routes.family.settings.invitationsStore(slug)}
-                    method="post"
-                    onSuccess={() => setInviteOpen(false)}
-                >
-                    {({ errors, processing }) => (
-                        <div className="space-y-4">
-                            <div className="space-y-1.5">
-                                <Label htmlFor="inv-method" required>
-                                    Delivery method
-                                </Label>
-                                <Select
-                                    id="inv-method"
-                                    name="delivery_method"
-                                    value={method}
-                                    onChange={(e) => setMethod(e.target.value as 'email' | 'whatsapp')}
-                                >
-                                    <option value="email">Email</option>
-                                    <option value="whatsapp">WhatsApp</option>
-                                </Select>
-                                <InputError message={errors.delivery_method} />
-                            </div>
-
-                            {method === 'email' ? (
-                                <div className="space-y-1.5">
-                                    <Label htmlFor="inv-email" required>
-                                        Email address
-                                    </Label>
-                                    <Input
-                                        id="inv-email"
-                                        name="email"
-                                        type="email"
-                                        required
-                                        placeholder="member@example.com"
-                                        invalid={Boolean(errors.email)}
-                                    />
-                                    <InputError message={errors.email} />
-                                </div>
-                            ) : (
-                                <div className="space-y-1.5">
-                                    <Label htmlFor="inv-phone" required>
-                                        WhatsApp phone number
-                                    </Label>
-                                    <Input
-                                        id="inv-phone"
-                                        name="whatsapp_phone"
-                                        type="tel"
-                                        required
-                                        placeholder="+2348012345678"
-                                        invalid={Boolean(errors.whatsapp_phone)}
-                                    />
-                                    <InputError message={errors.whatsapp_phone} />
-                                </div>
-                            )}
-
-                            <div className="grid gap-4 sm:grid-cols-2">
-                                <div className="space-y-1.5">
-                                    <Label htmlFor="inv-role" required>
-                                        Role
-                                    </Label>
-                                    <Select id="inv-role" name="role" defaultValue={roles[0]?.value ?? 'member'}>
-                                        {roles.map((r) => (
-                                            <option key={r.value} value={r.value}>
-                                                {r.label}
-                                            </option>
-                                        ))}
-                                    </Select>
-                                    <InputError message={errors.role} />
-                                </div>
-
-                                <div className="space-y-1.5">
-                                    <Label htmlFor="inv-cat">Contribution category</Label>
-                                    <Select id="inv-cat" name="family_category_id" defaultValue="">
-                                        <option value="">Assign later</option>
-                                        {categories.map((cat) => (
-                                            <option key={cat.id} value={String(cat.id)}>
-                                                {cat.name} ({formatCurrency(cat.monthly_amount, currency)}/mo)
-                                            </option>
-                                        ))}
-                                    </Select>
-                                    <InputError message={errors.family_category_id} />
-                                </div>
-                            </div>
-
-                            <div className="flex justify-end gap-2 pt-2">
-                                <Button variant="outline" onClick={() => setInviteOpen(false)}>
-                                    Cancel
-                                </Button>
-                                <Button type="submit" loading={processing}>
-                                    Send invitation
-                                </Button>
-                            </div>
-                        </div>
-                    )}
-                </Form>
-            </Dialog>
+            {inviteOpen && (
+                <InvitationDialog
+                    key={slug}
+                    roles={roles}
+                    categories={categories}
+                    onClose={() => setInviteOpen(false)}
+                />
+            )}
 
             <ConfirmDialog
                 open={Boolean(cancelling)}

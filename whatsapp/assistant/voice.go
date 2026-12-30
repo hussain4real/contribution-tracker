@@ -66,6 +66,9 @@ func (p *pendingReply) interpretVoice(ctx context.Context, member *agents.WhatsA
 	case typedOnly.MatchString(text) || confirmationMention.MatchString(text):
 		p.Notice = typedAction
 		return nil
+	case invitationMention.MatchString(text):
+		p.Notice = "⌨️ *Type your invitation*\n\nSend *INVITE* with one WhatsApp number or email address, or share a single contact card. Check the details before confirming."
+		return nil
 	case agents.SensitiveWhatsAppInput(text):
 		p.Question = &agents.WhatsAppQuestion{Intent: "privacy"}
 		return nil

@@ -126,6 +126,12 @@ func (p *pendingReply) send(ctx context.Context, message whatsapp.Inbound) (*spo
 				return nil, err
 			}
 		}
+		if p.Guard != nil && p.Guard.Invitation != nil {
+			body, err = p.deliverInvitation(ctx, member, message.ID)
+			if err != nil || body == "" {
+				return nil, err
+			}
+		}
 		familyID = &member.FamilyID
 		body = "🏠 *" + agents.WhatsAppLabel(member.Family.Name) + "*\n\n" + body
 	}

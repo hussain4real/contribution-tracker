@@ -2,6 +2,7 @@ package agents
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -10,13 +11,10 @@ import (
 	"go.laravel.com/ai"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
-	"go.laravel.com/mail"
 	"go.laravel.com/model"
-	"go.laravel.com/str"
-	"go.laravel.com/urls"
 
 	"app/enums"
-	"app/mails"
+	"app/finance"
 	"app/models"
 	"app/whatsapp"
 )
@@ -329,174 +327,67 @@ type SendInvitationInput struct {
 	DeliveryMethod string `json:"delivery_method" description:"Delivery channel: email or whatsapp." ai:"enum=email|whatsapp"`
 	Email          string `json:"email,omitzero" description:"Invitee email address when delivery_method is email."`
 	WhatsappPhone  string `json:"whatsapp_phone,omitzero" description:"Invitee WhatsApp phone number in international E.164 format (e.g. +2348012345678) when delivery_method is whatsapp."`
-	Role           string `json:"role" description:"Role to assign: admin, financial_secretary, or member." ai:"enum=admin|financial_secretary|member"`
-	Category       string `json:"category" description:"Family contribution category slug."`
+	Role           string `json:"role,omitzero" description:"Default member. Only specify another role when the user explicitly requests it." ai:"enum=member|admin|financial_secretary"`
+	Category       string `json:"category,omitzero" description:"Optional family contribution category slug. Omit unless requested."`
 }
 
-type preparedInvitation struct {
-	DeliveryMethod enums.InvitationDeliveryMethod
-	Email          *string
-	WhatsappPhone  *string
-	Role           enums.Role
-	Category       models.FamilyCategory
-	MissingCat     bool
-}
-
-func prepareInvitation(ctx context.Context, actor *models.User, family *models.Family, membership *models.FamilyMembership, in SendInvitationInput) (preparedInvitation, error) {
-	if family == nil || family.IsArchived() || family.IsSuspended() || !canAddMembers(membership) {
-		return preparedInvitation{}, newStatusError(http.StatusForbidden, "Only family admins and financial secretaries can send invitations.")
+func (in SendInvitationInput) prepare(ctx context.Context, user *models.User, family *models.Family, membership *models.FamilyMembership) (finance.CreateInvitationInput, error) {
+	input := finance.CreateInvitationInput{
+		Family: family, InvitedBy: user, DeliveryMethod: enums.InvitationDeliveryMethod(strings.TrimSpace(in.DeliveryMethod)),
+		Role: enums.Role(strings.TrimSpace(in.Role)), Email: &in.Email, WhatsappPhone: &in.WhatsappPhone,
 	}
-
-	method := enums.InvitationDeliveryMethod(strings.TrimSpace(in.DeliveryMethod))
-	if method == "" {
-		method = enums.InvitationDeliveryMethodEmail
+	if input.DeliveryMethod == "" {
+		input.DeliveryMethod = enums.InvitationDeliveryMethodEmail
 	}
-	if !method.Valid() {
-		return preparedInvitation{}, newStatusError(http.StatusUnprocessableEntity, "delivery_method must be email or whatsapp.")
+	if !canAddMembers(membership) {
+		return input, finance.ErrCannotInvite
 	}
-
-	role := enums.Role(strings.TrimSpace(in.Role))
-	if !role.Valid() {
-		return preparedInvitation{}, newStatusError(http.StatusUnprocessableEntity, "role must be admin, financial_secretary, or member.")
+	if input.Role != "" && input.Role != enums.RoleMember && !canManageRoles(membership) {
+		return input, newStatusError(http.StatusUnprocessableEntity, "Only family admins can invite admin or financial secretary roles.")
 	}
-	if !canManageRoles(membership) && role != enums.RoleMember {
-		return preparedInvitation{}, newStatusError(http.StatusUnprocessableEntity, "Only family admins can invite admin or financial secretary roles.")
+	if strings.TrimSpace(in.Email) != "" && strings.TrimSpace(in.WhatsappPhone) != "" {
+		return input, newStatusError(http.StatusUnprocessableEntity, "Choose just one email address or WhatsApp number.")
 	}
-
-	if limitErr, err := memberLimitError(ctx, family); err != nil {
-		return preparedInvitation{}, err
-	} else if limitErr != "" {
-		return preparedInvitation{}, newStatusError(http.StatusUnprocessableEntity, limitErr)
-	}
-
-	var emailPtr, phonePtr *string
-	if method == enums.InvitationDeliveryMethodEmail {
-		email := strings.ToLower(strings.TrimSpace(in.Email))
-		if email == "" || len(email) > 255 || !emailPattern.MatchString(email) {
-			return preparedInvitation{}, newStatusError(http.StatusUnprocessableEntity, "Enter a valid email address for email invitations.")
-		}
-		emailPtr = &email
-
-		memberExists, err := db.Table("family_members").
-			Join("users", "users.id", "=", "family_members.user_id").
-			WhereEq("family_members.family_id", family.ID).
-			WhereNull("family_members.archived_at").
-			WhereRaw("LOWER(users.email) = ?", email).
-			Exists(ctx)
-		if err != nil {
-			return preparedInvitation{}, err
-		}
-		if memberExists {
-			return preparedInvitation{}, newStatusError(http.StatusUnprocessableEntity, "This user is already a member of your family.")
-		}
-
-		pendingExists, err := db.Table("family_invitations").
-			WhereEq("family_id", family.ID).
-			WhereEq("delivery_method", string(method)).
-			WhereNull("accepted_at").
-			WhereGt("expires_at", date.Now(ctx).UTC()).
-			WhereRaw("LOWER(email) = ?", email).
-			Exists(ctx)
-		if err != nil {
-			return preparedInvitation{}, err
-		}
-		if pendingExists {
-			return preparedInvitation{}, newStatusError(http.StatusUnprocessableEntity, "An invitation is already pending for this email.")
-		}
-	} else {
-		phone := strings.TrimSpace(in.WhatsappPhone)
-		if !e164PhonePattern.MatchString(phone) {
-			return preparedInvitation{}, newStatusError(http.StatusUnprocessableEntity, "Enter a valid WhatsApp number in international format (e.g. +2348012345678).")
-		}
-		phonePtr = &phone
-
-		memberExists, err := db.Table("family_members").
-			Join("users", "users.id", "=", "family_members.user_id").
-			WhereEq("family_members.family_id", family.ID).
-			WhereNull("family_members.archived_at").
-			WhereEq("users.whatsapp_phone", phone).
-			Exists(ctx)
-		if err != nil {
-			return preparedInvitation{}, err
-		}
-		if memberExists {
-			return preparedInvitation{}, newStatusError(http.StatusUnprocessableEntity, "This WhatsApp number already belongs to a member of your family.")
-		}
-
-		pendingExists, err := db.Table("family_invitations").
-			WhereEq("family_id", family.ID).
-			WhereEq("delivery_method", string(method)).
-			WhereNull("accepted_at").
-			WhereGt("expires_at", date.Now(ctx).UTC()).
-			WhereEq("whatsapp_phone", phone).
-			Exists(ctx)
-		if err != nil {
-			return preparedInvitation{}, err
-		}
-		if pendingExists {
-			return preparedInvitation{}, newStatusError(http.StatusUnprocessableEntity, "An invitation is already pending for this WhatsApp number.")
-		}
-	}
-
-	slug := strings.TrimSpace(in.Category)
-	cat, err := model.Query[models.FamilyCategory]().
-		WhereEq("family_id", family.ID).
-		WhereEq("slug", slug).
-		First(ctx)
-	if err != nil {
+	if slug := strings.TrimSpace(in.Category); slug != "" {
+		id, err := db.Table("family_categories").WhereEq("family_id", family.ID).WhereEq("slug", slug).Value[int64](ctx, "id")
 		if db.IsNotFound(err) {
-			return preparedInvitation{MissingCat: true}, newStatusError(http.StatusUnprocessableEntity, "Choose a valid family contribution category slug.")
+			return input, newStatusError(http.StatusUnprocessableEntity, "Choose a valid family contribution category slug or leave it blank.")
 		}
-		return preparedInvitation{}, err
+		if err != nil {
+			return input, err
+		}
+		input.FamilyCategoryID = &id
 	}
-
-	return preparedInvitation{
-		DeliveryMethod: method,
-		Email:          emailPtr,
-		WhatsappPhone:  phonePtr,
-		Role:           role,
-		Category:       cat,
-	}, nil
+	return finance.CheckInvitation(ctx, input)
 }
 
-// SendInvitationTool creates a human-approval-gated tool for proposing and
-// sending family invitations via email or WhatsApp.
+func invitationFailure(err error) (any, error) {
+	var invalid *finance.InvitationError
+	var status *StatusError
+	if errors.As(err, &invalid) || errors.As(err, &status) || errors.Is(err, finance.ErrCannotInvite) {
+		return map[string]any{"error": err.Error()}, nil
+	}
+	return nil, err
+}
+
 func SendInvitationTool(user *models.User, approved map[string]string) ai.FunctionTool[SendInvitationInput] {
 	approvals := NewAiToolApprovals()
-
 	return ai.Function(
 		ToolNameSendInvitation,
-		"Propose sending a family invitation. Choose email or WhatsApp, a contact, an allowed role, and the family contribution category slug. An invitee sets up their own account. The app asks the user to approve delivery.",
+		"Propose one email or WhatsApp invitation for approval. Default to member with no category unless explicitly specified.",
 		func(ctx context.Context, in SendInvitationInput) (any, error) {
 			family, membership, err := activeFamilyAndMembership(ctx, user)
 			if err != nil {
 				return nil, err
 			}
-			if family == nil || membership == nil {
-				return map[string]any{"error": "User is not associated with a family."}, nil
+			input, err := in.prepare(ctx, user, family, membership)
+			if err != nil {
+				return invitationFailure(err)
 			}
-			if !canAddMembers(membership) {
-				return map[string]any{"error": "Only family admins and financial secretaries can send invitations."}, nil
-			}
-
-			prepared, prepErr := prepareInvitation(ctx, user, family, membership, in)
-			if prepErr != nil {
-				resp := map[string]any{"error": prepErr.Error()}
-				if prepared.MissingCat {
-					cats, _ := model.Query[models.FamilyCategory]().
-						WhereEq("family_id", family.ID).
-						OrderBy("sort_order").
-						Get(ctx)
-					avail := make(map[string]string, len(cats))
-					for _, c := range cats {
-						avail[c.Slug] = c.Name
-					}
-					resp["available_categories"] = avail
-				}
-				return resp, nil
-			}
-
 			tc, _ := ai.ToolContextFrom(ctx)
+			if approved == nil {
+				return map[string]any{"error": "Use the app's approval controls to send this invitation."}, nil
+			}
 			consumed, err := approvals.Consume(ctx, membership, ToolNameSendInvitation, tc.CallID, in, approved)
 			if err != nil {
 				return nil, err
@@ -504,70 +395,28 @@ func SendInvitationTool(user *models.User, approved map[string]string) ai.Functi
 			if !consumed {
 				return map[string]any{"error": "Use the app's approval controls to send this invitation."}, nil
 			}
-
-			now := date.Now(ctx).UTC()
-			token := str.Random(64)
-			catID := prepared.Category.ID
-			inviterID := user.ID
-			inv := models.FamilyInvitation{
-				FamilyID:         family.ID,
-				Email:            prepared.Email,
-				DeliveryMethod:   prepared.DeliveryMethod,
-				WhatsappPhone:    prepared.WhatsappPhone,
-				Role:             prepared.Role,
-				FamilyCategoryID: &catID,
-				Token:            token,
-				InvitedBy:        &inviterID,
-				ExpiresAt:        now.AddDate(0, 0, 7),
-				CreatedAt:        now,
-				UpdatedAt:        now,
+			inv, err := finance.CreateInvitation(ctx, input)
+			if err != nil {
+				return invitationFailure(err)
 			}
-
-			if err := db.Table("family_invitations").Insert(ctx, db.Values{
-				"family_id":          inv.FamilyID,
-				"email":              inv.Email,
-				"delivery_method":    string(inv.DeliveryMethod),
-				"whatsapp_phone":     inv.WhatsappPhone,
-				"role":               string(inv.Role),
-				"family_category_id": catID,
-				"token":              inv.Token,
-				"invited_by":         inviterID,
-				"expires_at":         inv.ExpiresAt,
-				"created_at":         inv.CreatedAt,
-				"updated_at":         inv.UpdatedAt,
-			}); err != nil {
-				return nil, err
-			}
-
-			acceptPath := "/invitations/" + inv.Token + "/accept"
-			acceptURL := urls.To(ctx, acceptPath)
-			if acceptURL == "" {
-				acceptURL = acceptPath
-			}
-			deliveryWarning := deliverInvitation(ctx, family, &inv, acceptURL)
-
 			resp := map[string]any{
 				"status":     "success",
-				"message":    fmt.Sprintf("Invitation sent to %s via %s.", inv.Contact(), inv.DeliveryMethod.Label()),
-				"source_url": familyRouteURL(family.Slug, "invitations", nil),
+				"message":    fmt.Sprintf("Invitation sent via %s as %s.", inv.DeliveryMethod.Label(), inv.Role.Label()),
+				"source_url": familyRouteURL(family.Slug, "family/invitations", nil),
 			}
-			if deliveryWarning != "" {
-				resp["warning"] = deliveryWarning
-				resp["message"] = deliveryWarning
+			if err := finance.DeliverInvitation(ctx, family, inv, whatsapp.NewClient()); err != nil {
+				resp["status"] = "delivery_unconfirmed"
+				resp["message"] = "Invitation created, but delivery couldn’t be confirmed. Check Family Invitations before trying again."
 			}
 			return resp, nil
 		},
 	).NeedsApprovalWhen(func(ctx context.Context, in SendInvitationInput) (bool, error) {
 		family, membership, err := activeFamilyAndMembership(ctx, user)
-		if err != nil || family == nil || membership == nil || !canAddMembers(membership) {
-			return false, nil
+		if err != nil {
+			return false, err
 		}
-		if _, err := prepareInvitation(ctx, user, family, membership, in); err != nil {
-			// Invalid or unauthorized input returns false so the handler can
-			// report the structured validation error back to the model cleanly.
-			return false, nil
-		}
-		return true, nil
+		_, err = in.prepare(ctx, user, family, membership)
+		return err == nil, nil
 	})
 }
 
@@ -616,39 +465,4 @@ func ChangeFamilyWorkflowTool(ctx context.Context, actor *models.User, family *m
 		}
 		return true, nil
 	})
-}
-
-// SendInvitationWhatsApp delivers an invitation via WhatsApp. Defaults to
-// whatsapp.NewClient().SendInvitation; tests or services.New may override it.
-var SendInvitationWhatsApp = func(ctx context.Context, to, familyName, roleLabel, acceptURL string) whatsapp.SendResult {
-	return whatsapp.NewClient().SendInvitation(ctx, to, familyName, roleLabel, acceptURL)
-}
-
-func deliverInvitation(ctx context.Context, family *models.Family, inv *models.FamilyInvitation, acceptURL string) string {
-	if inv.DeliveryMethod == enums.InvitationDeliveryMethodWhatsApp {
-		if inv.WhatsappPhone == nil || *inv.WhatsappPhone == "" {
-			return "Invitation created, but WhatsApp phone number is missing."
-		}
-		res := SendInvitationWhatsApp(ctx, *inv.WhatsappPhone, family.Name, inv.Role.Label(), acceptURL)
-		if !res.Success {
-			if res.Error != "" {
-				return "Invitation created, but WhatsApp delivery failed: " + res.Error
-			}
-			return "Invitation created, but WhatsApp delivery failed."
-		}
-		return ""
-	}
-	if inv.Email == nil || *inv.Email == "" {
-		return "Invitation created, but email address is missing."
-	}
-	if err := mail.To(mail.Addr(*inv.Email)).Send(ctx, mails.FamilyInvitationMail{
-		Invitation: *inv,
-		FamilyName: family.Name,
-		RoleLabel:  inv.Role.Label(),
-		ExpiresAt:  inv.ExpiresAt.Format("Jan 2, 2006"),
-		AcceptURL:  acceptURL,
-	}); err != nil {
-		return "Invitation created, but email delivery failed: " + err.Error()
-	}
-	return ""
 }

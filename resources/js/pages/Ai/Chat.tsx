@@ -15,12 +15,14 @@ import {
     Square,
     Trash2,
     User,
+    UserPlus,
     Wrench,
     X,
     XCircle,
 } from 'lucide-react';
 import { Marked } from 'marked';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { InvitationDialog, type InvitationOptions } from '@/components/InvitationDialog';
 import {
     Alert,
     Badge,
@@ -36,6 +38,7 @@ import {
 } from '@/components/ui';
 import { useAppProps } from '@/hooks/useAppProps';
 import { AppLayout } from '@/layouts/AppLayout';
+import { isContactInvitePrompt } from '@/lib/invitationContacts';
 import { routes } from '@/lib/routes';
 import { cn, formatRelativeTime } from '@/lib/utils';
 
@@ -84,7 +87,8 @@ interface AiChatProps {
     memberNames: string[];
     pendingApproval: PendingApprovalState | null;
     readOnly: boolean;
-    initialPrompt: string;
+    invitationOptions: InvitationOptions | null;
+    openInvite: boolean;
     transcriptionAvailable: boolean;
     aiQuota: QuotaStatus;
     suggestedPrompts: string[];
@@ -248,6 +252,28 @@ function humanizeToolName(name: string): string {
         .trim();
 }
 
+function InvitationApproval({ args, family }: { args: Record<string, unknown>; family: string }) {
+    const value = (key: string) => (typeof args[key] === 'string' ? args[key].trim() : '');
+    const role = value('role') || 'member';
+    const whatsapp = value('delivery_method') === 'whatsapp';
+    return (
+        <div className="space-y-1 rounded-md bg-muted p-3 text-sm break-words">
+            <p className="font-medium">{family}</p>
+            <p>
+                {whatsapp ? 'WhatsApp' : 'Email'} ·{' '}
+                <bdi className="break-all">{value(whatsapp ? 'whatsapp_phone' : 'email')}</bdi>
+            </p>
+            <p>
+                Role · <strong>{humanizeToolName(role)}</strong>
+            </p>
+            <p>Contribution tier · {value('category') || 'Assign later'}</p>
+            {role !== 'member' && (
+                <p className="font-semibold text-destructive">This role grants officer permissions.</p>
+            )}
+        </div>
+    );
+}
+
 function SafeMarkdown({ content }: { content: string }) {
     const html = useMemo(() => renderSafeMarkdown(content), [content]);
     return (
@@ -264,7 +290,8 @@ export default function AiChat({
     activeConversationId: initialActiveId,
     pendingApproval: initialPendingApproval,
     readOnly,
-    initialPrompt,
+    invitationOptions,
+    openInvite,
     transcriptionAvailable,
     aiQuota,
     suggestedPrompts,
@@ -277,7 +304,8 @@ export default function AiChat({
     const [activeConversationId, setActiveConversationId] = useState<string | null>(initialActiveId);
     const [pendingApproval, setPendingApproval] = useState<PendingApprovalState | null>(initialPendingApproval);
 
-    const [input, setInput] = useState(initialPrompt || '');
+    const [input, setInput] = useState('');
+    const [inviteOpen, setInviteOpen] = useState(openInvite);
     const [isStreaming, setIsStreaming] = useState(false);
     const [streamError, setStreamError] = useState<string | null>(null);
     const [activeToolName, setActiveToolName] = useState<string | null>(null);
@@ -476,6 +504,7 @@ export default function AiChat({
         [slug],
     );
 
+    const canInvite = Boolean(!readOnly && !pendingApproval && invitationOptions && slug);
     const sendMessage = useCallback(
         async (textToSend: string) => {
             const trimmed = textToSend.trim();
@@ -483,6 +512,10 @@ export default function AiChat({
 
             setStreamError(null);
             setInput('');
+            if (canInvite && isContactInvitePrompt(trimmed)) {
+                setInviteOpen(true);
+                return;
+            }
             setIsStreaming(true);
             setActiveToolName(null);
 
@@ -538,7 +571,7 @@ export default function AiChat({
                 abortRef.current = null;
             }
         },
-        [isStreaming, readOnly, aiQuota.exhausted, slug, activeConversationId, consumeSseStream],
+        [isStreaming, readOnly, aiQuota.exhausted, canInvite, slug, activeConversationId, consumeSseStream],
     );
 
     const handleSubmit = (e: FormEvent) => {
@@ -854,6 +887,18 @@ export default function AiChat({
                             <h1 className="text-sm font-semibold text-foreground">FamilyFund AI Assistant</h1>
                             {readOnly && <Badge variant="secondary">Read-only history</Badge>}
                         </div>
+                        {canInvite && !activeToolName && (
+                            <Button
+                                size="sm"
+                                variant="outline"
+                                className="shrink-0"
+                                leftIcon={<UserPlus className="h-4 w-4" aria-hidden="true" />}
+                                disabled={isStreaming || isTranscribing || isRecording}
+                                onClick={() => setInviteOpen(true)}
+                            >
+                                Invite member
+                            </Button>
+                        )}
                         {activeToolName && (
                             <Badge variant="info" className="gap-1.5">
                                 <Wrench className="h-3 w-3 animate-pulse" aria-hidden="true" />
@@ -1021,9 +1066,16 @@ export default function AiChat({
                                                 {call.reason && (
                                                     <p className="text-xs text-muted-foreground">{call.reason}</p>
                                                 )}
-                                                <pre className="max-h-48 overflow-auto rounded-md bg-muted p-2.5 font-mono text-xs text-foreground">
-                                                    {JSON.stringify(call.arguments, null, 2)}
-                                                </pre>
+                                                {call.tool === 'send_invitation' ? (
+                                                    <InvitationApproval
+                                                        args={call.arguments}
+                                                        family={family?.name ?? ''}
+                                                    />
+                                                ) : (
+                                                    <pre className="max-h-48 overflow-auto rounded-md bg-muted p-2.5 font-mono text-xs text-foreground">
+                                                        {JSON.stringify(call.arguments, null, 2)}
+                                                    </pre>
+                                                )}
                                             </div>
                                         );
                                     })}
@@ -1149,6 +1201,9 @@ export default function AiChat({
                 </section>
             </div>
 
+            {canInvite && inviteOpen && invitationOptions && (
+                <InvitationDialog key={slug} {...invitationOptions} onClose={() => setInviteOpen(false)} />
+            )}
             <ConfirmDialog
                 open={deletingConv !== null}
                 onClose={() => setDeletingConv(null)}

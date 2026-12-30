@@ -26,6 +26,17 @@ You can ask a follow-up by text or voice for five minutes after an answer. Each 
 
 After switching families or when the context expires, start with a full question. Send `HELP` for your available commands.
 
+## Invite a family member
+
+If you can invite people across the family, open **Settings → Profile → WhatsApp Assistant** and choose **Enable transactions** for that family. Send `INVITE` in the linked chat to see your options.
+
+1. Share one WhatsApp contact card with a single destination, or type `INVITE +2348012345678` or `INVITE ada@example.com`. Include the country code. For a contact with multiple destinations, type only the one you want to use.
+2. The role defaults to **Member**. If you manage roles, you can explicitly add `as admin` or `as financial secretary` to a typed invitation. You can assign a contribution tier later.
+3. Review the family, destination and role. Type the exact `CONFIRM TX-…` shown within ten minutes, or send `CANCEL`. A card or voice note cannot confirm an invitation.
+4. Check **Family Invitations** for acceptance. Links expire after seven days. If delivery is uncertain, check with the recipient before cancelling a pending invitation and creating another.
+
+In the app, open **AI Assistant → Invite member**. Choose a phone contact if your browser supports it. You can also select a single contact file (.vcf) on browsers without a picker, or paste a number or email. Select one destination, review the invitation and choose **Send invitation**. The picker keeps contact files and unselected details on your device. Details typed into the normal AI conversation are part of that chat.
+
 ## Pay online
 
 Send `PAY` to see your contribution balance and open **Self-Pay**. If several months are open, choose which ones to pay. For one month, send `PAY March 2026` or `PAY 2026-03`. You can pay up to six months in advance. `BALANCE` and `DUES` also include a link when you have eligible contributions.

@@ -44,6 +44,7 @@ type transactionGuard struct {
 	AllBranches     bool
 	Preview         string
 	CampaignProofID int64
+	Invitation      *pendingInvitation
 }
 
 func scope(m *agents.WhatsAppMember) transactionGuard {
@@ -132,6 +133,8 @@ func (p *pendingReply) transaction(ctx context.Context, member *agents.WhatsAppM
 		return typedAction, nil
 	}
 	switch in.Kind {
+	case "invite_help":
+		return invitationHelp(ctx, member), nil
 	case "invalid":
 		return invalidInput, nil
 	case "campaign_proof_help":
@@ -271,7 +274,7 @@ func handleTransaction(ctx context.Context, link *models.WhatsAppAssistantLink, 
 			if err != nil {
 				return err
 			}
-			body, err = current.apply(audit.WithRequestID(ctx, key), m, file, key)
+			body, err = current.apply(audit.WithRequestID(ctx, key), m, file, key, g)
 			return err
 		})
 		if err != nil {
@@ -312,6 +315,11 @@ func handleTransaction(ctx context.Context, link *models.WhatsAppAssistantLink, 
 	if err != nil {
 		return actionFailure(err)
 	}
+	if in.Kind == "invite" {
+		if err := in.Invitation.allowance(ctx, m, 2); err != nil {
+			return actionFailure(err)
+		}
+	}
 	if in.Kind == "remind" {
 		// Budget for both the preview and the officer's confirmation reply.
 		if err := checkReminderQuota(ctx, m.Family, len(r.Reminders)+2); err != nil {
@@ -329,7 +337,9 @@ func handleTransaction(ctx context.Context, link *models.WhatsAppAssistantLink, 
 		body += "\n\n📎 Send the receipt as a JPG, PNG or PDF (up to 10 MB) within 10 minutes. You’ll review it before submission. Send *CANCEL* to discard."
 	} else {
 		d.Code = "TX-" + strings.ToUpper(rand.Text()[:8])
-		if in.Kind == "remind" {
+		if in.Kind == "invite" {
+			body += fmt.Sprintf("\n\nType *CONFIRM %s* within 10 minutes to send this invitation, or *CANCEL*.\n_No invitation sent yet._", d.Code)
+		} else if in.Kind == "remind" {
 			body += fmt.Sprintf("\n\nType *CONFIRM %s* within 10 minutes to queue these WhatsApp messages or *CANCEL*.\n_No reminders sent yet._", d.Code)
 		} else {
 			body += fmt.Sprintf("\n\nReply *CONFIRM %s* within 10 minutes or *CANCEL*.\n_Nothing has been submitted yet._", d.Code)

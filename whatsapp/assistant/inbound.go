@@ -164,7 +164,7 @@ func (t *turn) route(ctx context.Context, now time.Time) error {
 				return err
 			}
 		}
-	case t.message.Type == "image" || t.message.Type == "document":
+	case t.message.Type == "image" || t.message.Type == "document" || t.message.Type == "contacts":
 		t.question = true
 	case t.message.Type != "text":
 		t.reply = "💬 *Unsupported attachment*\n\nType a message, record a short voice note or send a receipt as a JPG, PNG or PDF. Send *HELP* for commands."

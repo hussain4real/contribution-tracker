@@ -220,6 +220,25 @@ func TestIndexListsScopedConversationsMessagesAndQuota(t *testing.T) {
 		})
 }
 
+func TestChatInvitationsUseCurrentMembershipAndHideOnReadOnlyHistory(t *testing.T) {
+	fx := setupFixture(t, true)
+	ctx := fx.client.Context()
+	fx.client.ActingAs(&fx.admin).Get("/ai?prompt=invite").AssertOK().
+		AssertInertia("Ai/Chat").AssertProp("openInvite", true).AssertProp("invitationOptions.roles.0.value", "member").
+		AssertInertiaMatches(func(props *webtest.JSON) { props.Count("invitationOptions.roles", 3).Etc() })
+	seedConversation(t, ctx, "old-chat", ai.OwnerForUser(&fx.admin).UserID, "My old chat")
+	fx.client.ActingAs(&fx.admin).Get("/ai?conversation=old-chat&prompt=invite").AssertOK().
+		AssertInertia("Ai/Chat").AssertProp("openInvite", false).AssertProp("invitationOptions", nil)
+	fx.client.ActingAs(&fx.otherUser).Get("/ai?prompt=invite").AssertOK().
+		AssertInertia("Ai/Chat").AssertProp("openInvite", false).AssertProp("invitationOptions", nil)
+	if err := model.Update(ctx, &fx.otherMem, db.Values{"role": enums.RoleFinancialSecretary}); err != nil {
+		t.Fatal(err)
+	}
+	fx.client.ActingAs(&fx.otherUser).Get("/ai?prompt=invite").AssertOK().
+		AssertInertia("Ai/Chat").AssertProp("openInvite", true).AssertProp("invitationOptions.roles.0.value", "member").
+		AssertInertiaMatches(func(props *webtest.JSON) { props.Count("invitationOptions.roles", 1).Etc() })
+}
+
 func TestStreamStreamsSSEAndEnforcesQuotaAndAccess(t *testing.T) {
 	fx := setupFixture(t, true)
 	ctx := fx.client.Context()
