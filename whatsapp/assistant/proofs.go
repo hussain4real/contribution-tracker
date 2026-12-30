@@ -34,6 +34,9 @@ type proofFile struct {
 func proofPreview(m *agents.WhatsAppMember, in transactionInput, day date.Date) review {
 	body := fmt.Sprintf("📎 *Your contribution proof*\n\n%s · *%s*\nPaid · %s · %s",
 		agents.WhatsAppLabel(m.DisplayName()), m.Money(in.Amount), day.Format("2 Jan 2006"), in.Method.Label())
+	if in.Scanned {
+		body += "\n\n🔎 Check the scanned amount and date against your receipt. If either is wrong, send *CANCEL* and attach it again with *PROOF* and the correct details."
+	}
 	if in.Media.ID != "" {
 		body += "\n\nShare the attached receipt with your family’s reviewing officers? This submits a proof for review and does not record a payment."
 	}
@@ -101,7 +104,7 @@ func (d *draft) submitProof(ctx context.Context, m *agents.WhatsAppMember, file 
 		return "", err
 	}
 	if duplicate {
-		return "", refusal("📎 *Proof already submitted*\n\nCheck Payment Proofs in FamilyFund before trying again. No new proof was created.")
+		return "", refusal("📎 *Proof already submitted*\n\nSend *PROOFS* or check Payment Proofs in FamilyFund before trying again. No new proof was created.")
 	}
 	if err := model.Create(ctx, row); err != nil {
 		return "", err
@@ -114,7 +117,7 @@ func (d *draft) submitProof(ctx context.Context, m *agents.WhatsAppMember, file 
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("📎 *Proof #%d submitted* · %s\n\nAwaiting officer review. Your contribution balance hasn’t changed.\n\n🔗 *Check status*\n%s", row.ID, m.Money(row.Amount), link), nil
+	return fmt.Sprintf("📎 *Proof #%d submitted* · %s\n\nAwaiting officer review. Your contribution balance hasn’t changed.\n\nSend *PROOF #%d* to check the status.\n\n🔗 *Check status*\n%s", row.ID, m.Money(row.Amount), row.ID, link), nil
 }
 
 func openProofs(m *agents.WhatsAppMember) *model.Builder[models.PaymentProof] {

@@ -77,8 +77,10 @@ func TestWhatsAppTransactionProofIsPrivateAndRequiresIndependentApproval(t *test
 	}
 	c.AssertDatabaseCount("payment_batches", 0)
 	id := fmt.Sprint(row.ID)
+	requireWhatsAppText(t, f.send(t, "PROOFS"), "Proof #"+id, "Pending Review", "NGN 4,000.00", "28 Mar 2026")
 	requireWhatsAppText(t, f.send(t, "APPROVE PROOF "+id), "Access restricted")
 	officer := f.secondOfficer(t)
+	requireWhatsAppText(t, officer.secondSend(t, "PROOF #"+id), "Proof unavailable")
 	requireWhatsAppText(t, officer.secondSend(t, "PENDING"), "Payment proofs", f.user.Name, "4,000.00", "APPROVE PROOF "+id)
 	approve := officer.secondSend(t, "APPROVE PROOF "+id)
 	path := "/f/first-family/payment-proofs/" + id + "/download"
@@ -105,6 +107,7 @@ func TestWhatsAppTransactionProofIsPrivateAndRequiresIndependentApproval(t *test
 		t.Fatalf("expected one receipt, got %d", receipts)
 	}
 	c.AssertDatabaseCount("payment_batches", 1).AssertDatabaseHas("payment_proofs", db.Values{"id": row.ID, "status": "approved", "reviewed_by": officer.user.ID})
+	requireWhatsAppText(t, f.send(t, "Was my proof approved?"), "Proof #"+id, "Approved", "PAYMENTS")
 	requireWhatsAppText(t, officer.secondSend(t, "PENDING"), "Nothing pending")
 	requireWhatsAppText(t, officer.secondSend(t, "APPROVE PROOF "+id), "isn’t available")
 	again := f.receiptMedia(t, "document", "application/pdf", "PROOF 4000", digest)
@@ -138,7 +141,10 @@ func TestWhatsAppTransactionProofInTwoMessagesAndRejection(t *testing.T) {
 	officer := f.secondOfficer(t)
 	reject := officer.secondSend(t, "REJECT PROOF "+id+" Missing reference")
 	requireWhatsAppText(t, reject, "Reject proof", "Missing reference")
+	requireWhatsAppText(t, f.send(t, "PROOF #"+id), "Pending Review", "Awaiting officer review")
 	requireWhatsAppText(t, officer.secondSend(t, confirmAction(t, reject)), "rejected")
+	requireWhatsAppText(t, f.send(t, "Why was it rejected?"), "Proof #"+id, "Rejected", "Missing reference", "No payment was recorded")
+	requireWhatsAppText(t, f.send(t, "Why was my proof rejected?"), "Proof #"+id, "Missing reference")
 	f.client.AssertDatabaseCount("payment_batches", 0).AssertDatabaseHas("payment_proofs", db.Values{"id": row.ID, "status": "rejected", "rejection_reason": "Missing reference"})
 	f.ai.AssertPromptedCount(1)
 }

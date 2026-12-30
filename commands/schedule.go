@@ -27,6 +27,8 @@ func RequireEncryptedProductionBackups(envName, archivePassword string) error {
 func Schedule(ctx context.Context, s *schedule.Schedule) {
 	s.Call("whatsapp:prune-drafts", assistant.PruneDrafts).EveryFiveMinutes().OnOneRunner()
 
+	s.Command("trials:dispatch-welcomes").EveryMinute().WithoutOverlapping().OnOneRunner()
+
 	s.Command("contributions:generate").
 		MonthlyOn(1, "00:00").
 		WithoutOverlapping().

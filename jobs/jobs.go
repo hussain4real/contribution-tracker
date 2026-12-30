@@ -12,6 +12,7 @@ var All = []any{
 	ProcessWhatsAppWebhook{},
 	PurgeArchivedFamily{},
 	SendPaymentReceipt{},
+	SendTrialWelcome{},
 	SyncPaystackSubaccount{},
 	notifications.SendContributionReminder{},
 	assistant.SendReminder{},

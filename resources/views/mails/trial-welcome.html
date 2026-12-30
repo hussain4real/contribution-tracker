@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <title>FamilyFund • Your Family plan</title>
+    <style>
+        body { margin:0; padding:0 }
+        table { border-spacing:0 }
+        td { overflow-wrap:anywhere }
+        @media only screen and (max-width:530px) {
+            .pad { padding-left:20px!important; padding-right:20px!important }
+            .edge { padding:8px!important }
+            .headline { font-size:34px!important; line-height:39px!important }
+            .chat { padding:20px!important }
+        }
+    </style>
+</head>
+<body style="background:#eff5f1;margin:0;padding:0;font-family:Arial,sans-serif">
+<div style="display:none;max-height:0;overflow:hidden;mso-hide:all">Your upgrade is active. Set up your family, invite relatives and ask about contributions on WhatsApp.</div>
+<table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" bgcolor="#eff5f1">
+<tr><td class="edge" align="center" style="padding:28px 12px">
+<table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" bgcolor="#ffffff" style="max-width:620px;border-radius:20px;overflow:hidden;text-align:left">
+    <tr><td bgcolor="#073f35" class="pad" style="padding:30px 38px 34px">
+        <table role="presentation" cellpadding="0" cellspacing="0">
+            <tr><td width="44"><img width="34" height="34" src="{{.Logo}}" alt="" style="display:block;border-radius:9px"></td>
+                <td style="color:#ffffff;font:bold 21px/26px Arial,sans-serif;letter-spacing:-.6px">FamilyFund</td></tr>
+        </table>
+        <p style="margin:31px 0 10px;color:#a0efd0;font:bold 12px/18px Arial,sans-serif;letter-spacing:1.8px">FAMILY PLAN &nbsp; / &nbsp; ACTIVE</p>
+        <h1 class="headline" style="margin:0 0 12px;color:#ffffff;font:normal 42px/48px Georgia,serif;letter-spacing:-1px">Six months on us.</h1>
+        <p style="color:#e0f5eb;margin:0 0 23px;font:17px/26px Arial,sans-serif"><strong style="color:#fff">{{.FamilyName}}</strong> now has the Family plan at no cost until <strong style="color:#fff">{{.TrialEnd}}</strong>.</p>
+        <table role="presentation" cellpadding="0" cellspacing="0">
+            <tr><td bgcolor="#c8f59d" style="border-radius:9px;mso-padding-alt:14px 20px"><a href="{{.Setup}}" style="color:#103f32;font:bold 16px/21px Arial,sans-serif;display:inline-block;padding:14px 20px;text-decoration:none">Open setup checklist &nbsp;→</a></td></tr>
+        </table>
+    </td></tr>
+    <tr><td class="pad" style="padding:25px 38px 0">
+        <p style="margin:0 0 24px;color:#344f49;font:16px/25px Arial,sans-serif">Your plan includes up to <strong>{{.Members}} members</strong>, reminders and financial reports. You also get {{.AIRequests}} AI requests and {{.WhatsAppMessages}} WhatsApp messages per month, shared by the family.</p>
+        <table role="presentation" cellpadding="0" cellspacing="0" width="100%">
+            <tr>
+                <td valign="top" width="43" style="padding:22px 0;border-top:1px solid #dceae5">
+                    <table role="presentation" cellpadding="0" cellspacing="0">
+                        <tr><td align="center" bgcolor="#dff5e9" width="31" height="31" style="border-radius:16px;color:#065a46;font:bold 15px Arial,sans-serif">1</td></tr>
+                    </table>
+                </td>
+                <td valign="top" style="padding:22px 0;border-top:1px solid #dceae5;color:#344f49;font:16px/25px Arial,sans-serif">
+                    <h2 style="margin:1px 0 7px;color:#123e34;font:bold 19px/26px Arial,sans-serif">Set up your family profile</h2>
+                    Open <a style="color:#00684e;font-weight:700;text-decoration:underline;text-underline-offset:3px" href="{{.Settings}}">Family Settings</a>. Check your family name, currency and monthly due day, then choose <strong>Save settings</strong>. Under <strong>Contribution Categories</strong>, select <strong>Add tier</strong> to set a monthly amount for each group, such as students or working adults.
+                </td>
+            </tr>
+            <tr>
+                <td valign="top" width="43" style="padding:22px 0;border-top:1px solid #dceae5">
+                    <table role="presentation" cellpadding="0" cellspacing="0">
+                        <tr><td align="center" bgcolor="#dff5e9" width="31" height="31" style="border-radius:16px;color:#065a46;font:bold 15px Arial,sans-serif">2</td></tr>
+                    </table>
+                </td>
+                <td valign="top" style="padding:22px 0;border-top:1px solid #dceae5;color:#344f49;font:16px/25px Arial,sans-serif">
+                    <h2 style="margin:1px 0 7px;color:#123e34;font:bold 19px/26px Arial,sans-serif">Invite family members</h2>
+                    Open <a style="color:#00684e;font-weight:700;text-decoration:underline;text-underline-offset:3px" href="{{.Invitations}}">Family Invitations</a>. Choose <strong>Send invitation</strong>, select email or WhatsApp and enter your relative’s contact details. Select a role, usually <strong>Member</strong>. Pick a tier or assign it later, then send. The invitation is valid for seven days.
+                </td>
+            </tr>
+            <tr>
+                <td valign="top" width="43" style="padding:22px 0;border-top:1px solid #dceae5">
+                    <table role="presentation" cellpadding="0" cellspacing="0">
+                        <tr><td align="center" bgcolor="#dff5e9" width="31" height="31" style="border-radius:16px;color:#065a46;font:bold 15px Arial,sans-serif">3</td></tr>
+                    </table>
+                </td>
+                <td valign="top" style="padding:22px 0;border-top:1px solid #dceae5;color:#344f49;font:16px/25px Arial,sans-serif">
+                    <h2 style="margin:1px 0 7px;color:#123e34;font:bold 19px/26px Arial,sans-serif">Verify your WhatsApp number</h2>
+                    Open your <a style="color:#00684e;font-weight:700;text-decoration:underline;text-underline-offset:3px" href="{{.Profile}}">Profile</a>. Enter your WhatsApp number with a plus sign and country code, without spaces. Tap <strong>Open WhatsApp</strong> and send “Hi” to FamilyFund from that number. Return to your profile and tap <strong>Send code</strong>. Type the six digits from WhatsApp into your profile and tap <strong>Verify code</strong>.
+                </td>
+            </tr>
+            <tr>
+                <td valign="top" width="43" style="padding:22px 0;border-top:1px solid #dceae5">
+                    <table role="presentation" cellpadding="0" cellspacing="0">
+                        <tr><td align="center" bgcolor="#dff5e9" width="31" height="31" style="border-radius:16px;color:#065a46;font:bold 15px Arial,sans-serif">4</td></tr>
+                    </table>
+                </td>
+                <td valign="top" style="padding:22px 0;border-top:1px solid #dceae5;color:#344f49;font:16px/25px Arial,sans-serif">
+                    <h2 style="margin:1px 0 7px;color:#123e34;font:bold 19px/26px Arial,sans-serif">Connect the AI assistant</h2>
+                    In your profile, check the family shown under <strong>WhatsApp Assistant</strong>. Tap <strong>Get a link code</strong>, then <strong>Copy message</strong>. Tap <strong>Open WhatsApp</strong> and send the complete <strong>LINK</strong> message to FamilyFund within 10 minutes. Look for <strong>Connected</strong> in your profile. The connection lasts until you unlink it or change your WhatsApp number.
+                </td>
+            </tr>
+        </table>
+    </td></tr>
+    <tr><td class="pad" style="padding:0 38px">
+        <table role="presentation" cellpadding="0" cellspacing="0" width="100%" bgcolor="#e9f7f0" style="border-radius:14px">
+            <tr><td class="chat" style="padding:24px 26px">
+                <h2 style="color:#094e3f;margin:0 0 10px;font:bold 19px/26px Arial,sans-serif">Try it in the FamilyFund WhatsApp chat</h2>
+                <p style="color:#254f43;font:16px/24px Arial,sans-serif;margin:0 0 14px">Ask one question at a time about your own records, or send a command from the list below.</p>
+                <table role="presentation" cellspacing="0" cellpadding="0" align="right">
+                    <tr><td bgcolor="#ffffff" style="font:16px/22px Arial,sans-serif;color:#164738;border-radius:12px 12px 2px 12px;padding:11px 16px">Did I pay last month?</td></tr>
+                </table>
+            </td></tr>
+            <tr><td class="chat" style="padding:0 26px 19px">
+                <table role="presentation" cellpadding="0" cellspacing="0" width="100%">
+                    <tr><td width="92" style="padding:7px 0;font:bold 14px/20px Courier New,monospace;color:#00634d">BALANCE</td><td style="padding:7px 0;color:#254f43;font:15px/21px Arial,sans-serif">See what you owe</td></tr>
+                    <tr><td width="92" style="padding:7px 0;font:bold 14px/20px Courier New,monospace;color:#00634d">DUES</td><td style="padding:7px 0;color:#254f43;font:15px/21px Arial,sans-serif">Check unpaid months</td></tr>
+                    <tr><td width="92" style="padding:7px 0;font:bold 14px/20px Courier New,monospace;color:#00634d">RECEIPT</td><td style="padding:7px 0;color:#254f43;font:15px/21px Arial,sans-serif">Find your latest receipt</td></tr>
+                    <tr><td width="92" style="padding:7px 0;font:bold 14px/20px Courier New,monospace;color:#00634d">HELP</td><td style="padding:7px 0;color:#254f43;font:15px/21px Arial,sans-serif">See all commands</td></tr>
+                </table>
+            </td></tr>
+        </table>
+        <p style="margin:17px 0 24px;color:#49625c;font:14px/22px Arial,sans-serif">Use a private phone. Enter the verification code only on FamilyFund. Send the LINK message only in the FamilyFund chat. Never share either code with anyone else.</p>
+    </td></tr>
+    <tr><td class="pad" bgcolor="#f8faf9" style="border-top:1px solid #dceae5;padding:21px 38px 24px;color:#465f58;font:14px/21px Arial,sans-serif">Your free trial ends on {{.TrialEnd}}. No automatic charge is scheduled. If you don’t subscribe, your family returns to the Free plan.<br><br>You received this account update because you’re a verified administrator of {{.FamilyName}} on FamilyFund.</td></tr>
+</table>
+</td></tr>
+</table>
+</body>
+</html>

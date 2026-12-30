@@ -25,6 +25,14 @@ git archive origin/dev deployment |
 
 The server must report `x86_64`. The archive includes the shared Nginx rules for legacy links. The installer selects staging by default. Keep the private key on the workstation until you save it in GitHub. The deploy key accepts only the release command. Use your administrator key for server maintenance.
 
+## Trial welcome email
+
+Keep staging on `MAIL_MAILER=log`. Check the new migration and use a separate synthetic database with log capture for both verification orders, repeated dispatch and duplicate protection. Leave production history out of staging. Set `TRIAL_WELCOME_FROM` to the UTC rollout timestamp in RFC3339 format, restart the queue worker and run `./app trials:dispatch-welcomes --dry-run` from the release directory. Check the scheduler and worker. See the [production safeguards](PRODUCTION.md#trial-welcome-email) before promotion.
+
+## WhatsApp receipt reader
+
+Fresh installs include Tesseract with English data. On an existing Ubuntu host, install `sudo apt-get install --no-install-recommends tesseract-ocr tesseract-ocr-eng` once. Check `sudo -u familyfund-staging tesseract --list-langs` for `eng`. Exercise a synthetic receipt through the isolated queue before promotion. A missing reader falls back to manual entry.
+
 ## WhatsApp voice runtime
 
 The fresh server installer includes the offline speech engine. On an existing staging server, copy the reviewed deployment bundle as above, then run `sudo bash /root/ff-setup/deployment/setup-voice.sh staging`. Run this again when the renderer, model or requirements change. It checks the pinned wheels and [Piper LJSpeech model](https://huggingface.co/rhasspy/piper-voices/tree/b35e8d70c72a6e090b48d2886a80bce91d8a9593/en/en_US/ljspeech/medium), renders a sample as the staging user and sets `WHATSAPP_VOICE_DIR` to `/opt/familyfund-staging-voice/current` through systemd. The next deployment restarts the web and queue services with that setting.

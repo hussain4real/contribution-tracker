@@ -30,6 +30,18 @@ After switching families or when the context expires, start with a full question
 
 Attach your own JPG, PNG or PDF (up to 10 MB) with a caption such as `PROOF 4000`. You can also send “I just transferred ₦4,000” and attach the file when prompted. Check the amount, date, payment method and family. Once you confirm, FamilyFund shares the receipt with reviewing officers. Your balance changes only after approval. You can follow its status in **Payment Proofs**.
 
+For a transfer photo, you can have FamilyFund fill in the details.
+
+1. Caption your own JPG or PNG with `SCAN`. Send the exact `READ SC-…` text within ten minutes to allow FamilyFund to read this photo on its server. It sends no receipt image to an external AI provider.
+2. Check the family, amount and date against the original. This preview cannot verify that funds arrived. Type `CANCEL` if anything is wrong. For PDFs, unclear images or unsupported layouts, reattach the file with a caption like `PROOF 4000 2026-03-28`.
+3. Type the separate `CONFIRM TX-…` text within ten minutes to submit for officer review. A voice note cannot authorize either step.
+
+The reader accepts one completed bank transfer with a clear amount, a matching currency and a date such as “28 March 2026” or “2026-03-28”. It supports positive whole amounts, English labels, and images up to 8 megapixels and 6,000 pixels per side.
+
+## Check a contribution proof
+
+Send `PROOFS` for your five latest submissions in the selected family. Send `PROOF #42` with your own proof number to see its current status and any safe rejection note. Keep the # sign. Without it, `PROOF 42` starts a new draft for an amount of 42. You can also ask “Was my proof approved?” or “Why was my proof rejected?” For sensitive review notes, open **Payment Proofs** after signing in. These lookups never submit, approve or cancel a draft.
+
 ## Enable officer actions
 
 1. In your signed-in profile, check the family named in **WhatsApp Assistant**. Choose **Enable transactions** on a private device. Each family requires separate consent. This control appears only for eligible roles.
@@ -70,4 +82,4 @@ Each preview covers up to 20 recipients. Larger groups need individual previews.
 
 Typed commands such as `BALANCE` skip AI. The AI provider transcribes voice notes and may interpret questions in your own words or suggest a draft. It receives no receipt files or ledger query results. Voice notes use your family’s AI allowance. FamilyFund generates spoken summaries on its own server and sends the audio through WhatsApp.
 
-FamilyFund keeps private assistant messages out of the shared family inbox. For follow-ups, it keeps encrypted references to the topic, period, membership, selected member or receipt numbers and message time for up to five minutes. Each queued reminder carries a separate encrypted authorization for its recipient. Delivery history and the officer’s batch audit remain available. It does not save a transcript or recording to the ledger. Submitted proofs, approved records, audit entries and ordinary payment notifications follow the same visibility rules as in FamilyFund. Never share passwords, one-time login codes or card details in chat.
+FamilyFund keeps private assistant messages out of the shared family inbox. For follow-ups, it keeps encrypted references to the topic, period, membership, selected member, proof or receipt numbers and message time for up to five minutes. Each queued reminder carries a separate encrypted authorization for its recipient. Delivery history and the officer’s batch audit remain available. It does not save a transcript or recording to the ledger. Submitted proofs, approved records, audit entries and ordinary payment notifications follow the same visibility rules as in FamilyFund. Never share passwords, one-time login codes or card details in chat.
