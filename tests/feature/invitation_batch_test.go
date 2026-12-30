@@ -18,6 +18,7 @@ import (
 	"app/listeners"
 	"app/mails"
 	"app/models"
+	"app/notifications"
 	"app/plans"
 	"app/services"
 )
@@ -248,6 +249,55 @@ func TestInvitationBatchConvertsReservationsToUsageOnce(t *testing.T) {
 	}
 	if used, err := plans.WhatsAppMessagesThisMonth(ctx, f.family.ID); err != nil || used != 100 || len(f.api.Recorded()) != before+2 {
 		t.Fatalf("expected the two remaining sends exactly once, used %d messages: %v", used, err)
+	}
+}
+
+func TestInvitationBatchAndReminderShareOneQuotaAtTheLimit(t *testing.T) {
+	for _, rollback := range []bool{false, true} {
+		t.Run(fmt.Sprintf("rollback=%t", rollback), func(t *testing.T) {
+			f, queued := invitationOfficer(t)
+			c := f.client
+			ctx := c.Context()
+			recipient, _, due := f.reminderRecipient(t, "Reminder recipient", "15550100133")
+			useWhatsAppMessages(t, f, 97)
+			delivery := models.ContributionReminderDelivery{ContributionID: due.ID, ReminderType: "reminder", Channel: "whatsapp", Status: "queued"}
+			if err := model.Create(ctx, &delivery); err != nil {
+				t.Fatal(err)
+			}
+			path := "/f/" + f.family.Slug + "/family/invitations"
+			c.ActingAs(&f.user).From(path).PostJSON(path, map[string]any{"contacts": []string{"+15550100063", "+15550100064"}}).AssertRedirectBackWithoutErrors()
+			queued.AssertPushedTimes[listeners.SendInvitation](2)
+			if rollback {
+				// A rejected status change must leave exactly the original reminder reservation.
+				_, err := db.From(ctx).ExecContext(ctx, "CREATE TRIGGER reject_acceptance BEFORE UPDATE ON contribution_reminder_deliveries WHEN NEW.status = 'accepted' BEGIN SELECT RAISE(ABORT, 'test rollback'); END")
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			before := len(f.api.Recorded())
+			msg := notifications.NewContributionReminderNotification(due, f.family, "reminder").WhatsAppMessage(&recipient, 4000)
+			err := (notifications.SendContributionReminder{DeliveryID: delivery.ID}).SendWhatsApp(ctx, &recipient, f.family.ID, msg)
+			if (err != nil) != rollback {
+				t.Fatalf("unexpected reminder outcome: %v", err)
+			}
+			want, status := 100, "accepted"
+			if rollback {
+				want, status = 99, "queued"
+			}
+			c.AssertDatabaseHas("contribution_reminder_deliveries", db.Values{"id": delivery.ID, "status": status})
+			for _, job := range queued.Pushed[listeners.SendInvitation]() {
+				if err := job.Job.Handle(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+			used, err := plans.WhatsAppMessagesThisMonth(ctx, f.family.ID)
+			if err != nil || used != want || len(f.api.Recorded()) != before+3 {
+				t.Fatalf("expected a single reminder and two invitations, got %d provider calls and %d charged messages: %v", len(f.api.Recorded())-before, used, err)
+			}
+			if ok, err := plans.WhatsAppCapacity(ctx, &f.family, 1); err != nil || ok {
+				t.Fatalf("expected no additional capacity: %v, %v", ok, err)
+			}
+		})
 	}
 }
 

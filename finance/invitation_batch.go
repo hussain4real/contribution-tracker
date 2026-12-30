@@ -239,18 +239,3 @@ func finishQueuedInvitation(ctx context.Context, inv *models.FamilyInvitation, c
 		Update(ctx, db.Values{"delivery_status": status, "updated_at": date.Now(ctx).UTC()})
 	return err
 }
-
-// Replace the reservation with the outbound message atomically under the same lock as quota checks.
-func finishWhatsAppInvitation(ctx context.Context, inv *models.FamilyInvitation, row *models.WhatsAppMessage) error {
-	return db.Transaction(ctx, func(ctx context.Context) error {
-		if _, err := model.Query[models.Family]().WhereEq("id", inv.FamilyID).LockForUpdate().First(ctx); err != nil {
-			return err
-		}
-		if row != nil {
-			if err := model.Create(ctx, row); err != nil {
-				return err
-			}
-		}
-		return finishQueuedInvitation(ctx, inv, row != nil && row.WAMessageID != nil)
-	})
-}

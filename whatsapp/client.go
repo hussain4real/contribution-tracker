@@ -156,14 +156,16 @@ func (c *Client) Send(ctx context.Context, to string, message Message, familyID,
 		message.UserID = userID
 	}
 
-	result, row := c.postMessage(ctx, to, message)
+	result, row := c.PostMessage(ctx, to, message)
 	if err := model.Create(ctx, row); err != nil {
 		slog.WarnContext(ctx, "Failed to record outbound WhatsApp message", "error", err)
 	}
 	return result
 }
 
-func (c *Client) postMessage(ctx context.Context, to string, message Message) (SendResult, *models.WhatsAppMessage) {
+// PostMessage returns an unsaved delivery record when a caller needs to settle a reservation.
+// Use Send for messages without a reservation.
+func (c *Client) PostMessage(ctx context.Context, to string, message Message) (SendResult, *models.WhatsAppMessage) {
 	payload := message.ToPayload(to)
 	res := c.post(ctx, "messages", payload, message.private)
 
@@ -184,6 +186,22 @@ func (c *Client) postMessage(ctx context.Context, to string, message Message) (S
 		Error:       res.Error,
 		ErrorCode:   res.ErrorCode,
 	}, c.outboundMessage(ctx, to, message, payload, waMessageID, res)
+}
+
+// RecordReserved replaces a pending send with its usage under the same family lock as quota checks.
+func RecordReserved(ctx context.Context, row *models.WhatsAppMessage, settle func(context.Context) error) error {
+	if row == nil || row.FamilyID == nil {
+		return fmt.Errorf("reserved WhatsApp delivery requires a family")
+	}
+	return db.Transaction(ctx, func(ctx context.Context) error {
+		if _, err := model.Query[models.Family]().WhereEq("id", *row.FamilyID).LockForUpdate().First(ctx); err != nil {
+			return err
+		}
+		if err := model.Create(ctx, row); err != nil {
+			return err
+		}
+		return settle(ctx)
+	})
 }
 
 func (c *Client) SendTemplate(ctx context.Context, to, templateName string, bodyParams []string, languageCode string, familyID, userID *int64) SendResult {
@@ -212,7 +230,7 @@ func (c *Client) PostInvitation(ctx context.Context, familyID int64, to, familyN
 	// Invitation URLs are private. Count the send without copying the token into the family inbox.
 	message.private = true
 	message.FamilyID = &familyID
-	_, row := c.postMessage(ctx, NormalisePhone(to), message)
+	_, row := c.PostMessage(ctx, NormalisePhone(to), message)
 	return row
 }
 

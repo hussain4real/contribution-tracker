@@ -154,23 +154,34 @@ func (j SendContributionReminder) SendWhatsApp(ctx context.Context, member *mode
 	if wa == nil {
 		wa = whatsapp.NewClient()
 	}
-	uid := member.ID
-	res := wa.Send(ctx, whatsapp.NormalisePhone(*member.WhatsappPhone), msg, &familyID, &uid)
+	msg.FamilyID, msg.UserID = &familyID, &member.ID
+	res, row := wa.PostMessage(ctx, whatsapp.NormalisePhone(*member.WhatsappPhone), msg)
 	if !res.Success || res.WAMessageID == "" {
+		row.Status = "failed"
+		if err := model.Create(ctx, row); err != nil {
+			return err
+		}
 		msg := res.Error
 		if msg == "" {
 			msg = "No provider message ID was returned"
 		}
 		return fmt.Errorf("WhatsApp contribution reminder delivery failed: %s", msg)
 	}
-	_, err := db.Table("contribution_reminder_deliveries").WhereEq("id", j.DeliveryID).Update(ctx, db.Values{
-		"status":              "accepted",
-		"provider_message_id": res.WAMessageID,
-		"accepted_at":         now,
-		"failed_at":           nil,
-		"updated_at":          now,
+	err := whatsapp.RecordReserved(ctx, row, func(ctx context.Context) error {
+		_, err := db.Table("contribution_reminder_deliveries").WhereEq("id", j.DeliveryID).Update(ctx, db.Values{
+			"status":              "accepted",
+			"provider_message_id": res.WAMessageID,
+			"accepted_at":         now,
+			"failed_at":           nil,
+			"updated_at":          now,
+		})
+		return err
 	})
-	return err
+	if err != nil {
+		// The provider already accepted this reminder. Never retry the send on a bookkeeping error.
+		return queue.Fail(err)
+	}
+	return nil
 }
 
 func (j SendContributionReminder) Failed(ctx context.Context, _ error) error {

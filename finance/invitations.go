@@ -271,7 +271,12 @@ func DeliverInvitation(ctx context.Context, family *models.Family, inv *models.F
 	if inv.DeliveryMethod == enums.InvitationDeliveryMethodWhatsApp {
 		row := client.PostInvitation(ctx, family.ID, inv.Contact(), family.Name, inv.Role.Label(), acceptURL)
 		if inv.DeliveryStatus != nil {
-			return finishWhatsAppInvitation(ctx, inv, row)
+			if row == nil {
+				return finishQueuedInvitation(ctx, inv, false)
+			}
+			return whatsapp.RecordReserved(ctx, row, func(ctx context.Context) error {
+				return finishQueuedInvitation(ctx, inv, row.WAMessageID != nil)
+			})
 		}
 		if row != nil {
 			if err := model.Create(ctx, row); err != nil {
