@@ -202,14 +202,17 @@ export function WhatsAppAssistant({ userId, verified }: { userId: number; verifi
                     </p>
                     <ul className="list-disc space-y-1 pl-5 text-foreground marker:text-primary">
                         <li>“Am I up to date?”</li>
-                        <li>“When did I last pay?”</li>
+                        <li>“Help me write a gentle reminder for our group.”</li>
                         {state.linked && state.canPayOnline && <li>“How can I pay for March?”</li>}
                         {state.linked && state.canCheckPayments && <li>“Did my online payment go through?”</li>}
                         {state.linked && state.canViewCampaigns && <li>“What do we owe on our campaigns?”</li>}
                         {state.linked && state.canSubmitProof && <li>“Has my proof been approved?”</li>}
-                        {state.treasurer && <li>“How much did we collect this month?”</li>}
+                        {state.treasurer && <li>“How many of us chipped in this month?”</li>}
                     </ul>
-                    <p>For five minutes after an answer, you can follow up with “What about last month?”</p>
+                    <p>
+                        A draft stays in your chat. For up to five minutes, you can follow up on the same topic with
+                        “Make it shorter” or ask about a different month.
+                    </p>
                     <p>
                         Type or send a voice note up to 60 seconds (2 MB). Our AI provider transcribes recordings. Your
                         questions stay out of the family inbox. Always type transaction confirmations.
@@ -254,7 +257,7 @@ export function WhatsAppAssistant({ userId, verified }: { userId: number; verifi
                         </p>
                     ) : (
                         <p>
-                            Only link a private device. Our AI provider interprets questions written in your own words.
+                            Only link a private device. Our AI provider interprets your questions and can write replies.
                             Typed commands such as BALANCE skip AI. Replies count toward your family’s WhatsApp
                             allowance.
                         </p>

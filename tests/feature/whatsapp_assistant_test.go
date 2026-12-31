@@ -392,8 +392,8 @@ func TestWhatsAppAssistantAnswersOnlyOwnEffectiveLedger(t *testing.T) {
 	f.ai.AssertPrompted(func(req aitest.RecordedRequest) bool {
 		return req.Agent == agents.WhatsAppAssistantName && req.LastUserText() == "Have I paid for March 2026?"
 	})
-	f.ai.Respond(aitest.Structured(agents.WhatsAppQuestion{Intent: "help"}))
-	if got := f.send(t, "Record a payment for me"); !strings.Contains(got, "What do I owe?") {
+	f.ai.Respond(aitest.Structured(agents.WhatsAppQuestion{Intent: "chat", Reply: "Are you trying to submit proof of your own payment?"}))
+	if got := f.send(t, "Record a payment for me"); !strings.Contains(got, "submit proof") {
 		t.Fatal(got)
 	}
 	if count, err := db.Table("payment_batches").Count(c.Context()); err != nil || count != 3 {
