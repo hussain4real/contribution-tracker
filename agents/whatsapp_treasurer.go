@@ -100,6 +100,18 @@ func (m *WhatsAppMember) Welcome() string {
 	if m.members {
 		lines = append(lines, "• Who still owes this month?")
 	}
+	if a := m.Transactions; a.Enabled() {
+		if a.Invite {
+			lines = append(lines, "• Can you invite my sister?")
+		}
+		if a.Payment {
+			lines = append(lines, "• Please record 4000 in cash from Ada Okafor.")
+		}
+		if a.Remind {
+			lines = append(lines, "• Can you nudge everyone who still owes this month?")
+		}
+		lines = append(lines, "", "I’ll show a preview and wait for you to type the confirmation.")
+	}
 	lines = append(lines, "", "You can follow up with “What about February?” Send *HELP* for more examples and optional shortcuts.", "", "🔒 Keep passwords, PINs and card details out of chat.")
 	return strings.Join(lines, "\n")
 }
@@ -163,7 +175,7 @@ func (m *WhatsAppMember) treasurerInstructions() string {
 	if m.members {
 		allowed += "Use unpaid for who still owes or has not fully paid in one month. Use member for a single named person's contributions, copying their name verbatim without any possessive. "
 	}
-	return allowed + "Use help for any other family or member requests. Only use the listed intents."
+	return allowed + "Use help for other unsupported lookups. Follow the action instructions below for requests to make changes."
 }
 
 var treasurerPrefix = regexp.MustCompile("(?i)^/?(fund|summary|report|unpaid|member)(?:[[:space:]]|$)")

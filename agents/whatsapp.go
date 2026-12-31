@@ -57,12 +57,13 @@ func WhatsAppLabel(value string) string {
 }
 
 type WhatsAppQuestion struct {
-	Intent      string `json:"intent" ai:"enum=balance|dues|pay|campaigns|online_status|latest_online|payments|receipt|proofs|latest_proof|rejected_proof|fund|summary|unpaid|member|report|pending|follow_up|which_balance|clarify|submit_proof|record_payment|record_expense|transactions|help"`
+	Intent      string `json:"intent" ai:"enum=balance|dues|pay|campaigns|online_status|latest_online|payments|receipt|proofs|latest_proof|rejected_proof|fund|summary|unpaid|member|report|pending|follow_up|which_balance|clarify|invite|remind|remind_all|remind_previous|remind_scope|submit_proof|record_payment|payment_details|record_expense|transactions|help"`
 	Year        int    `json:"year" description:"Four-digit year, or 0 for all dates."`
 	Month       int    `json:"month" description:"Month 1 to 12, or 0 for all months."`
 	Receipt     int64  `json:"receipt" description:"Explicit receipt number, otherwise 0."`
-	Member      string `json:"member" description:"For a member enquiry or payment, copy the exact name as written. Otherwise use an empty string."`
+	Member      string `json:"member" description:"For a member enquiry, reminder to one named person or payment, copy the exact name as written. Otherwise use an empty string."`
 	Amount      string `json:"amount" description:"For a new payment, expense or proof only, copy the single numeric amount verbatim without a currency symbol. Otherwise empty."`
+	PaidOn      string `json:"paid_on" description:"For record_payment only, copy an explicit payment date verbatim, e.g. yesterday, 2026-03-12 or 12 March 2026. Otherwise empty."`
 	Description string `json:"description" description:"For a new expense only, copy the exact description from the message. Otherwise empty."`
 }
 
@@ -89,7 +90,7 @@ func (topic WhatsAppTopic) instructions() string {
 		return " The previous lookup was " + topic.Intent + period + ". Only use this context for a clear follow-up. " +
 			"Use follow_up for the same lookup in a different period, including a pronoun referring to that same member. " +
 			"Resolve relative periods from that lookup if explicitly referenced. For a different question about that period, choose its intent and copy the period. " +
-			"If a different person is named, use member with the exact new name. Never carry over a person to an action."
+			"If a different person is named, use member with the exact new name. Use remind_previous only for an explicit request to nudge that member or the unpaid list. Never carry over a name to a payment or invitation."
 	}
 	return ""
 }
@@ -131,10 +132,13 @@ func InterpretWhatsApp(ctx context.Context, member *WhatsAppMember, text string,
 		slog.WarnContext(ctx, "WhatsApp question classification unavailable")
 		return WhatsAppQuestion{Intent: "unavailable"}, nil
 	}
+	if question.PaidOn != "" && question.Intent != "record_payment" {
+		return WhatsAppQuestion{Intent: "clarify"}, nil
+	}
 	switch question.Intent {
 	case "help":
 		return WhatsAppQuestion{Intent: "welcome"}, nil
-	case "pay", "campaigns", "online_status", "latest_online", "proofs", "latest_proof", "rejected_proof", "pending", "follow_up":
+	case "pay", "campaigns", "online_status", "latest_online", "proofs", "latest_proof", "rejected_proof", "pending", "follow_up", "invite":
 		if question.Receipt != 0 || question.Amount != "" || question.Description != "" || question.Member != "" {
 			return WhatsAppQuestion{Intent: "clarify"}, nil
 		}
@@ -149,7 +153,7 @@ func InterpretWhatsApp(ctx context.Context, member *WhatsAppMember, text string,
 	if question.Intent == "member" && !nameInQuestion(question.Member, text) {
 		return WhatsAppQuestion{Intent: "invalid_member"}, nil
 	}
-	if question.Intent != "member" && question.Intent != "record_payment" && question.Member != "" {
+	if question.Intent != "member" && question.Intent != "remind" && question.Intent != "record_payment" && question.Intent != "payment_details" && question.Member != "" {
 		return WhatsAppQuestion{Intent: "help"}, nil
 	}
 	return question.withDefaultPeriod(now), nil
@@ -203,8 +207,8 @@ Return only the structured lookup or draft. Never answer, calculate, invent an I
 - pay: how to pay or open a payment link for my contributions. campaigns: my personal or household campaign balances and links. A request to pay never records a payment.
 - proofs: my submitted transfer proofs. latest_proof: status of my latest submission. rejected_proof: reason my proof was declined. A submitted proof is different from a posted receipt or an online checkout.
 - pending: list items awaiting the officer's review ("Is there anything waiting for me to approve?"). This is a read-only lookup. Use transactions if asked to actually approve or reject something.
-- clarify: multiple or unclear requests, missing context, or ambiguous references. help: guidance or unsupported requests, including switching families or sending reminders.
-Use year/month only for requested periods on balance, dues, payments, receipt, pay, summary, report, unpaid, member or follow_up. A month without a year defaults to this year. "Last month" means the previous calendar month. Don't supply names except for member and record_payment. ` +
+- clarify: multiple or unclear requests, missing context, or ambiguous references. help: guidance or unsupported requests, including switching families. Never turn negation or a status question into an action.
+Use year/month only for requested periods on balance, dues, payments, receipt, pay, summary, report, unpaid, member, reminders or follow_up. A month without a year defaults to this year. "Last month" means the previous calendar month. Don't supply names except for member, remind and record_payment. ` +
 		member.treasurerInstructions() + member.Transactions.instructions() + previous.instructions()
 	response, err := ai.AgentOf[WhatsAppQuestion](WhatsAppAssistantName).
 		Instructions(instructions).Timeout(12 * time.Second).Prompt(text).Run(ctx)

@@ -181,7 +181,7 @@ func (t *turn) route(ctx context.Context, now time.Time) error {
 		})
 		return err
 	case invitePrefix.MatchString(t.message.Text):
-		// A list of email addresses can exceed the question limit. INVITE never goes to the AI model.
+		// A local invitation list can exceed the limit for AI questions.
 		if utf8.RuneCountInString(t.message.Text) > 3000 {
 			t.reply = "✏️ *Shorten your invitation list*\n\nSend fewer contacts so you can review every destination before confirming."
 		} else {

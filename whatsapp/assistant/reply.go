@@ -32,6 +32,7 @@ type pendingReply struct {
 	CampaignPage                                          int
 	Receipts                                              []int64
 	VoiceDraft                                            *transactionInput
+	Invitation                                            *inviteRequest
 }
 
 func (t *turn) saveReply(ctx context.Context) error {
@@ -183,10 +184,28 @@ func (p *pendingReply) answer(ctx context.Context, member *agents.WhatsAppMember
 	if action, ok := suggestedAction(*p.Question, message, member.Family.Currency); ok {
 		return transaction(action)
 	}
-	if p.Question.Intent == "remind" || p.Question.Intent == "remind_all" || p.Question.Intent == "remind_scope" {
+	if p.Question.Intent == "remind" || p.Question.Intent == "remind_all" || p.Question.Intent == "remind_scope" || p.Question.Intent == "remind_period" {
 		return p.reminderAnswer(ctx, member, message)
 	}
 	switch p.Question.Intent {
+	case "invite":
+		if message.Type != "text" {
+			return agents.WhatsAppAnswer{Text: typeInvitation}, nil
+		}
+		if p.Invitation != nil {
+			return transaction(transactionInput{Kind: "invite", Invitation: *p.Invitation})
+		}
+		reply := agents.WhatsAppAnswer{Text: invitationHelp(ctx, member, 0)}
+		if member.Transactions.Enabled() && member.Transactions.Invite {
+			reply.Text = "👥 *Who would you like to invite?*\n\nReply with their number or email, or share up to 20 contact cards. The default role is *Member*. I’ll show a preview before sending."
+			if member.Transactions.InviteOfficers {
+				reply.Text += " For a different role, include “as admin” or “as financial secretary” after the number or email."
+			}
+			reply.FollowUp = "invite_contact"
+		}
+		return reply, nil
+	case "invite_help":
+		return agents.WhatsAppAnswer{Text: invitationHelp(ctx, member, 0)}, nil
 	case "online_status", "latest_online", "which_status":
 		return p.onlineStatus(ctx, member)
 	case "campaigns":
