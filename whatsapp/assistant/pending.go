@@ -11,16 +11,28 @@ import (
 	"app/expenses"
 )
 
-func pendingReviews(ctx context.Context, m *agents.WhatsAppMember) (string, error) {
+func pendingReviews(ctx context.Context, m *agents.WhatsAppMember, kind string) (string, error) {
 	a := m.Transactions
-	if !a.ReviewProof && !a.Requests && !a.Decide {
+	proofsAllowed := a.ReviewProof && kind != "pending_expenses"
+	expensesAllowed := (a.Requests || a.Decide) && kind != "pending_proofs" && kind != "campaign_review"
+	if !proofsAllowed && !expensesAllowed {
 		return restricted, nil
 	}
 	if !a.Enabled() {
 		return transactionHelp(ctx, m), nil
 	}
+	if kind == "campaign_review" {
+		if !m.CanViewCampaigns {
+			return restricted, nil
+		}
+		link, err := urls.Route(ctx, "payment-proofs.index", m.Family.Slug)
+		if err != nil {
+			return "", err
+		}
+		return "📎 *Review campaign proofs in FamilyFund*\n\nSign in to check the receipt and campaign allocation before deciding.\n" + link, nil
+	}
 	var lines []string
-	if a.ReviewProof {
+	if proofsAllowed {
 		proofs, err := openProofs(m).With("membership.user").OrderBy("id").Limit(5).Get(ctx)
 		if err != nil {
 			return "", err
@@ -37,10 +49,10 @@ func pendingReviews(ctx context.Context, m *agents.WhatsAppMember) (string, erro
 				}
 				lines = append(lines, fmt.Sprintf("• #%d · %s · %s · %s", proof.ID, shortLabel(proof.Membership.DisplayName()), m.Money(proof.Amount), proof.PaidAt.Format("2 Jan 2006")))
 			}
-			lines = append(lines, fmt.Sprintf("Send *APPROVE PROOF %d* to review or *REJECT PROOF %d* with a reason.\n%s", proofs[0].ID, proofs[0].ID, link))
+			lines = append(lines, fmt.Sprintf("Try “Show me payment proof #%d” to inspect it. Use *APPROVE PROOF %d* or *REJECT PROOF %d* with a reason.\n%s", proofs[0].ID, proofs[0].ID, proofs[0].ID, link))
 		}
 	}
-	if a.Requests || a.Decide {
+	if expensesAllowed {
 		requests, err := openRequests(m).WhereNotNull("requested_by").With("approvals").OrderBy("id").Limit(5).Get(ctx)
 		if err != nil {
 			return "", err
@@ -78,13 +90,13 @@ func pendingReviews(ctx context.Context, m *agents.WhatsAppMember) (string, erro
 				}
 				lines = append(lines, fmt.Sprintf("• #%d · %s · %s · %d/%d approvals\n%s", r.ID, shortLabel(r.Description), m.Money(r.Amount), count, required, hint))
 			}
-			lines = append(lines, link)
+			lines = append(lines, fmt.Sprintf("Try “Show me expense request #%d” for details.", requests[0].ID), link)
 		}
 	}
 	if len(lines) == 0 {
-		return "✅ *Nothing pending* · No items are waiting in your queue.", nil
+		return "✅ *Nothing pending* · No open items match that request.", nil
 	}
-	return strings.Join(lines, "\n") + "\n\nShowing up to five of each. Open FamilyFund for the full list.", nil
+	return strings.Join(lines, "\n") + "\n\nShowing up to five per category. Open FamilyFund for the full list.", nil
 }
 
 func shortLabel(value string) string {

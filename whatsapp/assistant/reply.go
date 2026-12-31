@@ -29,6 +29,7 @@ type pendingReply struct {
 	Question                                              *agents.WhatsAppQuestion
 	Guard                                                 *transactionGuard
 	SpeechID, SubjectID, ProofID, ObligationID, AttemptID int64
+	ReviewID, ReviewGrantID                               int64
 	CampaignPage                                          int
 	Receipts                                              []int64
 	VoiceDraft                                            *transactionInput
@@ -188,6 +189,12 @@ func (p *pendingReply) answer(ctx context.Context, member *agents.WhatsAppMember
 		return p.reminderAnswer(ctx, member, message)
 	}
 	switch p.Question.Intent {
+	case "typed_action":
+		return agents.WhatsAppAnswer{Text: typedAction}, nil
+	case "review_help":
+		return agents.WhatsAppAnswer{Text: reviewHint}, nil
+	case "review_proof", "review_expense", "approve_proof", "reject_proof", "approve_expense", "reject_expense", "post_expense":
+		return p.officerReview(ctx, member, message)
 	case "invite":
 		if message.Type != "text" {
 			return agents.WhatsAppAnswer{Text: typeInvitation}, nil

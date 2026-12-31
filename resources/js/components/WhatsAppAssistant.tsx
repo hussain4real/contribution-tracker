@@ -18,6 +18,9 @@ interface LinkStatus {
     canRemind: boolean;
     canInvite: boolean;
     canRecordPayment: boolean;
+    canRecordExpense: boolean;
+    canApproveExpense: boolean;
+    canReviewProof: boolean;
     canTransact: boolean;
     transactionsEnabled: boolean;
     spokenReplies: boolean;
@@ -350,12 +353,26 @@ export function WhatsAppAssistant({ userId, verified }: { userId: number; verifi
                     </p>
                     {state.canTransact && (
                         <>
-                            {(state.canInvite || state.canRecordPayment || state.canRemind) && (
+                            {(state.canInvite ||
+                                state.canRecordPayment ||
+                                state.canRemind ||
+                                state.canRecordExpense ||
+                                state.canApproveExpense ||
+                                state.canReviewProof) && (
                                 <ul className="list-disc space-y-1 pl-5 marker:text-muted-foreground">
                                     {state.canInvite && <li>“Can you invite my sister?”</li>}
                                     {state.canRecordPayment && <li>“Please log 4000 in cash from Ada Okafor.”</li>}
                                     {state.canRemind && <li>“Nudge everyone who still owes this month.”</li>}
+                                    {state.canRecordExpense && <li>“Log 1500 for transport yesterday.”</li>}
+                                    {state.canApproveExpense && <li>“Please approve expense request #7.”</li>}
+                                    {state.canReviewProof && <li>“Which payment proofs need my review?”</li>}
                                 </ul>
+                            )}
+                            {(state.canReviewProof || state.canApproveExpense) && (
+                                <p className="text-muted-foreground">
+                                    Ask “What’s waiting for review?” for item numbers. Type decisions in the chat.
+                                    {state.canReviewProof && ' Sign in to check the receipt before approving a proof.'}
+                                </p>
                             )}
                             {state.canInvite && (
                                 <p className="text-muted-foreground">

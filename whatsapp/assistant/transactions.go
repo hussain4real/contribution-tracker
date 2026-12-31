@@ -136,6 +136,14 @@ func (p *pendingReply) transaction(ctx context.Context, member *agents.WhatsAppM
 	switch in.Kind {
 	case "invite_help":
 		return invitationHelp(ctx, member, in.Invitation.InvalidContact), nil
+	case "expense_details":
+		if !member.Transactions.Expense {
+			return restricted, nil
+		}
+		if !member.Transactions.Enabled() {
+			return transactionHelp(ctx, member), nil
+		}
+		return "🧾 *What did you spend and what was it for?*\n\nInclude one whole amount, the purpose and, if needed, the date. Try “We spent 1500 on transport yesterday. Please log it.” I’ll show you what happens before you confirm.", nil
 	case "payment_details":
 		if !member.Transactions.Payment {
 			return restricted, nil
@@ -164,8 +172,8 @@ func (p *pendingReply) transaction(ctx context.Context, member *agents.WhatsAppM
 		return fileHint, nil
 	case "transactions":
 		return transactionHelp(ctx, member), nil
-	case "pending":
-		return pendingReviews(ctx, member)
+	case "pending", "pending_proofs", "pending_expenses", "campaign_review":
+		return pendingReviews(ctx, member, in.Kind)
 	}
 	// Download outside row locks. Recheck the exact draft after reacquiring the link.
 	file, err := p.uploadProof(ctx, member, msg, in)

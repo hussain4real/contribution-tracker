@@ -37,11 +37,16 @@ func prepare(ctx context.Context, m *agents.WhatsAppMember, in transactionInput)
 		return in.Invitation.preview(ctx, m)
 	case "remind":
 		return reminderPreview(ctx, m, in)
-	case "approve_proof", "reject_proof":
+	case "review_proof", "approve_proof", "reject_proof":
 		if !a.ReviewProof {
 			return review{}, refusal(restricted)
 		}
 		return proofReview(ctx, m, in)
+	case "review_expense":
+		if !a.Decide && !a.Requests {
+			return review{}, refusal(restricted)
+		}
+		return requestReview(ctx, m, in)
 	case "approve_expense", "reject_expense", "post_expense":
 		if (in.Kind == "post_expense" && !a.Requests) || (in.Kind != "post_expense" && !a.Decide) {
 			return review{}, refusal(restricted)
