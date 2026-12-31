@@ -17,6 +17,7 @@ interface LinkStatus {
     canViewCampaigns: boolean;
     canRemind: boolean;
     canInvite: boolean;
+    canRecordPayment: boolean;
     canTransact: boolean;
     transactionsEnabled: boolean;
     spokenReplies: boolean;
@@ -337,30 +338,37 @@ export function WhatsAppAssistant({ userId, verified }: { userId: number; verifi
                             </>
                         ) : state.transactionsEnabled ? (
                             <>
-                                Send <strong>TRANSACTIONS</strong> in WhatsApp to see your options for{' '}
-                                <strong>{state.family}</strong>. Turning this off cancels your pending confirmation.
+                                Message FamilyFund privately on WhatsApp to manage <strong>{state.family}</strong>.
+                                Turning transactions off cancels your pending confirmation.
                             </>
                         ) : (
                             <>
-                                Allow this WhatsApp number to record payments, expenses or approvals for{' '}
-                                <strong>{state.family}</strong> within your role. Only enable this on a private device.
-                            </>
-                        )}{' '}
-                        {state.canInvite && (
-                            <>
-                                Share up to 20 contacts together or send <strong>INVITE</strong> followed by numbers or
-                                emails separated by commas. Check the country codes and the role before confirming.
-                                Everyone defaults to Member.{' '}
+                                Allow officer actions for <strong>{state.family}</strong> within your role. Only enable
+                                this on a private device.
                             </>
                         )}
-                        {state.canRemind && (
-                            <>
-                                Send <strong>REMIND</strong> to preview WhatsApp contribution reminders. Check each
-                                recipient and balance before sending.{' '}
-                            </>
-                        )}
-                        {state.canTransact && 'Type the confirmation within 10 minutes or send CANCEL.'}
                     </p>
+                    {state.canTransact && (
+                        <>
+                            {(state.canInvite || state.canRecordPayment || state.canRemind) && (
+                                <ul className="list-disc space-y-1 pl-5 marker:text-muted-foreground">
+                                    {state.canInvite && <li>“Can you invite my sister?”</li>}
+                                    {state.canRecordPayment && <li>“Please log 4000 in cash from Ada Okafor.”</li>}
+                                    {state.canRemind && <li>“Nudge everyone who still owes this month.”</li>}
+                                </ul>
+                            )}
+                            {state.canInvite && (
+                                <p className="text-muted-foreground">
+                                    Type an email or number, or share up to 20 contacts. Check each country code. The
+                                    default role is Member.
+                                </p>
+                            )}
+                            <p className="text-muted-foreground">
+                                Review each preview, then type the exact confirmation within 10 minutes or send{' '}
+                                <strong>CANCEL</strong>. Send <strong>TRANSACTIONS</strong> for all options.
+                            </p>
+                        </>
+                    )}
                     <Button
                         size="sm"
                         variant="outline"

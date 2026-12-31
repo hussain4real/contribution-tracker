@@ -23,8 +23,9 @@ import (
 )
 
 const (
-	voiceHint   = "🎙️ *Please record a short voice note*\n\nUse the WhatsApp microphone for one question, up to 60 seconds and 2 MB. You can also type your question or send *HELP*."
-	typedAction = "⌨️ *Please type that action*\n\nFor your privacy, type account commands, approvals and the exact confirmation shown in your preview. A voice note can’t confirm a transaction."
+	typeInvitation = "⌨️ *Type your invitation*\n\nType “Please invite” with a number or email in this chat, or share up to 20 contact cards together. Check each destination before confirming."
+	voiceHint      = "🎙️ *Please record a short voice note*\n\nUse the WhatsApp microphone for one question, up to 60 seconds and 2 MB. You can also type your question or send *HELP*."
+	typedAction    = "⌨️ *Please type that action*\n\nFor your privacy, type account commands, approvals and the exact confirmation shown in your preview. A voice note can’t confirm a transaction."
 )
 
 var typedOnly = regexp.MustCompile(`(?i)\b(?:confirm(?:ation)?|approve|reject|post|cancel|unlink|switch|human|scan|read sc[ -]|tx[ -])\b|^/?(?:link|families)\b`)
@@ -67,7 +68,7 @@ func (p *pendingReply) interpretVoice(ctx context.Context, member *agents.WhatsA
 		p.Notice = typedAction
 		return nil
 	case invitationMention.MatchString(text):
-		p.Notice = "⌨️ *Type your invitation*\n\nSend *INVITE* with numbers or emails separated by commas, or share up to 20 contact cards together. Check each destination before confirming."
+		p.Notice = typeInvitation
 		return nil
 	case agents.SensitiveWhatsAppInput(text):
 		p.Question = &agents.WhatsAppQuestion{Intent: "privacy"}

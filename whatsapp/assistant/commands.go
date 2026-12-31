@@ -41,6 +41,13 @@ var (
 	differentAmount     = regexp.MustCompile(`(?i)(?:[-−+/]\s*[\p{Sc}]?\s*[0-9]|(?:^|\s)[.,][0-9]|[0-9](?:[\p{L}/]|\s*%)|\b(?:minus|negative|hundred|thousand|million|kobo|cents?|percent|dollars?|pounds?|euros?)\b)`)
 	currencyMarker      = regexp.MustCompile(`(?i)\p{Sc}|\b(?:ngn|naira|usd|qar|eur|gbp|ghs|kes|cad|aud|aed|zar|sar|inr)\b`)
 	cashMention         = regexp.MustCompile(`(?i)\bcash\b`)
+	transferMention     = regexp.MustCompile(`(?i)\b(?:transfer(?:red)?|bank|wired)\b`)
+	unsupportedMethod   = regexp.MustCompile(`(?i)\b(?:card|paystack|cheque|check payment|crypto|pos|autopay|online|paypal)\b`)
+	unclearAction       = regexp.MustCompile(`(?i)\b(?:except|apart from|excluding|exclude|instead|not|(?:don|didn|won|wouldn|shouldn|can)['’]t|never|cancel|undo|reverse|already|pretend|example|hypothetical|if)\b|^(?:did|has|have|was|were|when|what|why|how much|is|are)\b`)
+	paymentSentence     = regexp.MustCompile(`(?i)^payment\s+(?:from|of|received|for|came|by|made|was|just|in)\b`)
+	unclearPaymentDate  = regexp.MustCompile(`(?i)\b(?:before|after|ago|since|earlier than|prior to|backdate by)\b`)
+	todayMention        = regexp.MustCompile(`(?i)\btoday\b`)
+	paymentCurrency     = regexp.MustCompile(`(?i)\b([a-z]+)[0-9]`)
 	amountPattern       = regexp.MustCompile(`^(?:[1-9][0-9]{0,8}|[1-9][0-9]{0,2}(?:,[0-9]{3}){1,2})(?:\.00)?$`)
 	datePattern         = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
 	scanPermission      = regexp.MustCompile(`(?i)^/?read[ \t]+(sc-[a-z2-7]{8})$`)
@@ -55,7 +62,7 @@ func privateTransaction(m whatsapp.Inbound) bool {
 	}
 	for _, raw := range []string{m.Text, m.Caption} {
 		text := strings.TrimSpace(raw)
-		if invitationMention.MatchString(text) || privateCampaign.MatchString(text) || privateStatus.MatchString(text) || privatePayment.MatchString(text) ||
+		if invitationMention.MatchString(text) || privateActionRequest(text) || privateCampaign.MatchString(text) || privateStatus.MatchString(text) || privatePayment.MatchString(text) ||
 			privateProof.MatchString(text) || reminderCommand.MatchString(text) || privateAction.MatchString(text) || confirmationMention.MatchString(text) {
 			return true
 		}
@@ -84,8 +91,14 @@ func amount(text, currency string) int64 {
 // Confirmation is parsed exclusively from the sender's entire text, never a caption or AI result.
 func transactionCommand(m whatsapp.Inbound, currency, country string) (transactionInput, bool) {
 	invalid := transactionInput{Kind: "invalid"}
-	if m.Type == "contacts" || (m.Type == "text" && invitationMention.MatchString(m.Text)) {
+	if m.Type == "contacts" {
 		return invitationCommand(m, country), true
+	}
+	if m.Type == "text" && invitePrefix.MatchString(m.Text) {
+		action := invitationCommand(m, country)
+		if action.Kind == "invite" || strings.HasPrefix(m.Text, "INVITE ") || strings.HasPrefix(m.Text, "/") {
+			return action, true
+		}
 	}
 	text := m.Text
 	media := m.Type == "image" || m.Type == "document"
@@ -174,6 +187,9 @@ func transactionCommand(m whatsapp.Inbound, currency, country string) (transacti
 		if !media && obligationID == 0 && len(args) > 0 && !strings.EqualFold(args[0], currency) && agents.WhatsAppProse(text) {
 			return transactionInput{}, false
 		}
+		if !media && kind == "payment" && paymentSentence.MatchString(text) {
+			return transactionInput{}, false
+		}
 		if kind == "payment" && len(args) > 0 && (strings.EqualFold(strings.TrimRight(args[0], ".?!"), "link") || strings.EqualFold(strings.TrimRight(args[0], ".?!"), "status")) {
 			return transactionInput{}, false
 		}
@@ -227,7 +243,7 @@ func suggestedAction(q agents.WhatsAppQuestion, m whatsapp.Inbound, currency str
 	in := transactionInput{Day: m.SentAt.UTC().Format(time.DateOnly)}
 	invalid := transactionInput{Kind: "invalid"}
 	switch q.Intent {
-	case "transactions", "pending", "campaign_proof_help":
+	case "transactions", "pending", "campaign_proof_help", "payment_details":
 		return transactionInput{Kind: q.Intent}, true
 	case "submit_proof":
 		in.Kind = "proof"
@@ -245,15 +261,34 @@ func suggestedAction(q agents.WhatsAppQuestion, m whatsapp.Inbound, currency str
 	}
 	// The provider cannot supply a different amount, invent a name or infer a date.
 	text := strings.Join(strings.Fields(m.Text), " ")
+	if in.Kind == "payment" {
+		if q.Description != "" || unclearAction.MatchString(text) || unclearPaymentDate.MatchString(text) ||
+			unsupportedMethod.MatchString(text) || (cashMention.MatchString(text) && transferMention.MatchString(text)) {
+			return invalid, true
+		}
+		if in.Detail == "" || q.Amount == "" {
+			return transactionInput{Kind: "payment_details"}, true
+		}
+		if q.PaidOn != "" {
+			var ok bool
+			in.Day, text, ok = paymentDay(text, q.PaidOn, m.SentAt)
+			if !ok || todayMention.MatchString(text) {
+				return invalid, true
+			}
+		}
+		if unit := paymentCurrency.FindStringSubmatch(text); unit != nil && !matchesCurrency(unit[1], currency) {
+			return invalid, true
+		}
+	}
 	numbers := digits.FindAllString(text, -1)
-	if len(numbers) != 1 || numbers[0] != q.Amount || q.Year != 0 || q.Month != 0 || q.Receipt != 0 ||
+	if len(numbers) != 1 || (in.Kind != "payment" && numbers[0] != q.Amount) || q.Year != 0 || q.Month != 0 || q.Receipt != 0 ||
 		otherDate.MatchString(text) || differentAmount.MatchString(text) || !sameCurrency(text, currency) ||
 		strings.ContainsAny(m.Text, "\n\r;") ||
 		(in.Kind != "proof" && !exactPhrase(text, in.Detail)) {
 		return invalid, true
 	}
-	in.Amount = amount(q.Amount, currency)
-	if in.Amount == 0 {
+	in.Amount = amount(numbers[0], currency)
+	if in.Amount == 0 || !amountPattern.MatchString(q.Amount) || amount(q.Amount, currency) != in.Amount {
 		return invalid, true
 	}
 	if in.Kind != "expense" {
@@ -265,17 +300,53 @@ func suggestedAction(q agents.WhatsAppQuestion, m whatsapp.Inbound, currency str
 	return in, true
 }
 
+// Resolve a quoted date from the message itself. The classifier cannot supply an inferred posting date.
+func paymentDay(text, phrase string, sent time.Time) (string, string, bool) {
+	phrase = strings.TrimSpace(phrase)
+	if phrase == "" || len(phrase) > 32 {
+		return "", "", false
+	}
+	marker := regexp.MustCompile(`(?i)\b` + regexp.QuoteMeta(phrase) + `\b`)
+	if len(marker.FindAllStringIndex(text, 2)) != 1 {
+		return "", "", false
+	}
+	day := sent.UTC()
+	switch strings.ToLower(phrase) {
+	case "today":
+	case "yesterday":
+		day = day.AddDate(0, 0, -1)
+	default:
+		var err error
+		for _, layout := range []string{time.DateOnly, "2 January 2006", "2 Jan 2006", "January 2, 2006", "Jan 2, 2006"} {
+			day, err = time.Parse(layout, phrase)
+			if err == nil {
+				break
+			}
+		}
+		if err != nil || day.After(sent) {
+			return "", "", false
+		}
+	}
+	return day.Format(time.DateOnly), marker.ReplaceAllString(text, " "), true
+}
+
 func sameCurrency(text, currency string) bool {
 	for _, marker := range currencyMarker.FindAllString(text, -1) {
-		if strings.EqualFold(marker, currency) {
-			continue
+		if !matchesCurrency(marker, currency) {
+			return false
 		}
-		if (strings.EqualFold(currency, "NGN") || currency == "₦") && (marker == "₦" || strings.EqualFold(marker, "naira") || strings.EqualFold(marker, "NGN")) {
-			continue
-		}
-		return false
 	}
 	return true
+}
+
+func matchesCurrency(marker, currency string) bool {
+	if strings.EqualFold(currency, "NGN") || currency == "₦" {
+		switch strings.ToUpper(marker) {
+		case "₦", "N", "NAIRA", "NGN":
+			return true
+		}
+	}
+	return strings.EqualFold(marker, currency)
 }
 
 func exactPhrase(text, phrase string) bool {
@@ -301,13 +372,13 @@ func transactionHelp(ctx context.Context, m *agents.WhatsAppMember) string {
 	}
 	if a.Enabled() {
 		if a.Invite {
-			lines = append(lines, "\n👥 *Invite family members*\nShare up to 20 contact cards together or type *INVITE* followed by numbers or emails separated by commas. Check the full numbers before confirming. The default role is Member.")
+			lines = append(lines, "\n👥 *Invite family members*\n“Can you invite my sister?” Reply with a number or email, or share up to 20 contacts. You can also type *INVITE* followed by a list. Check the country codes and role. Everyone defaults to Member.")
 		}
 		if a.Remind {
-			lines = append(lines, "\n🔔 *Preview WhatsApp reminders*\n*REMIND 2026-03* for unpaid members or *REMIND Ada Okafor 2026-03* for one person. After *UNPAID*, try “Remind them”. Check the recipients and balances, then type the confirmation to queue each message.")
+			lines = append(lines, "\n🔔 *Preview WhatsApp reminders*\n“Please nudge Ada Okafor about March 2026” or “Follow up with everyone who owes this month.” After an unpaid list, try “Remind them”. Check the recipients and balances. Shortcuts include *REMIND 2026-03* and *REMIND Ada Okafor 2026-03*.")
 		}
 		if a.Payment {
-			lines = append(lines, "\n💳 *Record a payment*\n*PAYMENT 4000 Ada Okafor* or *PAYMENT 4000 2026-03-01 CASH Ada Okafor*. Check the payment allocation before confirming.")
+			lines = append(lines, "\n💳 *Record a payment*\n“Please record 4000 in cash from Ada Okafor yesterday.” Check the name, method, date and allocation. You can also type *PAYMENT 4000 Ada Okafor* or *PAYMENT 4000 2026-03-01 CASH Ada Okafor*.")
 		}
 		if a.Expense {
 			lines = append(lines, "\n🧾 *Record an expense*\n*EXPENSE 1500 Transport* or *EXPENSE 1500 2026-03-01 Transport*. Family approval rules apply.")

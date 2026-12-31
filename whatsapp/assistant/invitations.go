@@ -28,7 +28,7 @@ var (
 	invitationMention = regexp.MustCompile(`(?i)\b(?:invite|inviting|invitations?)\b`)
 	invitePrefix      = regexp.MustCompile(`(?i)^/?(?:(?:please|can you|could you|i want to|help me) )?(?:invite|send (?:an? )?invit(?:e|ation) to)[ \t\n]+`)
 	inviteRole        = regexp.MustCompile(`(?i) as (?:an? )?(member|admin|administrator|financial[ _-]secretary)$`)
-	inviteSeparator   = regexp.MustCompile(`[,;][ \t]*\n?|\n`)
+	inviteSeparator   = regexp.MustCompile(`(?i)[,;][ \t]*\n?|\n|[ \t]+and[ \t]+`)
 	inviteName        = regexp.MustCompile(`^[\pL\pM'’ .-]{1,80}$`)
 	roleOrGroup       = regexp.MustCompile(`(?i)\b(?:as|admin|administrator|secretary|and|or|except|not|everyone|all)\b`)
 )
@@ -68,7 +68,7 @@ func invitationCommand(msg whatsapp.Inbound, country string) transactionInput {
 		if !invitePrefix.MatchString(text) {
 			return help
 		}
-		text = strings.TrimSuffix(invitePrefix.ReplaceAllString(text, ""), "?")
+		text = strings.TrimRight(invitePrefix.ReplaceAllString(text, ""), "?.!")
 		if role := inviteRole.FindStringSubmatch(text); role != nil {
 			switch strings.ToLower(role[1]) {
 			case "admin", "administrator":
@@ -122,7 +122,7 @@ func typedInvitationContact(text, country string) string {
 		}
 		contact = finance.LocalInvitationPhone(text[start:], country)
 	}
-	if name != "" && (!inviteName.MatchString(name) || roleOrGroup.MatchString(name) || !strings.HasSuffix(name, " ")) {
+	if name != "" && (!inviteName.MatchString(name) || roleOrGroup.MatchString(name) || unclearAction.MatchString(name) || !strings.HasSuffix(name, " ")) {
 		return ""
 	}
 	return contact
@@ -133,9 +133,9 @@ func invitationHelp(ctx context.Context, m *agents.WhatsAppMember, invalid int) 
 		return restricted
 	}
 	if !m.Transactions.Enabled() {
-		return "🔒 *Invitations are off*\n\nChoose *Enable transactions* for this family in your profile, then send *INVITE*.\n" + urls.To(ctx, "/settings/profile")
+		return "🔒 *Invitations are off*\n\nChoose *Enable transactions* for this family in your profile, then ask me to invite someone.\n" + urls.To(ctx, "/settings/profile")
 	}
-	help := "👥 *Invite family members*\n\nShare up to 20 contacts together, each with a single number or email. Or type *INVITE* followed by numbers or emails separated by commas.\n\n• *INVITE +2348012345678, ada@example.com*\n\nCheck each suggested country code. Use + and the country code for a different country. The default role is *Member*. Assign tiers later."
+	help := "👥 *Invite family members*\n\nShare up to 20 contacts together, each with a single number or email. You can also ask “Please invite +2348012345678 and ada@example.com”.\n\nCheck each suggested country code. Use + and the country code for a different country. The default role is *Member*. Assign tiers later."
 	if invalid > 0 {
 		help = fmt.Sprintf("✏️ *Check contact %d*\nUse one clear number with its country code or an email address for this person, then resend the list.\n\n", invalid) + help
 	}

@@ -71,11 +71,14 @@ var (
 
 func (p *pendingReply) interpret(ctx context.Context, member *agents.WhatsAppMember, msg whatsapp.Inbound) (agents.WhatsAppQuestion, error) {
 	text := strings.ToLower(strings.Join(strings.Fields(strings.TrimRight(msg.Text, ".?!")), " "))
+	topic := p.recentTopic(ctx, msg.SentAt)
+	if question, handled, err := p.contactQuestion(ctx, member, msg, topic); handled {
+		return question, err
+	}
 	if agents.SensitiveWhatsAppInput(msg.Text) && !proofCommand.MatchString(text) && !campaignItem.MatchString(text) && !statusNumber.MatchString(text) {
 		return agents.InterpretWhatsApp(ctx, member, msg.Text, agents.WhatsAppTopic{})
 	}
 	now := date.Now(ctx).UTC()
-	topic := p.recentTopic(ctx, msg.SentAt)
 	if q, ok := p.paymentQuestion(text, topic, now); ok {
 		return q, nil
 	}
@@ -119,12 +122,16 @@ func (p *pendingReply) interpret(ctx context.Context, member *agents.WhatsAppMem
 				return q, nil
 			}
 		}
-		if match := anotherMember.FindStringSubmatch(text); match != nil && looksLikeName(match[1]) {
+		if match := anotherMember.FindStringSubmatch(text); match != nil && looksLikeName(match[1]) && !privateOfficerRequest.MatchString(text) {
 			q.Intent, q.Member = "member", match[1]
 			return q, nil
 		}
 	case "member_name", "remind_name":
-		if looksLikeName(text) {
+		if topic.Intent == "remind_name" && (text == "everyone" || text == "everyone who owes" || text == "all unpaid members") {
+			q.Intent = "remind_all"
+			return q, nil
+		}
+		if looksLikeName(text) && !privateOfficerRequest.MatchString(text) {
 			q.Intent, q.Member = strings.TrimSuffix(topic.Intent, "_name"), text
 			return q, nil
 		}
@@ -144,6 +151,8 @@ func (p *pendingReply) interpret(ctx context.Context, member *agents.WhatsAppMem
 		return agents.WhatsAppQuestion{}, err
 	}
 	switch question.Intent {
+	case "remind", "remind_all", "remind_previous", "remind_scope":
+		return p.suggestedReminder(text, question, topic, now), nil
 	case "follow_up":
 		return p.repeatLookup(topic, question), nil
 	case "proofs", "latest_proof", "rejected_proof":

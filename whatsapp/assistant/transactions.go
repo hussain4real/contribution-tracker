@@ -31,7 +31,7 @@ const (
 	restricted       = "🔒 *Access restricted*\n\nThat action isn’t available for your role or plan in this family. Send *HELP* for your commands."
 	noDraft          = "⌛ *No matching confirmation*\n\nCheck the code in your latest preview. If it expired or was already used, check your records before starting again."
 	changed          = "🔄 *Please review again*\n\nThe details or permissions changed. Nothing was posted. Start again for an updated preview."
-	invalidInput     = "✏️ *Check the details*\n\nSend *TRANSACTIONS* for examples. Use one whole amount, an optional date like 2026-03-01 and a single action."
+	invalidInput     = "✏️ *Check the details*\n\nUse one whole amount and a single action. Try “Record 4000 from Ada Okafor in cash today” or send *TRANSACTIONS* for more examples."
 	fileHint         = "📎 *Attach your payment proof*\n\nSend a JPG, PNG or PDF up to 10 MB with a caption like *PROOF 4000*. For a transfer photo, use *SCAN* to preview the amount and date. Only send your own receipt."
 )
 
@@ -136,6 +136,14 @@ func (p *pendingReply) transaction(ctx context.Context, member *agents.WhatsAppM
 	switch in.Kind {
 	case "invite_help":
 		return invitationHelp(ctx, member, in.Invitation.InvalidContact), nil
+	case "payment_details":
+		if !member.Transactions.Payment {
+			return restricted, nil
+		}
+		if !member.Transactions.Enabled() {
+			return transactionHelp(ctx, member), nil
+		}
+		return "💳 *Who paid and how much?*\n\nPlease put the full name and one whole amount in the same message. Try “Record 4000 from Ada Okafor in cash today.” I’ll show the allocation for review.", nil
 	case "invalid":
 		return invalidInput, nil
 	case "campaign_proof_help":
