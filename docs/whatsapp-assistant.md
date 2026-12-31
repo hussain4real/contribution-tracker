@@ -38,7 +38,7 @@ After switching families or when the context expires, start with a full question
 
 If you can invite people across the family, open **Settings → Profile → WhatsApp Assistant** and choose **Enable transactions** for that family.
 
-1. Share up to 20 contacts together in the linked WhatsApp chat. Each card needs one number or email. For a card with several details, type the one you want instead. You can also send a list such as `INVITE 08031234567, ada@example.com`. Separate destinations with commas or line breaks.
+1. Type “Can you invite my sister?” and reply with her number or email. You can also type “Please invite ada@example.com and ben@example.com” or share up to 20 contacts together in the linked WhatsApp chat. Each card needs one number or email. For a card with several details, type the one you want instead. You can also send a list such as `INVITE 08031234567, ada@example.com`. Separate destinations with commas or line breaks.
 2. Check the family and every destination in the preview. When you share multiple contact cards, the private preview shows each available name with its number or email. Long names may be shortened to keep the full destinations visible. The names are not sent to invitees. FamilyFund suggests a country for local numbers using the family currency or, when no country is clear from the currency, your verified WhatsApp number. For a relative abroad, use their full number including `+` and the country code. If a number looks wrong, send `CANCEL` and submit a corrected list.
 3. Everyone defaults to **Member**. Officers who manage roles can add `as admin` or `as financial secretary` at the end of a typed invitation. That role applies to the entire list. Send separate lists for different roles.
 4. Type the exact `CONFIRM TX-…` shown within ten minutes, or send `CANCEL`. A shared card or voice note cannot confirm an invitation. Each recipient gets a separate private invitation.
@@ -93,7 +93,7 @@ Send `PROOFS` for your five latest contribution and campaign submissions in the 
 ## Enable officer actions
 
 1. In your signed-in profile, check the family named in **WhatsApp Assistant**. Choose **Enable transactions** on a private device. Each family requires separate consent. This control appears only for eligible roles.
-2. Send `TRANSACTIONS` for the commands available to you. You can still use `HELP` for balance, receipt and report commands.
+2. Ask for one action at a time in your own words. For example, “Please log 4000 in cash from Ada Okafor yesterday.” Include the member’s name and one whole amount. If you omit a date or method, check the defaults of today (UTC) and bank transfer. Send `TRANSACTIONS` for optional shortcuts.
 3. Read the preview, then reply with the exact `CONFIRM TX-…` message shown within ten minutes. Only the latest draft can be confirmed. Send `CANCEL` to discard it. A new draft, family switch, disabling transactions or disconnecting clears the previous confirmation.
 
 | Example | What to check before confirming |
@@ -119,7 +119,7 @@ If a reply is delayed, check the ledger before creating a new draft. A repeated 
 
 With **Enable transactions** on, officers who can view reports and members and record payments or expenses can prepare reminders if the family plan includes WhatsApp reminders.
 
-1. Send `UNPAID 2026-03` and then “Remind them”, or send `REMIND` and reply with a month. Choose the current month or an earlier one. To remind one person, use `REMIND Ada Okafor 2026-03` or follow a `MEMBER` lookup with “Remind her”.
+1. Try “Give Ada Okafor a nudge about her dues for March 2026” or “Please follow up with everyone who still owes this month.” Choose the current month or an earlier one. You can also ask “Who still owes for March 2026?” and follow up with “Please remind them.” If the assistant needs a name or a month, it will ask before showing a preview.
 2. Review the family, month, full list of recipients, and the balance each would see. The unpaid report shows only that month’s balance. The WhatsApp template includes earlier unpaid contributions too. On or after the due date in UTC, recipients get a follow-up instead of an initial reminder.
 3. Type the exact confirmation within ten minutes, or send `CANCEL`. A voice note can prepare the preview. Only typed confirmation queues messages. If the list or amounts change, ask for another preview.
 4. Check **Contributions → the member’s contribution → Reminder Delivery Log** for delivery updates. Queued messages still have to pass a final eligibility check. WhatsApp acceptance and delivery are separate steps.
@@ -128,6 +128,6 @@ Each preview covers up to 20 recipients. Larger groups need individual previews.
 
 ## Privacy
 
-Typed commands such as `BALANCE` skip AI. The AI provider transcribes voice notes and may interpret your current question or suggest a draft. To interpret a follow-up it can receive the previous topic and period. It receives no earlier messages, receipt files or ledger query results. Voice notes use your family’s AI allowance. FamilyFund generates spoken summaries on its own server and sends the audio through WhatsApp.
+Typed shortcuts such as `BALANCE` and `INVITE ada@example.com` and shared contact cards skip AI. For conversational invitations, FamilyFund replaces detected phone numbers and email addresses with placeholders before interpretation. Other text, including names and amounts you type, may reach the AI provider. Type invitation details or share a contact card. The AI provider transcribes voice notes and may interpret your current question or suggest a draft. To interpret a follow-up it can receive the previous topic and period. It receives no earlier messages, receipt files or ledger query results. Voice notes use your family’s AI allowance. FamilyFund generates spoken summaries on its own server and sends the audio through WhatsApp.
 
 FamilyFund keeps private assistant messages out of the shared family inbox. For follow-ups, it keeps encrypted references to the topic, period, membership, selected member, campaign installment, online payment, proof or receipt numbers and message time for up to five minutes. Each queued reminder carries a separate encrypted authorization for its recipient. Delivery history and the officer’s batch audit remain available. It does not save a transcript or recording to the ledger. Submitted proofs, approved records, audit entries and ordinary payment notifications follow the same visibility rules as in FamilyFund. Never share passwords, one-time login codes or card details in chat.

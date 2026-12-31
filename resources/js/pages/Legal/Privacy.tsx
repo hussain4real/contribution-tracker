@@ -68,10 +68,12 @@ export default function Privacy() {
                             </p>
                             <p>
                                 When you share multiple contact cards with the WhatsApp Assistant, we use the names on
-                                those cards only in your private preview. Invitation commands and shared cards stay out
-                                of the family inbox and are processed without AI. A preview expires after ten minutes.
-                                After you confirm, we store each invitation and send a private link to each recipient
-                                without including the names from your contacts.
+                                those cards only in your private preview. FamilyFund handles shared cards and direct
+                                invitation commands without AI. For conversational invitations, we replace detected
+                                phone numbers and email addresses with placeholders before asking our AI provider to
+                                interpret the request. Names you type in the message may be included. A preview expires
+                                after ten minutes. After you confirm, we store each invitation and send a private link
+                                to each recipient without including the names from your contacts.
                             </p>
                             <p>
                                 Our AI provider can interpret your current WhatsApp question and transcribe voice notes.

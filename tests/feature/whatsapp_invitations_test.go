@@ -136,7 +136,7 @@ func TestWhatsAppInvitationRequiresRoleConsentAndOneClearDestination(t *testing.
 	for _, reply := range []string{
 		f.shareContact(t, map[string]any{"phones": []map[string]string{{"phone": "+15550100555", "wa_id": "15550100556"}}}),
 		f.shareContact(t, map[string]any{"phones": []map[string]string{{"phone": "+15550100555"}, {"phone": "+15550100556"}}}),
-		f.send(t, "Invite a@example.test and b@example.test"), f.send(t, "invite 08012"), f.send(t, "invite a@example.test as owner")} {
+		f.send(t, "Invite a@example.test or b@example.test"), f.send(t, "invite 08012"), f.send(t, "invite a@example.test as owner")} {
 		if strings.Contains(reply, "CONFIRM TX-") || !strings.Contains(reply, "single number") {
 			t.Fatal("ambiguous invitation should request a single contact", reply)
 		}
