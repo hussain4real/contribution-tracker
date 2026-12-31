@@ -28,14 +28,14 @@ test('contact picker only opens on demand for multiple contacts and supported fi
         getProperties: async () => ['tel', 'name', 'icon', 'address'],
         async select(fields, options) {
             calls++;
-            assert.deepEqual(fields, ['tel']);
+            assert.deepEqual(fields, ['tel', 'name']);
             assert.deepEqual(options, { multiple: true });
             return [{ tel: ['+1 (555) 010-0555'], name: ['As Admin'] }];
         },
     });
     const pick = await getContactPicker();
     assert.equal(calls, 0);
-    assert.deepEqual(await pick(), [[{ method: 'whatsapp', value: '+15550100555' }]]);
+    assert.deepEqual(await pick(), [{ name: 'As Admin', choices: [{ method: 'whatsapp', value: '+15550100555' }] }]);
     assert.equal(calls, 1);
 });
 
@@ -45,7 +45,10 @@ test('unavailable, denied or cancelled contact access never selects a destinatio
     const pick = await getContactPicker();
     assert.equal(await pick(), null);
     picker.select = async () => [{ email: ['a@example.test'] }, { email: ['b@example.test'] }];
-    assert.deepEqual(await pick(), [[{ method: 'email', value: 'a@example.test' }], [{ method: 'email', value: 'b@example.test' }]]);
+    assert.deepEqual(await pick(), [
+        { name: '', choices: [{ method: 'email', value: 'a@example.test' }] },
+        { name: '', choices: [{ method: 'email', value: 'b@example.test' }] },
+    ]);
     picker.select = async () => Array(21).fill({ tel: ['08031234567'] });
     await assert.rejects(pick, /up to 20/);
     picker.select = async () => { throw new DOMException('Denied', 'NotAllowedError'); };
@@ -61,6 +64,45 @@ test('unavailable, denied or cancelled contact access never selects a destinatio
     frame.top = frame;
     delete picker.select;
     assert.equal(await getContactPicker(), null);
+});
+
+test('names stay paired through multiple choices and the review payload contains only destinations', async (t) => {
+    browser(t, {
+        getProperties: async () => ['email', 'name', 'tel', 'address', 'icon'],
+        async select(fields) {
+            assert.deepEqual(fields, ['tel', 'email', 'name']);
+            return [
+                { name: [' ', ' Adé\u202e\n  Musa '], tel: ['08031234567', '+97455551234'], email: ['kept-local@example.test'] },
+                { tel: ['+15550100002'] },
+                { name: ['Adé Musa'], email: ['NEXT@example.test'] },
+                { name: ['No phone'] },
+            ];
+        },
+    });
+    const [first, second, third, missing] = await (await getContactPicker())();
+    assert.equal(first.name, 'Adé Musa');
+    assert.equal(second.name, '');
+    assert.equal(third.name, 'Adé Musa');
+    assert.deepEqual(missing, { name: 'No phone', choices: [] });
+    const rows = [first, second, third].map((c) => ({ ...c, ...c.choices[0], country: 'NG' }));
+    assert.deepEqual(reviewDestinations(rows), {
+        contacts: ['+2348031234567', '+15550100002', 'next@example.test'], issues: {},
+    });
+    assert.deepEqual(reviewDestinations([{ ...rows[0], ...first.choices[1] }, rows[2]]).contacts, ['+97455551234', 'next@example.test']);
+});
+
+test('a picker without name support still allows multiple phone numbers', async (t) => {
+    browser(t, {
+        getProperties: async () => ['tel'],
+        async select(fields) {
+            assert.deepEqual(fields, ['tel']);
+            return [{ tel: ['08031234567'] }, { tel: ['08031234568'] }];
+        },
+    });
+    const contacts = await (await getContactPicker())();
+    assert.equal(contacts.length, 2);
+    assert.equal(contacts[0].name, '');
+    assert.equal(contacts[1].choices[0].value, '08031234568');
 });
 
 test('deduplicate destinations while preserving alternatives and local numbers without guessing country codes', () => {
@@ -88,25 +130,42 @@ test('a single local vCard supports Apple labels, line folds, URI phones and ema
         ' 0-0555', 'TEL;VALUE=uri:tel:+15550100556', 'EMAIL;type=INTERNET:ada@example.test',
         'NOTE:TEL:+18005550123', 'PHOTO;ENCODING=b:photo', 'END:VCARD',
     ].join('\r\n'));
-    assert.deepEqual(await readContactCards([card]), [[
+    assert.deepEqual(await readContactCards([card]), [{ name: 'Unexpected Role', choices: [
         { method: 'whatsapp', value: '+15550100555' },
         { method: 'whatsapp', value: '+15550100556' },
         { method: 'email', value: 'ada@example.test' },
-    ]]);
+    ] }]);
 });
 
 test('read multiple vCards and files, keeping the alternatives for each person separate', async () => {
     const person = 'BEGIN:VCARD\nTEL:08031234567\nEND:VCARD\n';
     const email = 'BEGIN:VCARD\nEMAIL:first@example.test\nTEL:+15550100556\nEND:VCARD\n';
     assert.deepEqual(await readContactCards([file(person + email), file('BEGIN:VCARD\nFN:No number\nEND:VCARD')]), [
-        [{ method: 'whatsapp', value: '08031234567' }],
-        [{ method: 'whatsapp', value: '+15550100556' }, { method: 'email', value: 'first@example.test' }],
-        [],
+        { name: '', choices: [{ method: 'whatsapp', value: '08031234567' }] },
+        { name: '', choices: [{ method: 'whatsapp', value: '+15550100556' }, { method: 'email', value: 'first@example.test' }] },
+        { name: 'No number', choices: [] },
     ]);
     await assert.rejects(readContactCards([file(person.repeat(21))]), /up to 20/);
     await assert.rejects(readContactCards([file('name,email\n')]), /valid contact file/);
     await assert.rejects(readContactCards([file(person + 'BEGIN:VCARD')]), /valid contact file/);
     await assert.rejects(readContactCards([file('X'.repeat(1024 * 1024 + 1))]), /1 MB/);
+});
+
+test('vCards use each formatted name or its own structured fallback and ignore unrelated fields', async () => {
+    const entries = await readContactCards([file([
+        'BEGIN:VCARD', 'N:Other;Unused;;;', 'item1.FN;CHARSET=UTF-8:Musa\\, Ad', ' é\\nJr.', 'TEL:08031234567', 'END:VCARD',
+        'BEGIN:VCARD', 'N:Okafor;Nneka;A.;;', 'EMAIL:ADA@example.test', 'END:VCARD',
+        'BEGIN:VCARD', 'ORG:Not a contact', 'NOTE:FN:Wrong', 'TEL:+97455551234', 'END:VCARD',
+    ].join('\r\n'))]);
+    assert.deepEqual(entries.map((entry) => [entry.name, entry.choices[0].value]), [
+        ['Musa, Adé Jr.', '08031234567'], ['Nneka A. Okafor', 'ada@example.test'], ['', '+97455551234'],
+    ]);
+});
+
+test('an oversized contact name is shortened without splitting emoji or changing the number', async () => {
+    const [entry] = await readContactCards([file('BEGIN:VCARD\nFN:' + '🌺'.repeat(1024) + '\nTEL:08031234567\nEND:VCARD')]);
+    assert.equal(entry.name, '🌺'.repeat(79) + '…');
+    assert.deepEqual(entry.choices, [{ method: 'whatsapp', value: '08031234567' }]);
 });
 
 test('local numbers use the selected region while explicit international destinations always win', () => {

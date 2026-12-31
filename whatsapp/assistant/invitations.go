@@ -178,6 +178,33 @@ func invitationError(err error) error {
 	return err
 }
 
+func (i inviteRequest) batchReview(cards []whatsapp.Contact, nameLimit int) string {
+	var body strings.Builder
+	fmt.Fprintf(&body, "👥 *Review %d invitations*\n\n", len(i.Contacts))
+	for j, c := range i.Contacts {
+		label := "WhatsApp"
+		if strings.Contains(c, "@") {
+			label = "Email"
+		}
+		if len(cards) == len(i.Contacts) && nameLimit > 0 {
+			name := agents.WhatsAppLabel(cards[j].DisplayName)
+			if name != "" && !confirmationMention.MatchString(name) {
+				if runes := []rune(name); len(runes) > nameLimit {
+					name = string(runes[:nameLimit-1]) + "…"
+				}
+				fmt.Fprintf(&body, "%d. %s · *%s*\n   ```%s```\n", j+1, label, name, c)
+				continue
+			}
+		}
+		fmt.Fprintf(&body, "%d. %s · ```%s```\n", j+1, label, c)
+	}
+	fmt.Fprintf(&body, "\nEveryone joins as *%s* · Assign tier later\nEach invitation is private and valid for seven days. Check the full numbers, including country codes.", i.Role.Label())
+	if i.Role != enums.RoleMember {
+		body.WriteString("\n⚠️ Everyone listed will have officer permissions.")
+	}
+	return body.String()
+}
+
 func (i inviteRequest) preview(ctx context.Context, m *agents.WhatsAppMember) (review, error) {
 	if !m.Transactions.Invite || !m.Transactions.Enabled() || !m.CanInvite(i.Role) {
 		return review{}, refusal(restricted)
@@ -187,20 +214,7 @@ func (i inviteRequest) preview(ctx context.Context, m *agents.WhatsAppMember) (r
 		if err := batch.Check(ctx, services.From(ctx).WhatsApp); err != nil {
 			return review{}, invitationError(err)
 		}
-		var body strings.Builder
-		fmt.Fprintf(&body, "👥 *Review %d invitations*\n\n", len(i.Contacts))
-		for j, c := range i.Contacts {
-			label := "WhatsApp"
-			if strings.Contains(c, "@") {
-				label = "Email"
-			}
-			fmt.Fprintf(&body, "%d. %s · ```%s```\n", j+1, label, c)
-		}
-		fmt.Fprintf(&body, "\nEveryone joins as *%s* · Assign tier later\nEach invitation is private and valid for seven days. Check the full numbers, including country codes.", i.Role.Label())
-		if i.Role != enums.RoleMember {
-			body.WriteString("\n⚠️ Everyone listed will have officer permissions.")
-		}
-		return review{Body: body.String(), Version: m.Family.Name}, nil
+		return review{Body: i.batchReview(nil, 0), Version: m.Family.Name}, nil
 	}
 	in, err := finance.CheckInvitation(ctx, i.input(m))
 	if err != nil {
