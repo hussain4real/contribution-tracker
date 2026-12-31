@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"strconv"
+	"strings"
 	"time"
 
 	"go.laravel.com/db"
@@ -23,10 +24,11 @@ type Inbound struct {
 	Contacts                  []Contact
 }
 
-// Keep only invitation destinations from shared cards, never names or address book metadata.
+// DisplayName is only for the sender's private group preview.
 type Contact struct {
-	Phones []ContactPhone
-	Emails []string
+	DisplayName string `json:"-"`
+	Phones      []ContactPhone
+	Emails      []string
 }
 
 type ContactPhone struct{ Phone, ID string }
@@ -39,6 +41,16 @@ func sharedContacts(msg map[string]any) []Contact {
 		phones, _ := card["phones"].([]any)
 		emails, _ := card["emails"].([]any)
 		var contact Contact
+		if len(cards) > 1 {
+			name, _ := card["name"].(map[string]any)
+			contact.DisplayName, _ = name["formatted_name"].(string)
+			if strings.TrimSpace(contact.DisplayName) == "" {
+				first, _ := name["first_name"].(string)
+				middle, _ := name["middle_name"].(string)
+				last, _ := name["last_name"].(string)
+				contact.DisplayName = strings.Join([]string{first, middle, last}, " ")
+			}
+		}
 		for _, raw := range phones {
 			item, _ := raw.(map[string]any)
 			phone, _ := item["phone"].(string)

@@ -7,9 +7,9 @@ import {
 } from 'libphonenumber-js/max';
 
 export const maxInvitationContacts = 20;
-export type InvitationContact = InvitationDestination[];
+export type InvitationContact = { name: string; choices: InvitationDestination[] };
 export type InvitationDestination = { method: 'whatsapp' | 'email'; value: string };
-type ContactField = 'tel' | 'email';
+type ContactField = 'tel' | 'email' | 'name';
 type Contact = Partial<Record<ContactField, string[]>>;
 
 type ContactPicker = {
@@ -102,28 +102,50 @@ export function invitationDestinations(contact: Contact): InvitationDestination[
     return results;
 }
 
+function contactLabel(names: string[] = []): string {
+    const limit = 80;
+    for (const value of names) {
+        const name = value
+            .replace(/\p{Bidi_Control}/gu, '')
+            .replace(/[\p{Cc}\s]+/gu, ' ')
+            .trim();
+        if (!name) continue;
+        const characters = Array.from(name.slice(0, (limit + 1) * 2));
+        return characters.length > limit ? characters.slice(0, limit - 1).join('') + '…' : name;
+    }
+    return '';
+}
+
+function invitationContact(contact: Contact): InvitationContact {
+    return { name: contactLabel(contact.name), choices: invitationDestinations(contact) };
+}
+
 export async function getContactPicker() {
     if (typeof window === 'undefined' || !window.isSecureContext || window.top !== window) return null;
     const picker = (navigator as Navigator & { contacts?: ContactPicker }).contacts;
     if (typeof picker?.select !== 'function') return null;
 
     try {
-        const fields: ContactField[] = ['tel', 'email'];
+        const fields: ContactField[] = ['tel', 'email', 'name'];
         const available = (await picker.getProperties?.()) ?? fields;
         const allowed = fields.filter((field) => available.includes(field));
-        if (!allowed.length) return null;
+        if (!allowed.includes('tel') && !allowed.includes('email')) return null;
         return async (): Promise<InvitationContact[] | null> => {
             const selected = await picker.select(allowed, { multiple: true });
             if (!selected.length) return null;
             checkSelectionSize(selected.length);
-            return selected.map(invitationDestinations);
+            return selected.map(invitationContact);
         };
     } catch {
         return null;
     }
 }
 
-// Parse only destinations, one person at a time. The files never leave the device.
+function cardText(value: string) {
+    return value.replace(/\\([nN,;\\])/g, (_, escaped: string) => (escaped.toLowerCase() === 'n' ? ' ' : escaped));
+}
+
+// Read one person's display name and destinations at a time. The files stay on the device.
 export async function readContactCards(files: File[]): Promise<InvitationContact[]> {
     checkSelectionSize(files.length);
     const cards: InvitationContact[] = [];
@@ -135,6 +157,7 @@ export async function readContactCards(files: File[]): Promise<InvitationContact
             .replace(/\n[ \t]/g, '')
             .split('\n');
         let person: Contact | null = null;
+        let structuredName = '';
         const before = cards.length;
         const invalid = 'Choose a valid contact file (.vcf). No contacts were added.';
         for (const line of lines) {
@@ -142,19 +165,27 @@ export async function readContactCards(files: File[]): Promise<InvitationContact
             if (/^BEGIN:VCARD$/i.test(line)) {
                 if (person) throw new Error(invalid);
                 checkSelectionSize(cards.length + 1);
-                person = { tel: [], email: [] };
+                person = { name: [], tel: [], email: [] };
+                structuredName = '';
                 continue;
             }
             if (!person) throw new Error(invalid);
             if (/^END:VCARD$/i.test(line)) {
-                cards.push(invitationDestinations(person));
+                person.name?.push(structuredName);
+                cards.push(invitationContact(person));
                 person = null;
                 continue;
             }
             if (/^(?:BEGIN|END):/i.test(line)) throw new Error(invalid);
-            const match = /^(?:[\w-]+\.)?(tel|email)(;[^:]*)?:(.*)$/i.exec(line);
+            const match = /^(?:[\w-]+\.)?(tel|email|fn|n)(;[^:]*)?:(.*)$/i.exec(line);
             if (!match || /encoding=/i.test(match[2] ?? '')) continue;
-            if (match[1].toLowerCase() === 'tel') {
+            const key = match[1].toLowerCase();
+            if (key === 'fn') {
+                person.name?.push(cardText(match[3]));
+            } else if (key === 'n') {
+                const [family, given, middle] = match[3].split(/(?<!\\);/, 3);
+                structuredName = [given, middle, family].filter(Boolean).map(cardText).join(' ');
+            } else if (key === 'tel') {
                 person.tel?.push(match[3].replace(/^tel:/i, ''));
             } else {
                 person.email?.push(match[3].replace(/^mailto:/i, ''));

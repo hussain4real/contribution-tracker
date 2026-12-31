@@ -26,12 +26,13 @@ import (
 )
 
 const (
-	draftTTL     = 10 * time.Minute
-	restricted   = "🔒 *Access restricted*\n\nThat action isn’t available for your role or plan in this family. Send *HELP* for your commands."
-	noDraft      = "⌛ *No matching confirmation*\n\nCheck the code in your latest preview. If it expired or was already used, check your records before starting again."
-	changed      = "🔄 *Please review again*\n\nThe details or permissions changed. Nothing was posted. Start again for an updated preview."
-	invalidInput = "✏️ *Check the details*\n\nSend *TRANSACTIONS* for examples. Use one whole amount, an optional date like 2026-03-01 and a single action."
-	fileHint     = "📎 *Attach your payment proof*\n\nSend a JPG, PNG or PDF up to 10 MB with a caption like *PROOF 4000*. For a transfer photo, use *SCAN* to preview the amount and date. Only send your own receipt."
+	draftTTL         = 10 * time.Minute
+	maxPreviewLength = 3600
+	restricted       = "🔒 *Access restricted*\n\nThat action isn’t available for your role or plan in this family. Send *HELP* for your commands."
+	noDraft          = "⌛ *No matching confirmation*\n\nCheck the code in your latest preview. If it expired or was already used, check your records before starting again."
+	changed          = "🔄 *Please review again*\n\nThe details or permissions changed. Nothing was posted. Start again for an updated preview."
+	invalidInput     = "✏️ *Check the details*\n\nSend *TRANSACTIONS* for examples. Use one whole amount, an optional date like 2026-03-01 and a single action."
+	fileHint         = "📎 *Attach your payment proof*\n\nSend a JPG, PNG or PDF up to 10 MB with a caption like *PROOF 4000*. For a transfer photo, use *SCAN* to preview the amount and date. Only send your own receipt."
 )
 
 type refusal string
@@ -203,7 +204,7 @@ func (p *pendingReply) transaction(ctx context.Context, member *agents.WhatsAppM
 			return err
 		}
 		guard := scope(fresh)
-		body, err := handleTransaction(ctx, &link, fresh, in, msg.SentAt, file, &guard)
+		body, err := handleTransaction(ctx, &link, fresh, in, msg, file, &guard)
 		if err != nil {
 			return err
 		}
@@ -242,7 +243,8 @@ func lockTransaction(ctx context.Context, link *models.WhatsAppAssistantLink, m 
 	return err
 }
 
-func handleTransaction(ctx context.Context, link *models.WhatsAppAssistantLink, m *agents.WhatsAppMember, in transactionInput, sent time.Time, file *proofFile, g *transactionGuard) (string, error) {
+func handleTransaction(ctx context.Context, link *models.WhatsAppAssistantLink, m *agents.WhatsAppMember, in transactionInput, msg whatsapp.Inbound, file *proofFile, g *transactionGuard) (string, error) {
+	sent := msg.SentAt
 	current, err := draftFor(ctx, link, m)
 	if err != nil {
 		return "", err
@@ -338,7 +340,13 @@ func handleTransaction(ctx context.Context, link *models.WhatsAppAssistantLink, 
 	} else {
 		d.Code = "TX-" + strings.ToUpper(rand.Text()[:8])
 		if in.Kind == "invite" && len(in.Invitation.Contacts) > 1 {
-			body += fmt.Sprintf("\n\nType *CONFIRM %s* within 10 minutes to queue all %d invitations, or *CANCEL*.\n_No invitations sent yet._", d.Code, len(in.Invitation.Contacts))
+			prompt := fmt.Sprintf("\n\nType *CONFIRM %s* within 10 minutes to queue all %d invitations, or *CANCEL*.\n_No invitations sent yet._", d.Code, len(in.Invitation.Contacts))
+			// Only the reply includes the card labels. Keep the draft and authorization bound to destinations.
+			if len(msg.Contacts) > 1 {
+				space := maxPreviewLength - utf8.RuneCountInString(body+prompt)
+				body = in.Invitation.batchReview(msg.Contacts, min(48, space/len(msg.Contacts)-len("**\n   ")))
+			}
+			body += prompt
 		} else if in.Kind == "invite" {
 			body += fmt.Sprintf("\n\nType *CONFIRM %s* within 10 minutes to send this invitation, or *CANCEL*.\n_No invitation sent yet._", d.Code)
 		} else if in.Kind == "remind" {
@@ -347,7 +355,7 @@ func handleTransaction(ctx context.Context, link *models.WhatsAppAssistantLink, 
 			body += fmt.Sprintf("\n\nReply *CONFIRM %s* within 10 minutes or *CANCEL*.\n_Nothing has been submitted yet._", d.Code)
 		}
 	}
-	if utf8.RuneCountInString(body) > 3600 {
+	if utf8.RuneCountInString(body) > maxPreviewLength {
 		return "Open FamilyFund to review this item in full. No draft was created.", nil
 	}
 	sealed, err := crypt.Encrypt(ctx, d)
