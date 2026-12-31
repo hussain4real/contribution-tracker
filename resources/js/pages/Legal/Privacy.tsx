@@ -81,9 +81,11 @@ export default function Privacy() {
                                 payments in March. We don’t send it your earlier messages or ledger results. FamilyFund
                                 keeps assistant questions and replies out of the shared family inbox. To answer
                                 follow-up questions, it keeps encrypted references to the topic, period, member,
-                                campaign installment, online payment, proof or receipt for up to five minutes. When an
-                                officer confirms reminders, recipients receive individual messages and the usual
-                                delivery records appear in FamilyFund.
+                                campaign installment, online payment, expense request, proof or receipt for up to five
+                                minutes. When you ask to review a numbered item, FamilyFund looks it up locally. The AI
+                                provider does not receive the stored receipt or the details we show you. When an officer
+                                confirms reminders, recipients receive individual messages and the usual delivery
+                                records appear in FamilyFund.
                             </p>
                             <p>
                                 If you caption a receipt photo with SCAN, FamilyFund asks for permission before reading

@@ -71,10 +71,10 @@ func (a WhatsAppTransactions) Help() string {
 			lines = append(lines, "• *PAYMENT 4000 Ada Okafor* · “Log 4000 from Ada Okafor by bank transfer”")
 		}
 		if a.Expense {
-			lines = append(lines, "• *EXPENSE 1500 Transport* · Record spending or request approval")
+			lines = append(lines, "• *EXPENSE 1500 Transport* · “We spent 1500 on transport yesterday. Please log it.”")
 		}
 		if a.ReviewProof || a.Decide || a.Requests {
-			lines = append(lines, "• *PENDING* · Review proofs or expense requests")
+			lines = append(lines, "• *PENDING* · “What’s waiting for my review?”")
 		}
 	} else if a.Eligible() {
 		lines = append(lines, "Enable transactions in your FamilyFund profile for officer actions.")
@@ -94,15 +94,15 @@ Requests to act are proposals for review only. Never confirm changes. Do not pro
 - remind_all: only for an explicit request to follow up with everyone who owes. Never infer all when the person or group is unclear.
 - remind_previous: explicit request about the member or unpaid list just discussed ("Could you give them a gentle nudge?").
 - remind_scope: unclear recipients or unsupported subset. For reminders only use month/year when the speaker specifies the contribution period. Otherwise use 0 for both, even if today is known.
-- transactions: instructions, approvals and unsupported actions. Payment, expense and proof drafts require one exact whole amount. For those drafts set year, month and receipt to 0. Keep unused fields empty. Only suggest expenses or proofs for today.`
+- transactions: instructions and unsupported actions. New payment, expense and proof drafts require one exact whole amount. Set year, month and receipt to 0. Keep unused fields empty. Only suggest new proof submissions for today.
+- record_expense: the officer wants to log spending or submit a new expense for approval. Copy the exact expense purpose and amount, and any stated spending date verbatim into paid_on. Leave paid_on empty for an unspecified date. Use expense_details if the amount or purpose is missing. Never confuse money spent by the family with a member contribution.
+- For existing items, [item] stands for the officer's exact item number, [reason] for their own reason. Return ONLY an intent, all other fields empty or zero. review_expense and review_proof mean inspect a single expense request or payment proof without deciding it. Never interpret a request to inspect something as approval.
+- Requests to see the queue or review multiple items use pending_proofs or pending_expenses. Only explicit instructions to make a decision on one item can use approve_expense, reject_expense, approve_proof or reject_proof. Signing off means approve. Declining means reject. Use post_expense only to mark an already approved expense paid. Approving an expense never posts it. No bulk, conditional or implicit decisions.`
 	if a.Proof {
 		s += " Use submit_proof if the speaker reports making a contribution themselves or wants to submit a receipt."
 	}
 	if a.Enabled() && a.Payment {
 		s += " Use record_payment for an officer asking to log a contribution received from a named family member, including casual wording like putting down cash or crediting a transfer. Copy the exact amount and payer. Copy a stated payment date into paid_on. FamilyFund defaults to bank transfer and today, so leave paid_on empty if no date appears. Use payment_details if the name or amount is missing, or the date or method is ambiguous. Never record a request to pay, check or chase a payment."
-	}
-	if a.Enabled() && a.Expense {
-		s += " Use record_expense for an explicit request to record spending with a description."
 	}
 	return s
 }

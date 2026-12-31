@@ -44,6 +44,8 @@ var (
 	transferMention     = regexp.MustCompile(`(?i)\b(?:transfer(?:red)?|bank|wired)\b`)
 	unsupportedMethod   = regexp.MustCompile(`(?i)\b(?:card|paystack|cheque|check payment|crypto|pos|autopay|online|paypal)\b`)
 	unclearAction       = regexp.MustCompile(`(?i)\b(?:except|apart from|excluding|exclude|instead|not|(?:don|didn|won|wouldn|shouldn|can)['’]t|never|cancel|undo|reverse|already|pretend|example|hypothetical|if)\b|^(?:did|has|have|was|were|when|what|why|how much|is|are)\b`)
+	expenseSentence     = regexp.MustCompile(`(?i)^expense\s+(?:of|for|request|from|on|was|to|paid|amount|entry|number)\b`)
+	expenseConflict     = regexp.MustCompile(`(?i)\b(?:approve|reject|decline|post|sign off|proof|contribution|remind|invite|tomorrow|tomorrows|soon|later|recently|previously|last night|this week|this month|this year|tonight|the other day)\b`)
 	paymentSentence     = regexp.MustCompile(`(?i)^payment\s+(?:from|of|received|for|came|by|made|was|just|in)\b`)
 	unclearPaymentDate  = regexp.MustCompile(`(?i)\b(?:before|after|ago|since|earlier than|prior to|backdate by)\b`)
 	todayMention        = regexp.MustCompile(`(?i)\btoday\b`)
@@ -62,7 +64,7 @@ func privateTransaction(m whatsapp.Inbound) bool {
 	}
 	for _, raw := range []string{m.Text, m.Caption} {
 		text := strings.TrimSpace(raw)
-		if invitationMention.MatchString(text) || privateActionRequest(text) || privateCampaign.MatchString(text) || privateStatus.MatchString(text) || privatePayment.MatchString(text) ||
+		if invitationMention.MatchString(text) || privateActionRequest(text) || reviewReference.MatchString(text) || privateReview.MatchString(text) || privateCampaign.MatchString(text) || privateStatus.MatchString(text) || privatePayment.MatchString(text) ||
 			privateProof.MatchString(text) || reminderCommand.MatchString(text) || privateAction.MatchString(text) || confirmationMention.MatchString(text) {
 			return true
 		}
@@ -159,7 +161,7 @@ func transactionCommand(m whatsapp.Inbound, currency, country string) (transacti
 	case "cancel":
 		return invalid, true
 	case "transactions", "pending":
-		if agents.WhatsAppProse(text) {
+		if agents.WhatsAppProse(text) || kind == "pending" && reviewReference.MatchString(text) {
 			return transactionInput{}, false
 		}
 		if len(args) == 0 {
@@ -169,6 +171,9 @@ func transactionCommand(m whatsapp.Inbound, currency, country string) (transacti
 	case "confirm":
 		return transactionInput{Kind: "confirm"}, true
 	case "approve", "reject", "post":
+		if reviewSentence.MatchString(text) {
+			return transactionInput{}, false
+		}
 		if len(args) < 2 {
 			return invalid, true
 		}
@@ -179,12 +184,15 @@ func transactionCommand(m whatsapp.Inbound, currency, country string) (transacti
 		id, err := strconv.ParseInt(strings.TrimPrefix(args[1], "#"), 10, 64)
 		reason := strings.Join(args[2:], " ")
 		if err != nil || id <= 0 || (kind != "reject" && reason != "") ||
-			(kind == "reject" && (utf8.RuneCountInString(reason) < 3 || utf8.RuneCountInString(reason) > 500 || agents.SensitiveWhatsAppInput(reason))) {
+			(kind == "reject" && (utf8.RuneCountInString(reason) < 3 || utf8.RuneCountInString(reason) > 500 || agents.SensitiveWhatsAppInput(reason) || reviewDecision.MatchString(reason) || reviewReference.MatchString(reason))) {
 			return invalid, true
 		}
 		return transactionInput{Kind: kind + "_" + resource, Record: id, Detail: reason}, true
 	case "proof", "payment", "expense":
 		if !media && obligationID == 0 && len(args) > 0 && !strings.EqualFold(args[0], currency) && agents.WhatsAppProse(text) {
+			return transactionInput{}, false
+		}
+		if !media && kind == "expense" && (expenseSentence.MatchString(text) || otherDate.MatchString(text) || todayMention.MatchString(text)) {
 			return transactionInput{}, false
 		}
 		if !media && kind == "payment" && paymentSentence.MatchString(text) {
@@ -243,7 +251,7 @@ func suggestedAction(q agents.WhatsAppQuestion, m whatsapp.Inbound, currency str
 	in := transactionInput{Day: m.SentAt.UTC().Format(time.DateOnly)}
 	invalid := transactionInput{Kind: "invalid"}
 	switch q.Intent {
-	case "transactions", "pending", "campaign_proof_help", "payment_details":
+	case "transactions", "pending", "pending_proofs", "pending_expenses", "campaign_review", "campaign_proof_help", "payment_details", "expense_details":
 		return transactionInput{Kind: q.Intent}, true
 	case "submit_proof":
 		in.Kind = "proof"
@@ -261,13 +269,20 @@ func suggestedAction(q agents.WhatsAppQuestion, m whatsapp.Inbound, currency str
 	}
 	// The provider cannot supply a different amount, invent a name or infer a date.
 	text := strings.Join(strings.Fields(m.Text), " ")
-	if in.Kind == "payment" {
-		if q.Description != "" || unclearAction.MatchString(text) || unclearPaymentDate.MatchString(text) ||
-			unsupportedMethod.MatchString(text) || (cashMention.MatchString(text) && transferMention.MatchString(text)) {
+	if in.Kind == "payment" || in.Kind == "expense" {
+		if in.Kind == "expense" {
+			invalid.Kind = "expense_details"
+			if q.Member != "" || digits.MatchString(in.Detail) || expenseConflict.MatchString(text) {
+				return invalid, true
+			}
+		} else if q.Description != "" || unsupportedMethod.MatchString(text) || cashMention.MatchString(text) && transferMention.MatchString(text) {
+			return invalid, true
+		}
+		if unclearAction.MatchString(text) || unclearPaymentDate.MatchString(text) {
 			return invalid, true
 		}
 		if in.Detail == "" || q.Amount == "" {
-			return transactionInput{Kind: "payment_details"}, true
+			return transactionInput{Kind: in.Kind + "_details"}, true
 		}
 		if q.PaidOn != "" {
 			var ok bool
@@ -281,7 +296,7 @@ func suggestedAction(q agents.WhatsAppQuestion, m whatsapp.Inbound, currency str
 		}
 	}
 	numbers := digits.FindAllString(text, -1)
-	if len(numbers) != 1 || (in.Kind != "payment" && numbers[0] != q.Amount) || q.Year != 0 || q.Month != 0 || q.Receipt != 0 ||
+	if len(numbers) != 1 || (in.Kind == "proof" && numbers[0] != q.Amount) || q.Year != 0 || q.Month != 0 || q.Receipt != 0 ||
 		otherDate.MatchString(text) || differentAmount.MatchString(text) || !sameCurrency(text, currency) ||
 		strings.ContainsAny(m.Text, "\n\r;") ||
 		(in.Kind != "proof" && !exactPhrase(text, in.Detail)) {
@@ -381,18 +396,18 @@ func transactionHelp(ctx context.Context, m *agents.WhatsAppMember) string {
 			lines = append(lines, "\n💳 *Record a payment*\n“Please record 4000 in cash from Ada Okafor yesterday.” Check the name, method, date and allocation. You can also type *PAYMENT 4000 Ada Okafor* or *PAYMENT 4000 2026-03-01 CASH Ada Okafor*.")
 		}
 		if a.Expense {
-			lines = append(lines, "\n🧾 *Record an expense*\n*EXPENSE 1500 Transport* or *EXPENSE 1500 2026-03-01 Transport*. Family approval rules apply.")
+			lines = append(lines, "\n🧾 *Record an expense*\n“Log 1500 for transport yesterday.” The preview shows whether your family requires approval. Shortcut · *EXPENSE 1500 Transport*")
 		}
 		if a.Decide || a.Requests || a.ReviewProof {
-			lines = append(lines, "\n📋 *PENDING* · Items to review")
+			lines = append(lines, "\n📋 *Items to review* · “What’s waiting for review?” or *PENDING*")
 			if a.ReviewProof {
-				lines = append(lines, "*APPROVE PROOF 42* or *REJECT PROOF 42 Wrong amount*")
+				lines = append(lines, "“Show me payment proof #42.” Check the receipt on FamilyFund, then type “Approve it” or “Decline proof #42 because the amount is wrong.”")
 			}
 			if a.Decide {
-				lines = append(lines, "*APPROVE EXPENSE 7* or *REJECT EXPENSE 7 Missing invoice*")
+				lines = append(lines, "“Show me expense request #7.” Type “Please approve expense request #7” or “Decline expense #7 because the invoice is missing.” Approval alone doesn’t record spending.")
 			}
 			if a.Requests {
-				lines = append(lines, "*POST EXPENSE 7* · Record an approved expense as paid")
+				lines = append(lines, "“Mark expense request #7 as paid.” Only do this after payment. Shortcut · *POST EXPENSE 7*")
 			}
 		}
 	}

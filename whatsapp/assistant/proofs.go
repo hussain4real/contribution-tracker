@@ -208,6 +208,16 @@ func proofReview(ctx context.Context, m *agents.WhatsAppMember, in transactionIn
 	if err != nil {
 		return review{}, err
 	}
+	if in.Kind == "review_proof" {
+		if err := model.Load(ctx, &proof, "membership.user"); err != nil {
+			return review{}, err
+		}
+		if proof.Membership == nil {
+			return review{}, refusal(restricted)
+		}
+		return review{Body: fmt.Sprintf("📎 *Payment proof #%d*\n\n%s · *%s*\nPaid · %s · %s\n\n🔗 *Sign in to check the receipt*\n%s\n\nNo payment has been recorded. After checking, type “Approve it” or “Decline it because …” to see a preview.",
+			proof.ID, agents.WhatsAppLabel(proof.Membership.DisplayName()), m.Money(proof.Amount), proof.PaidAt.Format("2 Jan 2006"), proof.Method.Label(), link)}, nil
+	}
 	var r review
 	if in.Kind == "approve_proof" {
 		r, err = paymentPreview(ctx, m, proof.FamilyMembershipID, proof.Amount, proof.PaidAt, proof.Method)

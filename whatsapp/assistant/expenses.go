@@ -68,7 +68,7 @@ func requestReview(ctx context.Context, m *agents.WhatsAppMember, in transaction
 	if req.RequestedBy == nil || (req.ExpenseCategoryID != nil && (req.Category == nil || req.Category.FamilyID != m.FamilyID)) {
 		return review{}, refusal(restricted)
 	}
-	if in.Kind != "post_expense" {
+	if in.Kind != "post_expense" && in.Kind != "review_expense" {
 		if *req.RequestedBy == m.UserID {
 			return review{}, refusal("🔒 Another officer must review your expense request.")
 		}
@@ -109,6 +109,10 @@ func requestReview(ctx context.Context, m *agents.WhatsAppMember, in transaction
 	description := agents.WhatsAppLabel(req.Description)
 	if req.Category != nil {
 		description += " · " + agents.WhatsAppLabel(req.Category.Name)
+	}
+	if in.Kind == "review_expense" {
+		return review{Body: fmt.Sprintf("📋 *Expense request #%d*\n\n%s\n%s · *%s*\nApprovals · %d of %d\n\n🔗 *Review in FamilyFund*\n%s\n\n_Viewing this request doesn’t change it._",
+			req.ID, description, req.SpentAt.Format("2 Jan 2006"), m.Money(req.Amount), count, required, link)}, nil
 	}
 	body := fmt.Sprintf("📋 *%s expense #%d?*\n\n%s\n%s · *%s*\nApprovals · %d of %d\n%s\n\n🔗 *Review in FamilyFund*\n%s",
 		action, req.ID, description, req.SpentAt.Format("2 Jan 2006"), m.Money(req.Amount), count, required, effect, link)
@@ -165,7 +169,7 @@ func (d *draft) applyExpense(ctx context.Context, m *agents.WhatsAppMember, key 
 	}
 	lines := []string{fmt.Sprintf("✅ *Approval recorded for expense #%d* · %d of %d", req.ID, count, d.Review.Required)}
 	if count >= d.Review.Required && m.Transactions.Requests {
-		lines = append(lines, fmt.Sprintf("After payment, send *POST EXPENSE %d* to review and record it.", req.ID))
+		lines = append(lines, fmt.Sprintf("After payment, type “Mark expense request #%d as paid” or *POST EXPENSE %d* to review and record it.", req.ID, req.ID))
 	} else {
 		lines = append(lines, "The expense has not been posted.")
 	}
