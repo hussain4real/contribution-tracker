@@ -51,6 +51,7 @@ export interface AppLayoutProps {
     title?: string;
     children: ReactNode;
     fullWidth?: boolean;
+    fitViewport?: boolean;
 }
 
 interface NavItem {
@@ -86,19 +87,44 @@ function hasPlanFeature(features: string[] | undefined, feature: string): boolea
     return features.includes(feature);
 }
 
-export function AppLayout({ title, children, fullWidth = false }: AppLayoutProps) {
+export function AppLayout({ title, children, fullWidth = false, fitViewport = false }: AppLayoutProps) {
     const { url } = usePage();
     const { auth, family, sidebarOpen: initialSidebarOpen, subscription, featureFlags, notifications } = useAppProps();
     const [sidebarOpen, setSidebarOpen] = useState<boolean>(initialSidebarOpen ?? true);
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
     const [userMenuOpen, setUserMenuOpen] = useState(false);
     const userMenuRef = useRef<HTMLDivElement>(null);
+    const layout = useRef<HTMLDivElement>(null);
 
     const slug = family?.slug ?? null;
     const can = auth.can;
     const user = auth.user;
     const features = subscription?.features;
     const unreadCount = notifications?.unread_count ?? 0;
+
+    useEffect(() => {
+        const viewport = window.visualViewport;
+        const frame = layout.current;
+        if (!fitViewport || !viewport || !frame) return;
+
+        // A phone keyboard can move and shrink the visible area without changing 100dvh.
+        const resize = () => {
+            if (viewport.scale !== 1) return;
+            frame.style.height = `${viewport.height}px`;
+            frame.style.top = `${viewport.offsetTop}px`;
+            frame.toggleAttribute('data-compact', viewport.height < 480 || window.innerHeight - viewport.height > 100);
+        };
+        resize();
+        viewport.addEventListener('resize', resize);
+        viewport.addEventListener('scroll', resize);
+        return () => {
+            viewport.removeEventListener('resize', resize);
+            viewport.removeEventListener('scroll', resize);
+            frame.style.removeProperty('height');
+            frame.style.removeProperty('top');
+            frame.removeAttribute('data-compact');
+        };
+    }, [fitViewport]);
 
     useEffect(() => {
         setMobileMenuOpen(false);
@@ -334,14 +360,21 @@ export function AppLayout({ title, children, fullWidth = false }: AppLayoutProps
         <>
             {title && <Head title={title} />}
 
-            <div className="flex min-h-dvh flex-col bg-background text-foreground">
+            <div
+                ref={layout}
+                className={cn(
+                    'flex flex-col bg-background text-foreground',
+                    fitViewport ? 'group/viewport fixed inset-x-0 top-0 h-dvh overflow-hidden' : 'min-h-dvh',
+                )}
+            >
                 <ImpersonationBanner />
 
-                <div className="flex flex-1">
+                <div className={cn('flex flex-1', fitViewport && 'min-h-0')}>
                     {/* Desktop Sidebar */}
                     <aside
                         className={cn(
-                            'sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-sidebar-border bg-sidebar transition-[width] duration-200 md:flex',
+                            'sticky top-0 hidden shrink-0 flex-col border-r border-sidebar-border bg-sidebar transition-[width] duration-200 md:flex',
+                            fitViewport ? 'h-full' : 'h-dvh',
                             sidebarOpen ? 'w-64' : 'w-[68px]',
                         )}
                     >
@@ -533,11 +566,14 @@ export function AppLayout({ title, children, fullWidth = false }: AppLayoutProps
 
                         <main
                             className={cn(
-                                'mx-auto w-full flex-1 px-4 pt-6 pb-24 sm:px-6 md:pb-10',
+                                'mx-auto w-full flex-1',
+                                fitViewport
+                                    ? 'flex min-h-0 flex-col md:p-4 lg:px-6 lg:py-5'
+                                    : 'px-4 pt-6 pb-24 sm:px-6 md:pb-10',
                                 fullWidth ? 'max-w-none' : 'max-w-6xl',
                             )}
                         >
-                            <FlashMessages className="mb-5" />
+                            <FlashMessages className={fitViewport ? 'max-h-[25%] shrink-0 overflow-y-auto' : 'mb-5'} />
                             {children}
                         </main>
                     </div>
@@ -547,7 +583,10 @@ export function AppLayout({ title, children, fullWidth = false }: AppLayoutProps
                 {mobileTabs.length > 0 && (
                     <nav
                         aria-label="Mobile quick navigation"
-                        className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card/95 backdrop-blur-sm md:hidden"
+                        className={cn(
+                            'pb-safe z-30 border-t border-border bg-card/95 backdrop-blur-sm md:hidden',
+                            fitViewport ? 'shrink-0 group-data-compact/viewport:hidden' : 'fixed inset-x-0 bottom-0',
+                        )}
                     >
                         <div className="grid grid-cols-5">
                             {mobileTabs.map((item) => {
