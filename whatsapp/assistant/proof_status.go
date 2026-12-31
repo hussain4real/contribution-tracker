@@ -25,7 +25,7 @@ var (
 	unsafeNote   = regexp.MustCompile("(?i)https?[:/]|www\\.|@|[[:alnum:]]\\.[[:alpha:]]{2,}|(?:[0-9][ .-]?){6,}|\\b(?:confirm|unlink|link|read sc-|tx-|sc-|passw[0o]rd|card number|account number)\\b")
 )
 
-const proofHint = "📎 *Which proof?*\n\nSend *PROOFS* for your latest submissions, then *PROOF #42* with the number shown. Keep the # sign for a status check."
+const proofHint = "📎 *Which proof?*\n\nAsk “Show my proofs”, then “Has my proof #42 been reviewed?” with the number shown."
 
 func (p *pendingReply) proofQuestion(text string, topic lookupTopic) (agents.WhatsAppQuestion, bool) {
 	q := agents.WhatsAppQuestion{Intent: "proofs"}
@@ -63,6 +63,9 @@ func (p *pendingReply) proofQuestion(text string, topic lookupTopic) (agents.Wha
 			p.ProofID = topic.ProofID
 		}
 	default:
+		if agents.WhatsAppProse(text) {
+			return agents.WhatsAppQuestion{}, false
+		}
 		if p.ProofScope == "campaign" {
 			q.Intent = "campaign_proof_help"
 			return q, true
@@ -124,16 +127,16 @@ func (p *pendingReply) proofStatus(ctx context.Context, m *agents.WhatsAppMember
 	}
 	if len(proofs) == 0 {
 		if p.ProofID > 0 {
-			return reply("📎 *Proof unavailable*\n\nI couldn’t find that number among your submitted proofs in this family. Send *PROOFS* to check the list."), nil
+			return reply("📎 *Proof unavailable*\n\nI couldn’t find that number among your submitted proofs in this family. Try “Show my proofs” to check the list."), nil
 		}
 		if p.ProofScope == "campaign" {
 			if p.Question.Intent == "rejected_proof" {
-				return reply("📎 I found no rejected campaign proofs. Send *CAMPAIGN PROOFS* for current statuses."), nil
+				return reply("📎 I found no rejected campaign proofs. Try “Show my campaign proofs” for current statuses."), nil
 			}
 			return reply("📎 *No campaign proofs yet*\n\n" + campaignProofHint), nil
 		}
 		if p.Question.Intent == "rejected_proof" {
-			return reply("📎 I found no rejected payment proofs in this family. Send *PROOFS* for current statuses."), nil
+			return reply("📎 I found no rejected payment proofs in this family. Try “Show my proofs” for current statuses."), nil
 		}
 		return reply("📎 *No payment proofs yet*\n\nSend your own receipt with the caption *SCAN* for a photo preview or *PROOF 4000* with your amount to start a draft."), nil
 	}
@@ -163,13 +166,13 @@ func (p *pendingReply) proofStatus(ctx context.Context, m *agents.WhatsAppMember
 		lines = append(lines, fmt.Sprintf("%s *Proof #%d* · %s\n%s\n%s · %s", icon, proof.ID, proof.Status.Label(), label, m.Money(proof.Amount), proof.PaidAt.Format("2 Jan 2006")))
 	}
 	if list {
-		lines = append(lines, fmt.Sprintf("Showing up to five recent submissions. Send *PROOF #%d* for details or use the number of another proof.", proofs[0].ID))
+		lines = append(lines, fmt.Sprintf("Showing up to five recent submissions. Ask “Has my proof #%d been reviewed?” or use the number of another proof.", proofs[0].ID))
 	} else {
 		switch proofs[0].Status {
 		case enums.PaymentProofStatusPending:
 			lines = append(lines, "Awaiting officer review. This submission hasn’t changed your balance.")
 		case enums.PaymentProofStatusApproved:
-			lines = append(lines, "An officer approved your proof. Send *PAYMENTS* to check your recorded payments.")
+			lines = append(lines, "An officer approved your proof. Ask “When did I last pay?” or use *PAYMENTS* to see your recorded payments.")
 		case enums.PaymentProofStatusRejected:
 			lines = append(lines, rejectionNote(proofs[0].RejectionReason), "No payment was recorded from this proof. Check the details before submitting a corrected receipt.")
 		}

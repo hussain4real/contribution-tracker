@@ -21,7 +21,7 @@ var (
 	privateStatus = regexp.MustCompile(`(?i)^/?(?:(?:online )?payment\s+)?status\b|\b(?:payment status|my online payments|(?:did|was|check|status of) my (?:last |latest )?(?:online |paystack )?payment|check my checkout)\b`)
 )
 
-const statusHint = "🔎 *Which online payment?*\n\nSend *STATUS* for your recent online payments, then *STATUS #42* with the number shown. Keep bank and card details out of chat."
+const statusHint = "🔎 *Which online payment?*\n\nAsk “Show my online payments”, then choose a payment by position, like “the second one” or use *STATUS #42* with its number. Keep bank and card details out of chat."
 
 func (p *pendingReply) onlineQuestion(text string, topic lookupTopic) (agents.WhatsAppQuestion, bool) {
 	text = strings.TrimPrefix(text, "/")
@@ -41,7 +41,7 @@ func (p *pendingReply) onlineQuestion(text string, topic lookupTopic) (agents.Wh
 	case "did my payment go through", "did my online payment go through", "did my last payment go through", "did my paystack payment go through", "was my payment successful", "was my online payment successful", "check my payment", "check my payment status", "my payment status", "what is the status of my payment":
 		return agents.WhatsAppQuestion{Intent: "latest_online"}, true
 	}
-	if strings.HasPrefix(text, "status ") || strings.HasPrefix(text, "payment status ") || strings.HasPrefix(text, "online payment status ") {
+	if (strings.HasPrefix(text, "status ") || strings.HasPrefix(text, "payment status ") || strings.HasPrefix(text, "online payment status ")) && !agents.WhatsAppProse(text) {
 		return hint, true
 	}
 	if topic.Intent != "online_status" {
@@ -106,9 +106,9 @@ func (p pendingReply) onlineStatus(ctx context.Context, m *agents.WhatsAppMember
 	}
 	if len(rows) == 0 {
 		if p.AttemptID > 0 {
-			return reply("🔎 *Payment unavailable*\n\nSend *STATUS* to find your online payments in this family."), nil
+			return reply("🔎 *Payment unavailable*\n\nTry “Show my online payments” to see payments in this family."), nil
 		}
-		return reply("💳 *No online payments yet*\n\nSend *PAYMENTS* for recorded payments or *PROOFS* for transfer receipts you submitted."), nil
+		return reply("💳 *No online payments yet*\n\nTry “When did I last pay?” for recorded payments or “Show my proofs” for transfer receipts you submitted."), nil
 	}
 	answer := agents.WhatsAppAnswer{FollowUp: "online_status"}
 	lines := []string{"💳 *Your online payments*"}
@@ -130,7 +130,7 @@ func (p pendingReply) onlineStatus(ctx context.Context, m *agents.WhatsAppMember
 		answer.Attempts = append(answer.Attempts, row.ID)
 	}
 	if len(rows) > 1 {
-		lines = append(lines, fmt.Sprintf("Send *STATUS #%d* with a payment number for details and its receipt, if available.", rows[0].ID))
+		lines = append(lines, fmt.Sprintf("Ask “Show me the first one” or use *STATUS #%d* with a payment number for details and its receipt, if available.", rows[0].ID))
 	}
 	answer.Text = strings.Join(lines, "\n\n")
 	return answer, nil
