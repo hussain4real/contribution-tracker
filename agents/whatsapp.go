@@ -57,13 +57,13 @@ func WhatsAppLabel(value string) string {
 }
 
 type WhatsAppQuestion struct {
-	Intent      string `json:"intent" ai:"enum=balance|dues|pay|campaigns|online_status|latest_online|payments|receipt|proofs|latest_proof|rejected_proof|fund|summary|unpaid|member|report|pending|follow_up|which_balance|clarify|invite|remind|remind_all|remind_previous|remind_scope|submit_proof|record_payment|payment_details|record_expense|transactions|help"`
+	Intent      string `json:"intent" ai:"enum=balance|dues|pay|campaigns|online_status|latest_online|payments|receipt|proofs|latest_proof|rejected_proof|fund|summary|unpaid|member|report|pending|follow_up|which_balance|clarify|invite|remind|remind_all|remind_previous|remind_scope|submit_proof|record_payment|payment_details|record_expense|expense_details|pending_proofs|pending_expenses|review_proof|review_expense|approve_proof|approve_expense|reject_proof|reject_expense|post_expense|transactions|help"`
 	Year        int    `json:"year" description:"Four-digit year, or 0 for all dates."`
 	Month       int    `json:"month" description:"Month 1 to 12, or 0 for all months."`
 	Receipt     int64  `json:"receipt" description:"Explicit receipt number, otherwise 0."`
 	Member      string `json:"member" description:"For a member enquiry, reminder to one named person or payment, copy the exact name as written. Otherwise use an empty string."`
 	Amount      string `json:"amount" description:"For a new payment, expense or proof only, copy the single numeric amount verbatim without a currency symbol. Otherwise empty."`
-	PaidOn      string `json:"paid_on" description:"For record_payment only, copy an explicit payment date verbatim, e.g. yesterday, 2026-03-12 or 12 March 2026. Otherwise empty."`
+	PaidOn      string `json:"paid_on" description:"For record_payment or record_expense only, copy an explicit payment or spending date verbatim, e.g. yesterday, 2026-03-12 or 12 March 2026. Otherwise empty."`
 	Description string `json:"description" description:"For a new expense only, copy the exact description from the message. Otherwise empty."`
 }
 
@@ -83,6 +83,10 @@ type WhatsAppTopic struct {
 
 func (topic WhatsAppTopic) instructions() string {
 	switch topic.Intent {
+	case "review_proof":
+		return " The officer just inspected one pending contribution proof. For an explicit follow-up referring to it, use the corresponding proof intent. Do not infer a decision."
+	case "review_expense":
+		return " The officer just inspected one expense request. For an explicit follow-up referring to it, use the corresponding expense intent. Do not infer a decision."
 	case "which_balance":
 		return " You just asked which balance they meant. A personal answer means balance. A shared family balance means fund."
 	case "balance", "dues", "payments", "pay", "member", "unpaid", "summary", "report":
@@ -132,13 +136,13 @@ func InterpretWhatsApp(ctx context.Context, member *WhatsAppMember, text string,
 		slog.WarnContext(ctx, "WhatsApp question classification unavailable")
 		return WhatsAppQuestion{Intent: "unavailable"}, nil
 	}
-	if question.PaidOn != "" && question.Intent != "record_payment" {
+	if question.PaidOn != "" && question.Intent != "record_payment" && question.Intent != "record_expense" {
 		return WhatsAppQuestion{Intent: "clarify"}, nil
 	}
 	switch question.Intent {
 	case "help":
 		return WhatsAppQuestion{Intent: "welcome"}, nil
-	case "pay", "campaigns", "online_status", "latest_online", "proofs", "latest_proof", "rejected_proof", "pending", "follow_up", "invite":
+	case "pay", "campaigns", "online_status", "latest_online", "proofs", "latest_proof", "rejected_proof", "pending", "pending_proofs", "pending_expenses", "follow_up", "invite":
 		if question.Receipt != 0 || question.Amount != "" || question.Description != "" || question.Member != "" {
 			return WhatsAppQuestion{Intent: "clarify"}, nil
 		}
@@ -206,7 +210,7 @@ Return only the structured lookup or draft. Never answer, calculate, invent an I
 - online_status: list my online payment attempts. latest_online: whether my last checkout went through.
 - pay: how to pay or open a payment link for my contributions. campaigns: my personal or household campaign balances and links. A request to pay never records a payment.
 - proofs: my submitted transfer proofs. latest_proof: status of my latest submission. rejected_proof: reason my proof was declined. A submitted proof is different from a posted receipt or an online checkout.
-- pending: list items awaiting the officer's review ("Is there anything waiting for me to approve?"). This is a read-only lookup. Use transactions if asked to actually approve or reject something.
+- pending: list items awaiting officer review ("Is there anything waiting for me to approve?"). Use pending_expenses for open expense requests only, pending_proofs for other members' payment proofs awaiting review. Keep my own proof questions personal.
 - clarify: multiple or unclear requests, missing context, or ambiguous references. help: guidance or unsupported requests, including switching families. Never turn negation or a status question into an action.
 Use year/month only for requested periods on balance, dues, payments, receipt, pay, summary, report, unpaid, member, reminders or follow_up. A month without a year defaults to this year. "Last month" means the previous calendar month. Don't supply names except for member, remind and record_payment. ` +
 		member.treasurerInstructions() + member.Transactions.instructions() + previous.instructions()

@@ -110,7 +110,13 @@ func (m *WhatsAppMember) Welcome() string {
 		if a.Remind {
 			lines = append(lines, "• Can you nudge everyone who still owes this month?")
 		}
-		lines = append(lines, "", "I’ll show a preview and wait for you to type the confirmation.")
+		if a.Expense {
+			lines = append(lines, "• We spent 1500 on transport yesterday. Please log it.")
+		}
+		if a.Decide || a.ReviewProof || a.Requests {
+			lines = append(lines, "• What’s waiting for my review?")
+		}
+		lines = append(lines, "", "For changes, I’ll show a preview and wait for you to type the confirmation.")
 	}
 	lines = append(lines, "", "You can follow up with “What about February?” Send *HELP* for more examples and optional shortcuts.", "", "🔒 Keep passwords, PINs and card details out of chat.")
 	return strings.Join(lines, "\n")

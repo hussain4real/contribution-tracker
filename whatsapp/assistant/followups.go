@@ -20,6 +20,7 @@ const conversationTTL = 5 * time.Minute
 // Store only references to a successfully delivered answer. Re-query under current access on every turn.
 type lookupTopic struct {
 	FamilyID, MembershipID, SubjectID, ProofID int64
+	ReviewID, GrantID                          int64
 	Intent                                     string
 	Year, Month                                int
 	Receipts, Obligations, Attempts            []int64
@@ -36,7 +37,7 @@ func (p pendingReply) rememberLookup(ctx context.Context, answer agents.WhatsApp
 		return
 	}
 	topic := lookupTopic{FamilyID: p.FamilyID, MembershipID: p.MembershipID, SubjectID: answer.MemberID, ProofID: p.ProofID,
-		Intent: answer.FollowUp, Year: p.Question.Year, Month: p.Question.Month, Receipts: answer.Receipts, Obligations: answer.Obligations, Attempts: answer.Attempts, SentAt: sentAt}
+		Intent: answer.FollowUp, ReviewID: p.ReviewID, GrantID: p.ReviewGrantID, Year: p.Question.Year, Month: p.Question.Month, Receipts: answer.Receipts, Obligations: answer.Obligations, Attempts: answer.Attempts, SentAt: sentAt}
 	if sealed, err := crypt.Encrypt(ctx, topic); err == nil {
 		_ = cache.Put(ctx, p.topicKey(), sealed, conversationTTL)
 	}
@@ -72,6 +73,9 @@ var (
 func (p *pendingReply) interpret(ctx context.Context, member *agents.WhatsAppMember, msg whatsapp.Inbound) (agents.WhatsAppQuestion, error) {
 	text := strings.ToLower(strings.Join(strings.Fields(strings.TrimRight(msg.Text, ".?!")), " "))
 	topic := p.recentTopic(ctx, msg.SentAt)
+	if question, handled, err := p.reviewQuestion(ctx, member, msg, topic); handled {
+		return question, err
+	}
 	if question, handled, err := p.contactQuestion(ctx, member, msg, topic); handled {
 		return question, err
 	}

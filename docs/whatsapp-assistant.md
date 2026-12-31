@@ -115,6 +115,15 @@ FamilyFund records transactions without moving money. A member cannot review the
 
 If a reply is delayed, check the ledger before creating a new draft. A repeated confirmation cannot record the same draft twice. **Disable transactions** in your profile to turn off officer actions for that family. **Disconnect assistant**, `UNLINK` or changing your WhatsApp number removes access for all linked families. Previously recorded transactions remain in the ledger.
 
+## Record expenses and review requests in your own words
+
+- “We spent 1500 on transport yesterday. Please log it.” The preview shows the amount, date and purpose. If your family requires independent approval, confirming submits a request and leaves the balance unchanged.
+- “Which expense requests are waiting for review?” or “Show me the pending payment proofs.” For both lists, ask “What’s waiting for my review?”
+- “Show me expense request #7.” Inspecting an item never approves it. For an independent decision, type “Please approve expense request #7” or “Decline expense request #7 because the invoice is missing.” Only after the approved expense is paid, ask “Mark expense request #7 as paid” and confirm separately.
+- “Can I see payment proof #42?” Sign in using the receipt link and check the payment against your records. Type “Please approve proof #42” to preview the allocation, or “Decline proof #42 because the amount doesn’t match.” Confirming an approval records the payment. A rejection records your reason, which the member may see.
+
+Use the number from your own queue. After viewing one item, you can type “Approve it” within five minutes. After a list or another question, give the type and number again. You can dictate a new expense, but decisions and confirmations must be typed. Each change still needs its own confirmation.
+
 ## Prepare WhatsApp reminders
 
 With **Enable transactions** on, officers who can view reports and members and record payments or expenses can prepare reminders if the family plan includes WhatsApp reminders.
@@ -130,4 +139,4 @@ Each preview covers up to 20 recipients. Larger groups need individual previews.
 
 Typed shortcuts such as `BALANCE` and `INVITE ada@example.com` and shared contact cards skip AI. For conversational invitations, FamilyFund replaces detected phone numbers and email addresses with placeholders before interpretation. Other text, including names and amounts you type, may reach the AI provider. Type invitation details or share a contact card. The AI provider transcribes voice notes and may interpret your current question or suggest a draft. To interpret a follow-up it can receive the previous topic and period. It receives no earlier messages, receipt files or ledger query results. Voice notes use your family’s AI allowance. FamilyFund generates spoken summaries on its own server and sends the audio through WhatsApp.
 
-FamilyFund keeps private assistant messages out of the shared family inbox. For follow-ups, it keeps encrypted references to the topic, period, membership, selected member, campaign installment, online payment, proof or receipt numbers and message time for up to five minutes. Each queued reminder carries a separate encrypted authorization for its recipient. Delivery history and the officer’s batch audit remain available. It does not save a transcript or recording to the ledger. Submitted proofs, approved records, audit entries and ordinary payment notifications follow the same visibility rules as in FamilyFund. Never share passwords, one-time login codes or card details in chat.
+FamilyFund keeps private assistant messages out of the shared family inbox. For follow-ups, it keeps encrypted references to the topic, period, membership, selected member, campaign installment, online payment, expense request, proof or receipt numbers and message time for up to five minutes. Each queued reminder carries a separate encrypted authorization for its recipient. Delivery history and the officer’s batch audit remain available. It does not save a transcript or recording to the ledger. Submitted proofs, approved records, audit entries and ordinary payment notifications follow the same visibility rules as in FamilyFund. Never share passwords, one-time login codes or card details in chat.
