@@ -1,11 +1,11 @@
-import { Link, router } from '@inertiajs/react';
+import { router } from '@inertiajs/react';
 import {
+    ArrowDown,
     Bot,
-    Check,
+    ChevronDown,
     CheckCircle2,
-    Edit2,
     Loader2,
-    MessageSquarePlus,
+    MessagesSquare,
     Mic,
     MicOff,
     Paperclip,
@@ -13,15 +13,14 @@ import {
     ShieldAlert,
     Sparkles,
     Square,
-    Trash2,
     User,
     UserPlus,
     Wrench,
-    X,
     XCircle,
 } from 'lucide-react';
 import { Marked } from 'marked';
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { memo, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { ChatHistory, NewChatLink, type ConversationSummary, type QuotaStatus } from '@/components/ChatHistory';
 import { InvitationDialog, type InvitationOptions } from '@/components/InvitationDialog';
 import {
     Alert,
@@ -32,10 +31,9 @@ import {
     CardDescription,
     CardHeader,
     CardTitle,
-    ConfirmDialog,
-    Input,
     Textarea,
 } from '@/components/ui';
+import { useChatScroll } from '@/hooks/useChatScroll';
 import { useAppProps } from '@/hooks/useAppProps';
 import { AppLayout } from '@/layouts/AppLayout';
 import {
@@ -45,14 +43,7 @@ import {
     type InvitationDestination,
 } from '@/lib/invitationContacts';
 import { routes } from '@/lib/routes';
-import { cn, formatRelativeTime } from '@/lib/utils';
-
-interface ConversationSummary {
-    id: string;
-    title: string;
-    updated_at: string;
-    read_only?: boolean;
-}
+import { cn } from '@/lib/utils';
 
 interface MessageItem {
     id: string;
@@ -75,14 +66,6 @@ interface PendingApprovalState {
     message_id: string;
     expired: boolean;
     calls: PendingCallInfo[];
-}
-
-interface QuotaStatus {
-    limit: number | null;
-    used: number;
-    remaining: number | null;
-    exhausted: boolean;
-    error?: string;
 }
 
 interface AiChatProps {
@@ -288,17 +271,62 @@ function InvitationApproval({ args, family }: { args: Record<string, unknown>; f
 }
 
 function SafeMarkdown({ content }: { content: string }) {
-    const html = useMemo(() => renderSafeMarkdown(content), [content]);
+    const html = renderSafeMarkdown(content);
     return (
         <div
-            className="space-y-2 text-sm leading-relaxed break-words [&_a]:font-medium [&_a]:text-primary [&_a]:underline [&_blockquote]:border-l-2 [&_blockquote]:border-border [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-xs [&_h1]:text-base [&_h1]:font-semibold [&_h2]:text-sm [&_h2]:font-semibold [&_h3]:text-sm [&_h3]:font-medium [&_ol]:list-decimal [&_ol]:space-y-1 [&_ol]:pl-5 [&_pre]:overflow-x-auto [&_pre]:rounded-md [&_pre]:bg-muted [&_pre]:p-3 [&_table]:w-full [&_table]:border-collapse [&_table]:text-xs [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:bg-muted/60 [&_th]:px-2 [&_th]:py-1 [&_th]:text-left [&_ul]:list-disc [&_ul]:space-y-1 [&_ul]:pl-5"
+            className="space-y-2 text-sm leading-relaxed [overflow-wrap:anywhere] [&_a]:font-medium [&_a]:text-primary [&_a]:underline [&_blockquote]:border-l-2 [&_blockquote]:border-border [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-xs [&_h1]:text-base [&_h1]:font-semibold [&_h2]:text-sm [&_h2]:font-semibold [&_h3]:text-sm [&_h3]:font-medium [&_ol]:list-decimal [&_ol]:space-y-1 [&_ol]:pl-5 [&_pre]:overflow-x-auto [&_pre]:rounded-md [&_pre]:bg-muted [&_pre]:p-3 [&_table]:block [&_table]:w-full [&_table]:overflow-x-auto [&_table]:border-collapse [&_table]:[overflow-wrap:normal] [&_table]:text-xs [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:bg-muted/60 [&_th]:px-2 [&_th]:py-1 [&_th]:text-left [&_ul]:list-disc [&_ul]:space-y-1 [&_ul]:pl-5"
             dangerouslySetInnerHTML={{ __html: html }}
         />
     );
 }
 
+const ChatMessage = memo(function ChatMessage({ msg }: { msg: MessageItem }) {
+    const isUser = msg.role === 'user';
+    if (msg.role === 'tool' || msg.role === 'system') return null;
+
+    return (
+        <div className={cn('flex items-start gap-2 sm:gap-3', isUser && 'flex-row-reverse')}>
+            <div
+                className={cn(
+                    'hidden size-8 shrink-0 items-center justify-center rounded-full sm:flex',
+                    isUser ? 'bg-primary text-primary-foreground' : 'bg-accent text-accent-foreground',
+                )}
+            >
+                {isUser ? (
+                    <User className="h-4 w-4" aria-hidden="true" />
+                ) : (
+                    <Bot className="h-4 w-4" aria-hidden="true" />
+                )}
+            </div>
+
+            <div
+                className={cn(
+                    'min-w-0 max-w-[90%] rounded-2xl px-3 py-2.5 shadow-xs sm:max-w-[75%] sm:px-4 sm:py-3',
+                    isUser
+                        ? 'rounded-tr-sm bg-primary text-primary-foreground'
+                        : 'rounded-tl-sm border border-border bg-card text-foreground',
+                )}
+            >
+                <span className="sr-only">{isUser ? 'You' : 'FamilyFund AI'}</span>
+                {isUser ? (
+                    <p className="text-sm leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
+                        {msg.content}
+                    </p>
+                ) : msg.content ? (
+                    <SafeMarkdown content={msg.content} />
+                ) : (
+                    <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                        Thinking…
+                    </span>
+                )}
+            </div>
+        </div>
+    );
+});
+
 export default function AiChat({
-    conversations: initialConversations,
+    conversations,
     messages: initialMessages,
     activeConversationId: initialActiveId,
     pendingApproval: initialPendingApproval,
@@ -312,7 +340,13 @@ export default function AiChat({
     const { family } = useAppProps();
     const slug = family?.slug ?? '';
 
-    const [conversations, setConversations] = useState<ConversationSummary[]>(initialConversations);
+    const [historyOpen, setHistoryOpen] = useState(false);
+    const historyButton = useRef<HTMLButtonElement>(null);
+    const closeHistory = useCallback(() => {
+        setHistoryOpen(false);
+        requestAnimationFrame(() => historyButton.current?.focus({ preventScroll: true }));
+    }, []);
+
     const [messages, setMessages] = useState<MessageItem[]>(initialMessages);
     const [activeConversationId, setActiveConversationId] = useState<string | null>(initialActiveId);
     const [pendingApproval, setPendingApproval] = useState<PendingApprovalState | null>(initialPendingApproval);
@@ -327,21 +361,14 @@ export default function AiChat({
     const [decisions, setDecisions] = useState<Record<string, 'approve' | 'deny'>>({});
     const [approvalSubmitting, setApprovalSubmitting] = useState(false);
 
-    const [renamingId, setRenamingId] = useState<string | null>(null);
-    const [renameTitle, setRenameTitle] = useState('');
-    const [deletingConv, setDeletingConv] = useState<ConversationSummary | null>(null);
-
     const [isRecording, setIsRecording] = useState(false);
     const [isTranscribing, setIsTranscribing] = useState(false);
     const mediaRecorderRef = useRef<MediaRecorder | null>(null);
     const audioChunksRef = useRef<Blob[]>([]);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const abortRef = useRef<AbortController | null>(null);
-    const messagesEndRef = useRef<HTMLDivElement>(null);
-
-    useEffect(() => {
-        setConversations(initialConversations);
-    }, [initialConversations]);
+    const scroll = useChatScroll(messages.length > 0 || Boolean(pendingApproval));
+    const { jumpToLatest } = scroll;
 
     useEffect(() => {
         setMessages(initialMessages);
@@ -350,10 +377,6 @@ export default function AiChat({
         setDecisions({});
         setStreamError(null);
     }, [initialMessages, initialActiveId, initialPendingApproval]);
-
-    useEffect(() => {
-        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-    }, [messages, isStreaming, pendingApproval]);
 
     useEffect(() => {
         return () => {
@@ -538,6 +561,7 @@ export default function AiChat({
                 setInviteOpen(true);
                 return;
             }
+            jumpToLatest();
             setIsStreaming(true);
             setActiveToolName(null);
 
@@ -593,7 +617,16 @@ export default function AiChat({
                 abortRef.current = null;
             }
         },
-        [isStreaming, readOnly, aiQuota.exhausted, canInvite, slug, activeConversationId, consumeSseStream],
+        [
+            isStreaming,
+            readOnly,
+            aiQuota.exhausted,
+            canInvite,
+            slug,
+            activeConversationId,
+            consumeSseStream,
+            jumpToLatest,
+        ],
     );
 
     const handleSubmit = (e: FormEvent) => {
@@ -608,6 +641,7 @@ export default function AiChat({
         );
         if (!allChosen) return;
 
+        jumpToLatest();
         setApprovalSubmitting(true);
         setStreamError(null);
         setIsStreaming(true);
@@ -743,396 +777,279 @@ export default function AiChat({
         }
     };
 
-    const saveRename = (id: string) => {
-        const trimmed = renameTitle.trim();
-        if (!trimmed) {
-            setRenamingId(null);
-            return;
-        }
-        router.patch(
-            routes.family.ai.conversationRename(slug, id),
-            { title: trimmed },
-            {
-                preserveScroll: true,
-                onSuccess: () => setRenamingId(null),
-            },
-        );
-    };
-
-    const quotaPct =
-        aiQuota.limit && aiQuota.limit > 0 ? Math.min(100, Math.round((aiQuota.used / aiQuota.limit) * 100)) : 0;
+    const currentChat = conversations.find((chat) => chat.id === activeConversationId);
+    const title = currentChat?.title || (activeConversationId ? 'Untitled chat' : 'New chat');
 
     return (
-        <AppLayout title="AI Assistant" fullWidth>
-            <div className="flex h-[calc(100dvh-8.5rem)] min-h-[540px] flex-col gap-4 lg:flex-row">
-                {/* Conversation Sidebar */}
-                <aside className="flex w-full shrink-0 flex-col rounded-lg border border-border bg-card lg:w-72">
-                    <div className="flex items-center justify-between border-b border-border p-3">
-                        <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                            <Sparkles className="h-4 w-4 text-primary" aria-hidden="true" />
-                            <span>Conversations</span>
-                        </div>
-                        <Link
-                            href={routes.family.ai.index(slug)}
-                            className="inline-flex h-8 items-center gap-1 rounded-md border border-input bg-card px-2.5 text-xs font-medium text-foreground hover:bg-muted"
+        <AppLayout title="AI Assistant" fullWidth fitViewport>
+            <div className="flex min-h-0 flex-1 gap-4">
+                <ChatHistory
+                    slug={slug}
+                    conversations={conversations}
+                    activeId={activeConversationId}
+                    quota={aiQuota}
+                    mobileOpen={historyOpen}
+                    onBack={closeHistory}
+                />
+                <section
+                    aria-label="AI Assistant"
+                    className={cn(
+                        'min-w-0 flex-1 flex-col overflow-hidden bg-card md:rounded-lg md:border md:border-border lg:flex',
+                        historyOpen ? 'hidden' : 'flex',
+                    )}
+                >
+                    <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2 sm:px-4">
+                        <button
+                            ref={historyButton}
+                            type="button"
+                            aria-label="Chats"
+                            aria-controls="chat-history"
+                            aria-expanded={historyOpen}
+                            disabled={isRecording}
+                            onClick={() => setHistoryOpen(true)}
+                            className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md text-left lg:hidden"
                         >
-                            <MessageSquarePlus className="h-3.5 w-3.5" aria-hidden="true" />
-                            New
-                        </Link>
-                    </div>
-
-                    <div className="max-h-40 flex-1 space-y-1 overflow-y-auto p-2 lg:max-h-none">
-                        {conversations.length === 0 ? (
-                            <p className="px-2 py-6 text-center text-xs text-muted-foreground">
-                                No saved conversations yet.
-                            </p>
-                        ) : (
-                            conversations.map((conv) => {
-                                const isActive = conv.id === activeConversationId;
-                                return (
-                                    <div
-                                        key={conv.id}
-                                        className={cn(
-                                            'group flex items-center gap-1 rounded-md px-2 py-1.5 text-xs transition-colors',
-                                            isActive ? 'bg-accent text-accent-foreground' : 'hover:bg-muted',
-                                        )}
-                                    >
-                                        {renamingId === conv.id ? (
-                                            <form
-                                                className="flex flex-1 items-center gap-1"
-                                                onSubmit={(e) => {
-                                                    e.preventDefault();
-                                                    saveRename(conv.id);
-                                                }}
-                                            >
-                                                <Input
-                                                    value={renameTitle}
-                                                    onChange={(e) => setRenameTitle(e.target.value)}
-                                                    className="h-7 text-xs"
-                                                    autoFocus
-                                                />
-                                                <button
-                                                    type="submit"
-                                                    aria-label="Save title"
-                                                    className="cursor-pointer p-1 text-primary"
-                                                >
-                                                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    aria-label="Cancel rename"
-                                                    onClick={() => setRenamingId(null)}
-                                                    className="cursor-pointer p-1 text-muted-foreground"
-                                                >
-                                                    <X className="h-3.5 w-3.5" aria-hidden="true" />
-                                                </button>
-                                            </form>
-                                        ) : (
-                                            <>
-                                                <Link
-                                                    href={routes.withQuery(routes.family.ai.index(slug), {
-                                                        conversation: conv.id,
-                                                    })}
-                                                    className="min-w-0 flex-1 py-0.5"
-                                                >
-                                                    <p className="truncate font-medium">
-                                                        {conv.title || 'Untitled chat'}
-                                                    </p>
-                                                    <p className="truncate text-[10px] text-muted-foreground">
-                                                        {formatRelativeTime(conv.updated_at)}
-                                                        {conv.read_only ? ' · Read-only' : ''}
-                                                    </p>
-                                                </Link>
-                                                {!conv.read_only && (
-                                                    <div className="flex shrink-0 items-center opacity-70 group-hover:opacity-100">
-                                                        <button
-                                                            type="button"
-                                                            aria-label="Rename conversation"
-                                                            onClick={() => {
-                                                                setRenamingId(conv.id);
-                                                                setRenameTitle(conv.title || '');
-                                                            }}
-                                                            className="cursor-pointer rounded p-1 hover:bg-background"
-                                                        >
-                                                            <Edit2 className="h-3 w-3" aria-hidden="true" />
-                                                        </button>
-                                                        <button
-                                                            type="button"
-                                                            aria-label="Delete conversation"
-                                                            onClick={() => setDeletingConv(conv)}
-                                                            className="cursor-pointer rounded p-1 text-destructive hover:bg-background"
-                                                        >
-                                                            <Trash2 className="h-3 w-3" aria-hidden="true" />
-                                                        </button>
-                                                    </div>
-                                                )}
-                                            </>
-                                        )}
-                                    </div>
-                                );
-                            })
-                        )}
-                    </div>
-
-                    {/* Monthly Quota Indicator */}
-                    <div className="border-t border-border p-3 text-xs">
-                        <div className="flex items-center justify-between text-muted-foreground">
-                            <span>Monthly AI quota</span>
-                            <span className="font-medium text-foreground tabular-money">
-                                {aiQuota.used}
-                                {aiQuota.limit !== null ? ` / ${aiQuota.limit}` : ' used'}
+                            <MessagesSquare className="size-5 shrink-0 text-primary" aria-hidden="true" />
+                            <span className="min-w-0">
+                                <span className="flex items-center gap-1 text-xs font-medium text-primary">
+                                    Chats <ChevronDown className="size-3.5" aria-hidden="true" />
+                                </span>
+                                <span className="block truncate text-sm font-semibold">{title}</span>
                             </span>
-                        </div>
-                        {aiQuota.limit !== null && (
-                            <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-muted">
-                                <div
-                                    className={cn(
-                                        'h-full rounded-full transition-all',
-                                        aiQuota.exhausted
-                                            ? 'bg-destructive'
-                                            : quotaPct >= 80
-                                              ? 'bg-warning'
-                                              : 'bg-primary',
-                                    )}
-                                    style={{ width: `${quotaPct}%` }}
-                                />
-                            </div>
-                        )}
-                    </div>
-                </aside>
-
-                {/* Main Chat Area */}
-                <section className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-card">
-                    <div className="flex items-center justify-between border-b border-border px-4 py-3">
-                        <div className="flex items-center gap-2">
-                            <Bot className="h-4 w-4 text-primary" aria-hidden="true" />
-                            <h1 className="text-sm font-semibold text-foreground">FamilyFund AI Assistant</h1>
-                            {readOnly && <Badge variant="secondary">Read-only history</Badge>}
-                        </div>
-                        {canInvite && !activeToolName && (
+                        </button>
+                        <h1 className="sr-only lg:not-sr-only lg:flex lg:min-w-0 lg:flex-1 lg:items-center lg:gap-2 lg:text-sm lg:font-semibold">
+                            <Bot className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                            <span className="truncate">{activeConversationId ? title : 'FamilyFund AI Assistant'}</span>
+                        </h1>
+                        {readOnly && <Badge variant="secondary">Read-only</Badge>}
+                        {canInvite && (
                             <Button
-                                size="sm"
                                 variant="outline"
-                                className="shrink-0"
-                                leftIcon={<UserPlus className="h-4 w-4" aria-hidden="true" />}
+                                aria-label="Invite members"
+                                className="px-2.5!"
+                                leftIcon={<UserPlus className="size-4" aria-hidden="true" />}
                                 disabled={isStreaming || isTranscribing || isRecording}
                                 onClick={() => setInviteOpen(true)}
                             >
-                                Invite members
+                                <span>
+                                    Invite<span className="hidden sm:inline"> members</span>
+                                </span>
                             </Button>
                         )}
-                        {activeToolName && (
-                            <Badge variant="info" className="gap-1.5">
-                                <Wrench className="h-3 w-3 animate-pulse" aria-hidden="true" />
-                                Running {humanizeToolName(activeToolName)}…
-                            </Badge>
-                        )}
+                        <div className="lg:hidden">
+                            <NewChatLink slug={slug} />
+                        </div>
                     </div>
 
-                    <div className="flex-1 space-y-4 overflow-y-auto bg-muted/15 p-4 sm:p-6">
-                        {aiQuota.exhausted && (
-                            <Alert variant="warning" title="Monthly AI quota reached">
-                                {aiQuota.error ||
-                                    'Your plan limit for this month has been reached. Upgrade your plan or wait until next month.'}
-                            </Alert>
-                        )}
+                    <div className="relative min-h-0 flex-1 bg-muted/15">
+                        <div
+                            ref={scroll.panel}
+                            tabIndex={0}
+                            role="region"
+                            aria-label="Chat messages"
+                            onScroll={scroll.trackPosition}
+                            className="relative h-full overflow-y-auto overscroll-contain [overflow-anchor:none] focus-visible:-outline-offset-2"
+                        >
+                            <div ref={scroll.content} className="space-y-4 p-3 sm:p-5">
+                                {messages.length === 0 && !pendingApproval ? (
+                                    <div className="mx-auto flex max-w-2xl flex-col items-center justify-center py-3 text-center sm:py-8">
+                                        <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary">
+                                            <Sparkles className="h-6 w-6" aria-hidden="true" />
+                                        </div>
+                                        <h2 className="text-lg font-semibold text-foreground">
+                                            How can I help your family?
+                                        </h2>
+                                        <p className="mt-1 text-sm text-muted-foreground">
+                                            Ask about balances, contributions or expenses, or prepare a draft.
+                                        </p>
+                                        <div className="mt-4 grid w-full gap-2 sm:grid-cols-2">
+                                            {suggestedPrompts.map((prompt) => (
+                                                <button
+                                                    key={prompt}
+                                                    type="button"
+                                                    disabled={isStreaming || aiQuota.exhausted}
+                                                    onClick={() => void sendMessage(prompt)}
+                                                    className="cursor-pointer rounded-lg border border-border bg-card p-3 text-left text-sm font-medium text-foreground shadow-xs transition-colors hover:border-primary/40 hover:bg-accent/40 disabled:opacity-50"
+                                                >
+                                                    {prompt}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+                                ) : (
+                                    messages.map((msg) => <ChatMessage key={msg.id} msg={msg} />)
+                                )}
 
-                        {streamError && (
-                            <Alert variant="destructive" onDismiss={() => setStreamError(null)}>
-                                {streamError}
-                            </Alert>
-                        )}
-
-                        {messages.length === 0 && !pendingApproval ? (
-                            <div className="mx-auto flex max-w-2xl flex-col items-center justify-center py-8 text-center">
-                                <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary">
-                                    <Sparkles className="h-6 w-6" aria-hidden="true" />
-                                </div>
-                                <h2 className="text-lg font-semibold text-foreground">How can I help your family?</h2>
-                                <p className="mt-1 text-sm text-muted-foreground">
-                                    Ask about balances, contributions, expenses, or prepare drafts. Sensitive actions
-                                    always pause for your explicit approval.
-                                </p>
-                                <div className="mt-6 grid w-full gap-2 sm:grid-cols-2">
-                                    {suggestedPrompts.map((prompt) => (
-                                        <button
-                                            key={prompt}
-                                            type="button"
-                                            disabled={isStreaming || aiQuota.exhausted}
-                                            onClick={() => void sendMessage(prompt)}
-                                            className="cursor-pointer rounded-lg border border-border bg-card p-3 text-left text-xs font-medium text-foreground shadow-xs transition-colors hover:border-primary/40 hover:bg-accent/40 disabled:opacity-50"
-                                        >
-                                            {prompt}
-                                        </button>
-                                    ))}
-                                </div>
-                            </div>
-                        ) : (
-                            messages.map((msg) => {
-                                const isUser = msg.role === 'user';
-                                if (msg.role === 'tool' || msg.role === 'system') return null;
-
-                                return (
-                                    <div
-                                        key={msg.id}
-                                        className={cn('flex items-start gap-3', isUser && 'flex-row-reverse')}
+                                {/* Human-in-the-loop Tool Approval Card */}
+                                {pendingApproval && pendingApproval.calls.length > 0 && (
+                                    <Card
+                                        ref={scroll.approval}
+                                        className="mx-auto max-w-2xl border-amber-300 [overflow-wrap:anywhere] bg-amber-50/40 dark:border-amber-800/70 dark:bg-amber-950/20"
                                     >
-                                        <div
-                                            className={cn(
-                                                'flex h-8 w-8 shrink-0 items-center justify-center rounded-full',
-                                                isUser
-                                                    ? 'bg-primary text-primary-foreground'
-                                                    : 'bg-accent text-accent-foreground',
-                                            )}
-                                        >
-                                            {isUser ? (
-                                                <User className="h-4 w-4" aria-hidden="true" />
-                                            ) : (
-                                                <Bot className="h-4 w-4" aria-hidden="true" />
-                                            )}
-                                        </div>
-
-                                        <div
-                                            className={cn(
-                                                'max-w-[85%] rounded-2xl px-4 py-3 shadow-xs sm:max-w-[75%]',
-                                                isUser
-                                                    ? 'rounded-tr-sm bg-primary text-primary-foreground'
-                                                    : 'rounded-tl-sm border border-border bg-card text-foreground',
-                                            )}
-                                        >
-                                            {isUser ? (
-                                                <p className="text-sm leading-relaxed whitespace-pre-wrap break-words">
-                                                    {msg.content}
-                                                </p>
-                                            ) : msg.content ? (
-                                                <SafeMarkdown content={msg.content} />
-                                            ) : (
-                                                <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-                                                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                                                    Thinking…
-                                                </span>
-                                            )}
-                                        </div>
-                                    </div>
-                                );
-                            })
-                        )}
-
-                        {/* Human-in-the-loop Tool Approval Card */}
-                        {pendingApproval && pendingApproval.calls.length > 0 && (
-                            <Card className="mx-auto max-w-2xl border-amber-300 bg-amber-50/40 dark:border-amber-800/70 dark:bg-amber-950/20">
-                                <CardHeader>
-                                    <div className="flex items-start justify-between gap-2">
-                                        <CardTitle className="flex items-center gap-2 text-base">
-                                            <ShieldAlert className="h-4 w-4 text-warning" aria-hidden="true" />
-                                            Approval required
-                                        </CardTitle>
-                                        {pendingApproval.expired && <Badge variant="destructive">Expired</Badge>}
-                                    </div>
-                                    <CardDescription>
-                                        {pendingApproval.expired
-                                            ? 'This proposal expired. Ask the assistant to prepare a fresh one before approving.'
-                                            : 'Review every proposed action and its arguments carefully before approving or denying.'}
-                                    </CardDescription>
-                                </CardHeader>
-                                <CardContent className="space-y-4">
-                                    {pendingApproval.calls.map((call) => {
-                                        const choice = decisions[call.id];
-                                        return (
-                                            <div
-                                                key={call.id}
-                                                className="space-y-2.5 rounded-lg border border-border bg-card p-3.5"
-                                            >
-                                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                                    <span className="text-sm font-semibold text-foreground">
-                                                        {humanizeToolName(call.tool)}
-                                                    </span>
-                                                    <div className="flex items-center gap-2">
-                                                        <Button
-                                                            size="sm"
-                                                            variant={choice === 'approve' ? 'primary' : 'outline'}
-                                                            disabled={pendingApproval.expired || approvalSubmitting}
-                                                            onClick={() =>
-                                                                setDecisions((prev) => ({
-                                                                    ...prev,
-                                                                    [call.id]: 'approve',
-                                                                }))
-                                                            }
-                                                            leftIcon={
-                                                                <CheckCircle2
-                                                                    className="h-3.5 w-3.5"
-                                                                    aria-hidden="true"
-                                                                />
-                                                            }
-                                                        >
-                                                            Approve
-                                                        </Button>
-                                                        <Button
-                                                            size="sm"
-                                                            variant={choice === 'deny' ? 'destructive' : 'outline'}
-                                                            disabled={approvalSubmitting}
-                                                            onClick={() =>
-                                                                setDecisions((prev) => ({
-                                                                    ...prev,
-                                                                    [call.id]: 'deny',
-                                                                }))
-                                                            }
-                                                            leftIcon={
-                                                                <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                                                            }
-                                                        >
-                                                            Deny
-                                                        </Button>
-                                                    </div>
-                                                </div>
-                                                {call.reason && (
-                                                    <p className="text-xs text-muted-foreground">{call.reason}</p>
-                                                )}
-                                                {call.tool === 'send_invitation' ? (
-                                                    <InvitationApproval
-                                                        args={call.arguments}
-                                                        family={family?.name ?? ''}
-                                                    />
-                                                ) : (
-                                                    <pre className="max-h-48 overflow-auto rounded-md bg-muted p-2.5 font-mono text-xs text-foreground">
-                                                        {JSON.stringify(call.arguments, null, 2)}
-                                                    </pre>
+                                        <CardHeader className="max-sm:p-3">
+                                            <div className="flex items-start justify-between gap-2">
+                                                <CardTitle className="flex items-center gap-2 text-base">
+                                                    <ShieldAlert className="h-4 w-4 text-warning" aria-hidden="true" />
+                                                    Approval required
+                                                </CardTitle>
+                                                {pendingApproval.expired && (
+                                                    <Badge variant="destructive">Expired</Badge>
                                                 )}
                                             </div>
-                                        );
-                                    })}
+                                            <CardDescription>
+                                                {pendingApproval.expired
+                                                    ? 'This proposal expired. Ask the assistant to prepare a fresh one before approving.'
+                                                    : 'Review every proposed action and its arguments carefully before approving or denying.'}
+                                            </CardDescription>
+                                        </CardHeader>
+                                        <CardContent className="space-y-4 max-sm:px-3 max-sm:pb-3">
+                                            {pendingApproval.calls.map((call) => {
+                                                const choice = decisions[call.id];
+                                                return (
+                                                    <div
+                                                        key={call.id}
+                                                        className="space-y-2.5 rounded-lg border border-border bg-card p-3.5"
+                                                    >
+                                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                                            <span className="text-sm font-semibold text-foreground">
+                                                                {humanizeToolName(call.tool)}
+                                                            </span>
+                                                            <div className="flex flex-wrap items-center gap-2">
+                                                                <Button
+                                                                    size="sm"
+                                                                    variant={
+                                                                        choice === 'approve' ? 'primary' : 'outline'
+                                                                    }
+                                                                    disabled={
+                                                                        pendingApproval.expired || approvalSubmitting
+                                                                    }
+                                                                    onClick={() =>
+                                                                        setDecisions((prev) => ({
+                                                                            ...prev,
+                                                                            [call.id]: 'approve',
+                                                                        }))
+                                                                    }
+                                                                    leftIcon={
+                                                                        <CheckCircle2
+                                                                            className="h-3.5 w-3.5"
+                                                                            aria-hidden="true"
+                                                                        />
+                                                                    }
+                                                                >
+                                                                    Approve
+                                                                </Button>
+                                                                <Button
+                                                                    size="sm"
+                                                                    variant={
+                                                                        choice === 'deny' ? 'destructive' : 'outline'
+                                                                    }
+                                                                    disabled={approvalSubmitting}
+                                                                    onClick={() =>
+                                                                        setDecisions((prev) => ({
+                                                                            ...prev,
+                                                                            [call.id]: 'deny',
+                                                                        }))
+                                                                    }
+                                                                    leftIcon={
+                                                                        <XCircle
+                                                                            className="h-3.5 w-3.5"
+                                                                            aria-hidden="true"
+                                                                        />
+                                                                    }
+                                                                >
+                                                                    Deny
+                                                                </Button>
+                                                            </div>
+                                                        </div>
+                                                        {call.reason && (
+                                                            <p className="text-xs text-muted-foreground">
+                                                                {call.reason}
+                                                            </p>
+                                                        )}
+                                                        {call.tool === 'send_invitation' ? (
+                                                            <InvitationApproval
+                                                                args={call.arguments}
+                                                                family={family?.name ?? ''}
+                                                            />
+                                                        ) : (
+                                                            <pre className="max-h-48 overflow-auto rounded-md bg-muted p-2.5 font-mono text-xs text-foreground">
+                                                                {JSON.stringify(call.arguments, null, 2)}
+                                                            </pre>
+                                                        )}
+                                                    </div>
+                                                );
+                                            })}
 
-                                    <div className="flex justify-end">
-                                        <Button
-                                            onClick={() => void submitApprovalDecisions()}
-                                            loading={approvalSubmitting}
-                                            disabled={
-                                                approvalSubmitting ||
-                                                !pendingApproval.calls.every(
-                                                    (c) => decisions[c.id] === 'approve' || decisions[c.id] === 'deny',
-                                                )
-                                            }
-                                        >
-                                            Submit decision &amp; continue
-                                        </Button>
-                                    </div>
-                                </CardContent>
-                            </Card>
+                                            <div className="flex justify-end">
+                                                <Button
+                                                    onClick={() => void submitApprovalDecisions()}
+                                                    loading={approvalSubmitting}
+                                                    disabled={
+                                                        approvalSubmitting ||
+                                                        !pendingApproval.calls.every(
+                                                            (c) =>
+                                                                decisions[c.id] === 'approve' ||
+                                                                decisions[c.id] === 'deny',
+                                                        )
+                                                    }
+                                                >
+                                                    Submit decision
+                                                </Button>
+                                            </div>
+                                        </CardContent>
+                                    </Card>
+                                )}
+
+                                {activeToolName && (
+                                    <p
+                                        role="status"
+                                        className="flex items-center gap-1.5 text-xs text-muted-foreground"
+                                    >
+                                        <Wrench className="size-3 shrink-0 animate-pulse" aria-hidden="true" />
+                                        <span className="[overflow-wrap:anywhere]">
+                                            Running {humanizeToolName(activeToolName)}…
+                                        </span>
+                                    </p>
+                                )}
+                            </div>
+                        </div>
+                        {scroll.showJump && !pendingApproval && (
+                            <button
+                                type="button"
+                                onClick={scroll.jumpToLatest}
+                                aria-label="Jump to latest message"
+                                className="absolute bottom-2 left-1/2 grid size-10 -translate-x-1/2 cursor-pointer place-items-center rounded-full border border-border bg-card text-primary shadow-md hover:bg-accent"
+                            >
+                                <ArrowDown className="size-5" aria-hidden="true" />
+                            </button>
                         )}
-
-                        <div ref={messagesEndRef} />
                     </div>
 
-                    {/* Composer */}
-                    <div className="border-t border-border bg-card p-3 sm:p-4">
+                    {streamError && (
+                        <Alert
+                            variant="destructive"
+                            className="max-h-[30%] shrink-0 overflow-auto [overflow-wrap:anywhere]"
+                            onDismiss={() => setStreamError(null)}
+                        >
+                            {streamError}
+                        </Alert>
+                    )}
+                    <div className="shrink-0 border-t border-border bg-card p-2.5 sm:p-3">
                         {readOnly ? (
                             <p className="text-center text-xs text-muted-foreground">
-                                This conversation belongs to legacy personal history and is read-only. Start a new chat
-                                to continue.
+                                This chat is read-only. Start a new chat to continue.
                             </p>
+                        ) : pendingApproval ? (
+                            <p className="text-center text-sm text-muted-foreground">
+                                Review the proposed actions above to continue.
+                            </p>
+                        ) : aiQuota.exhausted ? (
+                            <Alert variant="warning" title="Monthly AI quota reached">
+                                {aiQuota.error || 'Upgrade your plan or wait until next month.'}
+                            </Alert>
                         ) : (
-                            <form onSubmit={handleSubmit} className="space-y-2">
-                                <div className="flex items-end gap-2">
+                            <form onSubmit={handleSubmit} className="space-y-1.5">
+                                <div className="flex items-end gap-1.5 sm:gap-2">
                                     {transcriptionAvailable && (
                                         <>
                                             <input
@@ -1181,16 +1098,17 @@ export default function AiChat({
                                         value={input}
                                         onChange={(e) => setInput(e.target.value)}
                                         onKeyDown={(e) => {
-                                            if (e.key === 'Enter' && !e.shiftKey) {
+                                            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                                                 e.preventDefault();
                                                 void sendMessage(input);
                                             }
                                         }}
-                                        placeholder="Ask about balances, dues, expenses, or drafts…"
+                                        aria-label="Message AI Assistant"
+                                        placeholder="Ask a question…"
                                         rows={1}
                                         maxLength={5000}
-                                        disabled={isStreaming || aiQuota.exhausted || Boolean(pendingApproval)}
-                                        className="max-h-36 min-h-[40px] flex-1 resize-none"
+                                        disabled={isStreaming || aiQuota.exhausted}
+                                        className="max-h-28 min-h-10! min-w-0 flex-1 field-sizing-content resize-none group-data-compact/viewport:max-h-16"
                                     />
 
                                     {isStreaming ? (
@@ -1207,15 +1125,14 @@ export default function AiChat({
                                             type="submit"
                                             size="icon"
                                             aria-label="Send message"
-                                            disabled={!input.trim() || aiQuota.exhausted || Boolean(pendingApproval)}
+                                            disabled={!input.trim() || aiQuota.exhausted}
                                         >
                                             <Send className="h-4 w-4" aria-hidden="true" />
                                         </Button>
                                     )}
                                 </div>
-                                <p className="text-[11px] text-muted-foreground">
-                                    AI responses are assistive and never execute sensitive actions without explicit
-                                    approval.
+                                <p className="text-center text-xs text-muted-foreground group-data-compact/viewport:hidden">
+                                    Sensitive actions need your approval.
                                 </p>
                             </form>
                         )}
@@ -1234,27 +1151,6 @@ export default function AiChat({
                     }}
                 />
             )}
-            <ConfirmDialog
-                open={deletingConv !== null}
-                onClose={() => setDeletingConv(null)}
-                onConfirm={() => {
-                    if (!deletingConv) return;
-                    const targetId = deletingConv.id;
-                    router.delete(routes.family.ai.conversationDestroy(slug, targetId), {
-                        preserveScroll: true,
-                        onSuccess: () => {
-                            setDeletingConv(null);
-                            if (activeConversationId === targetId) {
-                                router.get(routes.family.ai.index(slug));
-                            }
-                        },
-                    });
-                }}
-                destructive
-                title="Delete conversation?"
-                description="This conversation and all of its messages will be permanently removed."
-                confirmLabel="Delete"
-            />
         </AppLayout>
     );
 }
