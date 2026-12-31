@@ -313,3 +313,48 @@ func TestWhatsAppActionChecksQualifiersBeforeTheReminderAudience(t *testing.T) {
 	f.ai.AssertPromptedCount(5)
 	queued.AssertNotPushed[assistant.SendReminder]()
 }
+
+func TestWhatsAppActionPaymentAmountsAreNotInvitationDestinations(t *testing.T) {
+	f := newAssistantFixture(t)
+	f.client.TravelTo(time.Date(2026, 3, 28, 12, 0, 0, 0, time.UTC))
+	f.enableInvitations(t)
+	ada, _ := f.payer(t)
+	createContribution(t, f.client, f.family, ada, 2026, 2, 30000000)
+	for _, tc := range []struct{ msg, amount, formatted string }{
+		{"Please record 1000000 in cash from member Ada Okafor", "1000000", "1,000,000.00"},
+		{"Add a payment of 8200000 for Ada Okafor", "8200000", "8,200,000.00"},
+		{"Credit member Ada Okafor with NGN 10000000.00 by transfer", "10000000.00", "10,000,000.00"},
+	} {
+		f.ai.Respond(aitest.Structured(agents.WhatsAppQuestion{Intent: "record_payment", Member: "Ada Okafor", Amount: tc.amount}))
+		preview := f.send(t, tc.msg)
+		requireWhatsAppText(t, preview, "Record contribution payment", "Ada Okafor", tc.formatted)
+		requireWhatsAppText(t, f.send(t, "CANCEL"), "Draft cleared")
+	}
+	f.ai.AssertPromptedCount(3)
+	f.client.AssertDatabaseCount("family_invitations", 0).AssertDatabaseCount("payment_batches", 0)
+}
+
+func TestWhatsAppActionMasksLocalInvitationEvenWhenItLooksLikeAnAmount(t *testing.T) {
+	f := newAssistantFixture(t)
+	if err := model.Update(f.client.Context(), &f.family, db.Values{"currency": "QAR"}); err != nil {
+		t.Fatal(err)
+	}
+	f.enableInvitations(t)
+	f.ai.Respond(aitest.Structured(agents.WhatsAppQuestion{Intent: "invite"}))
+	requireWhatsAppText(t, f.send(t, "Could you add my brother using 55551234 so he can pay his dues?"), "Review invitation", "+97455551234", "Member")
+	f.ai.AssertPrompted(func(r aitest.RecordedRequest) bool {
+		return strings.Contains(r.LastUserText(), "[contact]") && !strings.Contains(r.LastUserText(), "55551234")
+	})
+	f.client.AssertDatabaseCount("family_invitations", 0)
+}
+
+func TestWhatsAppActionKeepsUnlinkedInvitationsPrivateWithoutSwallowingInboxMessages(t *testing.T) {
+	f := newAssistantFixture(t)
+	invite := "Please add my brother to the family at ada@example.test"
+	ordinary := "My new phone number is +15550100554"
+	f.send(t, invite)
+	f.send(t, ordinary)
+	f.client.AssertDatabaseMissing("whatsapp_messages", db.Values{"body": invite}).
+		AssertDatabaseHas("whatsapp_messages", db.Values{"body": ordinary, "family_id": f.family.ID, "user_id": f.user.ID})
+	f.ai.AssertNothingPrompted()
+}

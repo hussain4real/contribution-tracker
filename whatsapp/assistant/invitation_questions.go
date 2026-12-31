@@ -12,7 +12,10 @@ import (
 )
 
 var (
-	inviteLanguage        = regexp.MustCompile(`(?i)\b(?:join|add|bring|onboard|sign up|membership|members?|family link)\b`)
+	inviteLanguage        = regexp.MustCompile(`(?i)\b(?:add|bring|members?)\b`)
+	invitationPurpose     = regexp.MustCompile(`(?i)\b(?:join|onboard|sign up|membership|family link)\b`)
+	destinationMention    = regexp.MustCompile(`(?i)\b(?:number|contact|phone|whatsapp|email)\b`)
+	moneyCue              = regexp.MustCompile(`(?i)\b(?:payment|paid|cash|transfer(?:red)?|deposited|received|record|log|credit|expense|contributed|bank)\b`)
 	contactToken          = regexp.MustCompile(`[^\s,;@]+@[^\s,;@]+|(?:\+|\b|\()[0-9](?:[ \t().-]*[0-9]){6,}`)
 	onlyContacts          = regexp.MustCompile(`(?i)^\[contact\](?:(?:\s*[,;]\s*|\s+and\s+|\s*\n\s*)\[contact\])*$`)
 	unclearInvitation     = regexp.MustCompile(`(?i)\b(?:as|role|admin|administrator|treasurer|secretary|owner|officer|or|remove|revoke|neither|nor)\b`)
@@ -20,7 +23,7 @@ var (
 )
 
 func privateActionRequest(text string) bool {
-	return privateOfficerRequest.MatchString(text) || (inviteLanguage.MatchString(text) && contactToken.MatchString(text))
+	return privateOfficerRequest.MatchString(text) || (contactToken.MatchString(text) && (inviteLanguage.MatchString(text) || invitationPurpose.MatchString(text)))
 }
 
 // Classify only the surrounding request. Contacts and the role always come from the typed message.
@@ -32,14 +35,20 @@ func (p *pendingReply) contactQuestion(ctx context.Context, m *agents.WhatsAppMe
 	if strings.EqualFold(text, "invite") || strings.EqualFold(text, "/invite") {
 		return invite, true, nil
 	}
-	mayInvite := explicit || inviteLanguage.MatchString(text) || topic.Intent == "invite_contact"
-	if !mayInvite && !strings.Contains(text, "@") && agents.SensitiveWhatsAppInput(text) {
-		return agents.WhatsAppQuestion{}, false, nil
+	contactRequest := explicit || invitationPurpose.MatchString(text) || destinationMention.MatchString(text)
+	mayInvite := contactRequest || inviteLanguage.MatchString(text) || topic.Intent == "invite_contact"
+	if !mayInvite && !strings.Contains(text, "@") {
+		command := strings.ToLower(strings.TrimPrefix(text, "/"))
+		if agents.SensitiveWhatsAppInput(text) || statusNumber.MatchString(command) || campaignItem.MatchString(command) ||
+			proofCommand.MatchString(command) || strings.HasPrefix(command, "receipt ") && privateCommand.MatchString(command) {
+			return agents.WhatsAppQuestion{}, false, nil
+		}
 	}
+	// A large whole amount can look like a national number, especially after "add" or "member".
+	money := !contactRequest && (moneyCue.MatchString(text) || currencyMarker.MatchString(text))
 	var targets []string
 	masked := contactToken.ReplaceAllStringFunc(text, func(raw string) string {
-		if datePattern.MatchString(raw) || (!mayInvite && !strings.Contains(raw, "@") && !strings.HasPrefix(raw, "+") &&
-			!strings.HasPrefix(raw, "0") && len(whatsapp.NormalisePhone(raw)) < 10) {
+		if datePattern.MatchString(raw) || ((!mayInvite || money) && amountPattern.MatchString(raw)) {
 			return raw
 		}
 		targets = append(targets, raw)
