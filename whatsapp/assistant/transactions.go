@@ -40,12 +40,13 @@ type refusal string
 func (e refusal) Error() string { return string(e) }
 
 type transactionGuard struct {
-	Access          agents.WhatsAppTransactions
-	Branches        []int64
-	AllBranches     bool
-	Preview         string
-	CampaignProofID int64
-	Invitation      *pendingInvitation
+	Access               agents.WhatsAppTransactions
+	Branches             []int64
+	AllBranches          bool
+	Preview              string
+	AwaitingConfirmation bool
+	CampaignProofID      int64
+	Invitation           *pendingInvitation
 }
 
 func scope(m *agents.WhatsAppMember) transactionGuard {
@@ -381,6 +382,7 @@ func handleTransaction(ctx context.Context, link *models.WhatsAppAssistantLink, 
 	_, err = db.Table("whatsapp_assistant_links").WhereEq("id", link.ID).
 		Update(ctx, db.Values{"pending_transaction": sealed, "transaction_expires_at": d.Expires})
 	g.Preview = d.ID
+	g.AwaitingConfirmation = strings.HasPrefix(d.Code, "TX-")
 	return body, err
 }
 

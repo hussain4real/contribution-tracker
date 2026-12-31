@@ -208,3 +208,58 @@ func TestWhatsAppChatStopsWhenMembershipIsArchivedDuringTheReply(t *testing.T) {
 	f.ai.AssertPromptedCount(1)
 	f.api.AssertSentCount(1)
 }
+
+func TestWhatsAppChatExplainsHowToProceedWithoutAuthorizingADraft(t *testing.T) {
+	f := newAssistantFixture(t)
+	f.treasurer(t)
+	f.transactions(t, "enable")
+	private := "Private fuel errand"
+	code := confirmAction(t, f.send(t, "EXPENSE 1837 "+private))
+	f.ai.Respond(aitest.Structured(agents.WhatsAppQuestion{Intent: "confirmation_help"}))
+	const assent = "yes, that looks right"
+	hint := f.send(t, assent)
+	requireWhatsAppText(t, hint, "type the full", "CONFIRM", "CANCEL")
+	if strings.Contains(hint, "TX-") || strings.Contains(hint, private) {
+		t.Fatal(hint)
+	}
+	f.ai.AssertPrompted(func(r aitest.RecordedRequest) bool {
+		in := r.Request.Instructions
+		return r.LastUserText() == assent && strings.Contains(in, "just received a transaction preview") &&
+			len(r.Request.Messages) == 1 && !strings.Contains(in, code) && !strings.Contains(in, private) &&
+			!strings.Contains(in, "1837") && !strings.Contains(in, "1,837")
+	})
+	f.client.AssertDatabaseCount("expenses", 0)
+	requireWhatsAppText(t, f.send(t, code), "recorded")
+	requireWhatsAppText(t, f.send(t, code), "No matching confirmation")
+	f.client.AssertDatabaseCount("expenses", 1).AssertDatabaseHas("expenses", db.Values{"amount": 1837})
+}
+
+func TestWhatsAppChatUsesPermissionCheckedRepliesForSharedRecords(t *testing.T) {
+	f := newAssistantFixture(t)
+	f.connect(t)
+	f.ai.Respond(aitest.Structured(agents.WhatsAppQuestion{Intent: "participation", Year: 2026, Month: 3}))
+	got := f.send(t, "Can you show how everybody in the family is doing with contributions in March?")
+	requireWhatsAppText(t, got, "Access restricted", "your own contributions")
+	if strings.Contains(got, "couldn’t safely") || strings.Contains(got, "March") {
+		t.Fatal(got)
+	}
+	f.ai.AssertPrompted(func(r aitest.RecordedRequest) bool {
+		return strings.Contains(r.Request.Instructions, "Use participation") && !strings.Contains(r.Request.Instructions, f.family.Name)
+	})
+}
+
+func TestWhatsAppChatForgetsThePreviewWhenTransactionConsentChanges(t *testing.T) {
+	f := newAssistantFixture(t)
+	f.treasurer(t)
+	f.transactions(t, "enable")
+	code := confirmAction(t, f.send(t, "EXPENSE 500 Travel"))
+	f.transactions(t, "disable")
+	f.transactions(t, "enable")
+	f.ai.Respond(aitest.Structured(agents.WhatsAppQuestion{Intent: "chat", Reply: "What would you like to do next?"}))
+	requireWhatsAppText(t, f.send(t, "Sounds good"), "What would you like")
+	f.ai.AssertPrompted(func(r aitest.RecordedRequest) bool {
+		return !strings.Contains(r.Request.Instructions, "just received a transaction preview")
+	})
+	requireWhatsAppText(t, f.send(t, code), "No matching confirmation")
+	f.client.AssertDatabaseCount("expenses", 0)
+}

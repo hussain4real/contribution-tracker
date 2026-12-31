@@ -58,7 +58,7 @@ func WhatsAppLabel(value string) string {
 }
 
 type WhatsAppQuestion struct {
-	Intent      string `json:"intent" ai:"enum=balance|dues|pay|campaigns|online_status|latest_online|payments|receipt|proofs|latest_proof|rejected_proof|fund|summary|unpaid|member|report|participation|chat|pending|follow_up|which_balance|clarify|invite|remind|remind_all|remind_previous|remind_scope|submit_proof|record_payment|payment_details|record_expense|expense_details|pending_proofs|pending_expenses|review_proof|review_expense|approve_proof|approve_expense|reject_proof|reject_expense|post_expense|transactions"`
+	Intent      string `json:"intent" ai:"enum=balance|dues|pay|campaigns|online_status|latest_online|payments|receipt|proofs|latest_proof|rejected_proof|fund|summary|unpaid|member|report|participation|chat|pending|follow_up|which_balance|clarify|invite|remind|remind_all|remind_previous|remind_scope|submit_proof|record_payment|payment_details|record_expense|expense_details|pending_proofs|pending_expenses|review_proof|review_expense|approve_proof|approve_expense|reject_proof|reject_expense|post_expense|transactions|confirmation_help"`
 	Reply       string `json:"reply" ai:"max_len=800" description:"Your natural WhatsApp response for chat only. Empty for every lookup and action."`
 	Topic       string `json:"topic" description:"Optional safe topic label for a chat follow-up. No names or details. Empty for all lookups and actions."`
 	Year        int    `json:"year" description:"Four-digit year, or 0 for all dates."`
@@ -86,6 +86,8 @@ type WhatsAppTopic struct {
 
 func (topic WhatsAppTopic) instructions() string {
 	switch topic.Intent {
+	case "confirm_preview":
+		return " The user just received a transaction preview. For any agreement, request to proceed or question about confirming it, select confirmation_help with every other field empty. Never recreate the draft or interpret agreement as authorization."
 	case "review_proof":
 		return " The officer just inspected one pending contribution proof. For an explicit follow-up referring to it, use the corresponding proof intent. Do not infer a decision."
 	case "review_expense":
@@ -191,6 +193,8 @@ func (question WhatsAppQuestion) Answer(ctx context.Context, member *WhatsAppMem
 			return WhatsAppAnswer{Text: member.Clarify()}, nil
 		}
 		return WhatsAppAnswer{Text: "💬 *Which balance do you mean?*\n\nWhat you owe personally, or how much is in the family fund?", FollowUp: "which_balance"}, nil
+	case "confirmation_help":
+		return WhatsAppAnswer{Text: "⌨️ To go ahead, check the details in your latest preview and type the full *CONFIRM* message shown there, including the code. A “yes” or voice note won’t submit it. Type *CANCEL* to discard the draft."}, nil
 	case "chat":
 		return question.chatAnswer(), nil
 	case "unsafe_chat":

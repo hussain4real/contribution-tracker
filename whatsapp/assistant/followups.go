@@ -32,12 +32,19 @@ func (p pendingReply) topicKey() string {
 }
 
 func (p pendingReply) rememberLookup(ctx context.Context, answer agents.WhatsAppAnswer, sentAt time.Time) {
-	if p.Question == nil || answer.FollowUp == "" {
+	topic := lookupTopic{FamilyID: p.FamilyID, MembershipID: p.MembershipID, SentAt: sentAt}
+	switch {
+	case p.Guard != nil && p.Guard.AwaitingConfirmation:
+		topic.Intent, topic.GrantID = "confirm_preview", p.Guard.Access.GrantID
+	case p.Question != nil && answer.FollowUp != "":
+		topic.Intent, topic.Year, topic.Month = answer.FollowUp, p.Question.Year, p.Question.Month
+		topic.SubjectID, topic.ProofID = answer.MemberID, p.ProofID
+		topic.ReviewID, topic.GrantID = p.ReviewID, p.ReviewGrantID
+		topic.Receipts, topic.Obligations, topic.Attempts = answer.Receipts, answer.Obligations, answer.Attempts
+	default:
 		_ = cache.Forget(ctx, p.topicKey())
 		return
 	}
-	topic := lookupTopic{FamilyID: p.FamilyID, MembershipID: p.MembershipID, SubjectID: answer.MemberID, ProofID: p.ProofID,
-		Intent: answer.FollowUp, ReviewID: p.ReviewID, GrantID: p.ReviewGrantID, Year: p.Question.Year, Month: p.Question.Month, Receipts: answer.Receipts, Obligations: answer.Obligations, Attempts: answer.Attempts, SentAt: sentAt}
 	if sealed, err := crypt.Encrypt(ctx, topic); err == nil {
 		_ = cache.Put(ctx, p.topicKey(), sealed, conversationTTL)
 	}
@@ -73,6 +80,9 @@ var (
 func (p *pendingReply) interpret(ctx context.Context, member *agents.WhatsAppMember, msg whatsapp.Inbound) (agents.WhatsAppQuestion, error) {
 	text := strings.ToLower(strings.Join(strings.Fields(strings.TrimRight(msg.Text, ".?!")), " "))
 	topic := p.recentTopic(ctx, msg.SentAt)
+	if topic.Intent == "confirm_preview" && topic.GrantID != member.Transactions.GrantID {
+		topic = lookupTopic{}
+	}
 	if question, handled, err := p.reviewQuestion(ctx, member, msg, topic); handled {
 		return question, err
 	}
