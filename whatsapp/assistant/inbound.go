@@ -152,7 +152,7 @@ func (t *turn) route(ctx context.Context, now time.Time) error {
 		t.reply = "🗑️ *Draft cleared*\n\nThere is no pending confirmation. Posted records are unchanged."
 	case t.message.Type == "audio":
 		if !t.message.VoiceNote {
-			t.reply = voiceHint
+			t.reply = "🎙️ *Record a voice note here*\n\nPlease use the WhatsApp microphone directly in this chat. I can’t use forwarded recordings or attached audio files."
 			return nil
 		}
 		t.question = true
