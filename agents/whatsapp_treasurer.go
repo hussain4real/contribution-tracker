@@ -85,6 +85,33 @@ func (m *WhatsAppMember) SameAccess(other *WhatsAppMember) bool {
 		(m.reportBranches == nil) == (other.reportBranches == nil) && slices.Equal(m.reportBranches, other.reportBranches)
 }
 
+func (m *WhatsAppMember) Welcome() string {
+	lines := []string{
+		"💬 *How can I help?*",
+		"Ask in your own words, by text or voice. No commands needed.",
+		"",
+		"• What do I owe?",
+		"• Did I pay last month?",
+		"• Can I see my latest receipt?",
+	}
+	if m.fund {
+		lines = append(lines, "• How much is in our family fund?")
+	}
+	if m.members {
+		lines = append(lines, "• Who still owes this month?")
+	}
+	lines = append(lines, "", "You can follow up with “What about February?” Send *HELP* for more examples and optional shortcuts.", "", "🔒 Keep passwords, PINs and card details out of chat.")
+	return strings.Join(lines, "\n")
+}
+
+func (m *WhatsAppMember) Clarify() string {
+	options := "Do you want to know what you owe, which months are unpaid, or what you’ve paid?"
+	if m.fund {
+		options = "Do you mean what you owe, your recent payments, or how much is in the family fund?"
+	}
+	return "💬 *What would you like to check?*\n\n" + options + " Ask one question at a time, in your own words."
+}
+
 func (m *WhatsAppMember) Help() string {
 	personal := personalHelp
 	if m.CanCheckPayments {
@@ -105,15 +132,15 @@ func (m *WhatsAppMember) Help() string {
 	sections := []string{personal}
 	privacy := "🔒 _I can only look up your records. Never send passwords, PINs or card details._"
 	if m.reports {
-		lines := []string{"📊 *Treasurer tools*"}
+		lines := []string{"📊 *Treasurer tools*", "Try “How much did we collect this month?” or “Can I see our annual report?”"}
 		if m.fund {
-			lines = append(lines, "• *FUND* · Current fund balance")
+			lines = append(lines, "• *FUND* · How much is in our fund?")
 		}
 		lines = append(lines, "• *SUMMARY* · This month’s contributions", "• *REPORT* · Monthly report, or *REPORT 2026* for the year")
 		if m.members {
 			lines = append(lines, "• *UNPAID* · Who still owes this month", "• *MEMBER Ada Okafor* · One member’s contributions across all months")
 		}
-		lines = append(lines, "_Try SUMMARY 2026-03, then “Who still owes?” or “What about February?”_")
+		lines = append(lines, "_Ask about a month, then follow up with “What about February?”_")
 		sections = append(sections, strings.Join(lines, "\n"))
 	}
 	if m.reports || m.Transactions.Enabled() {
@@ -129,9 +156,9 @@ func (m *WhatsAppMember) treasurerInstructions() string {
 	if !m.reports {
 		return "Use help for other people, group totals and reports."
 	}
-	allowed := "Use summary for group contributions and report for a monthly or annual financial report. For an annual report without a specified year, use the current year and month 0. "
+	allowed := "Use summary for how much the family collected in contributions, and report for a monthly or annual financial report. For an annual report without a specified year, use the current year and month 0. "
 	if m.fund {
-		allowed += "Use fund only for the current group fund balance, never a personal balance. "
+		allowed += "Use fund for the amount held by the family now (for example, how much is in the pot?). Use balance for personal amounts owed. If an unspecified balance could mean either, ask which_balance. "
 	}
 	if m.members {
 		allowed += "Use unpaid for who still owes or has not fully paid in one month. Use member for a single named person's contributions, copying their name verbatim without any possessive. "
@@ -245,9 +272,9 @@ func nameInQuestion(name, text string) bool {
 	return strings.Contains(words(text), words(name))
 }
 
-const noTreasurerAccess = "🔒 *Access restricted*\n\nThat lookup isn’t available for your role in this family. Send *HELP* for available commands."
-const invalidMemberName = "🔎 *Check the member’s name*\n\nUse the name shown in this family, for example *MEMBER Ada Okafor* or *MEMBER Ada Okafor 2026-03*."
-const invalidTreasurerPeriod = "📅 *Check the period*\n\nUse a month like *SUMMARY 2026-03* or a year like *REPORT 2026*. Years must be between 2000 and 2100."
+const noTreasurerAccess = "🔒 *Access restricted*\n\nThat lookup isn’t available for your role in this family. Ask about your own contributions or send *HELP* for examples."
+const invalidMemberName = "🔎 *Check the member’s name*\n\nUse the full name shown in this family. For example, “Has Ada Okafor paid for March?”"
+const invalidTreasurerPeriod = "📅 *Check the period*\n\nTry “What did we collect in March 2026?” or “Can I see our 2026 report?” Years must be between 2000 and 2100."
 
 func (m *WhatsAppMember) treasurerAnswer(ctx context.Context, q WhatsAppQuestion, subjectID int64) (WhatsAppAnswer, error) {
 	if !m.reports || (q.Intent == "fund" && !m.fund) ||

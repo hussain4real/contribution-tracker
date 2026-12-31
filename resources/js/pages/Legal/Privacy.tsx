@@ -74,13 +74,14 @@ export default function Privacy() {
                                 without including the names from your contacts.
                             </p>
                             <p>
-                                When you send a voice note to the linked WhatsApp Assistant, our AI provider processes
-                                the recording to transcribe your question and may interpret the text. FamilyFund keeps
-                                assistant questions and replies out of the shared family inbox. To answer follow-up
-                                questions, it keeps encrypted references to the topic, period, member, campaign
-                                installment, online payment, proof or receipt for up to five minutes. When an officer
-                                confirms reminders, recipients receive individual messages and the usual delivery
-                                records appear in FamilyFund.
+                                Our AI provider can interpret your current WhatsApp question and transcribe voice notes.
+                                To understand a follow-up, it may also receive the previous topic and period, such as
+                                payments in March. We don’t send it your earlier messages or ledger results. FamilyFund
+                                keeps assistant questions and replies out of the shared family inbox. To answer
+                                follow-up questions, it keeps encrypted references to the topic, period, member,
+                                campaign installment, online payment, proof or receipt for up to five minutes. When an
+                                officer confirms reminders, recipients receive individual messages and the usual
+                                delivery records appear in FamilyFund.
                             </p>
                             <p>
                                 If you caption a receipt photo with SCAN, FamilyFund asks for permission before reading
