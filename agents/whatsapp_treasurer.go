@@ -172,10 +172,10 @@ func (m *WhatsAppMember) Help() string {
 }
 
 func (m *WhatsAppMember) treasurerInstructions() string {
-	if !m.reports {
-		return "This user cannot see shared reports or other people’s records. For group data requests, explain the limit in chat and offer a personal lookup. General advice is fine."
-	}
 	allowed := "Use participation for how the family is doing with contributions, how consistently people contribute or how many have chipped in. It compares a month with the previous one, defaulting to this month. Use summary for how much the family collected in contributions, and report for a monthly or annual financial report. For an annual report without a specified year, use the current year and month 0. "
+	if !m.reports {
+		return allowed + "For other people's records use member or unpaid, for the shared fund use fund. Always select the lookup for a data request. FamilyFund will explain restricted access. Use chat for general advice only."
+	}
 	if m.fund {
 		allowed += "Use fund for the amount held by the family now (for example, how much is in the pot?). Use balance for personal amounts owed. If an unspecified balance could mean either, ask which_balance. "
 	}
@@ -291,7 +291,7 @@ func nameInQuestion(name, text string) bool {
 	return strings.Contains(words(text), words(name))
 }
 
-const noTreasurerAccess = "🔒 *Access restricted*\n\nThat lookup isn’t available for your role in this family. Ask about your own contributions or send *HELP* for examples."
+const noTreasurerAccess = "🔒 *Access restricted*\n\nYour role in this family doesn’t include that information. I can check your own contributions instead. Try “How much have I paid this month?”"
 const invalidMemberName = "🔎 *Check the member’s name*\n\nUse the full name shown in this family. For example, “Has Ada Okafor paid for March?”"
 const invalidTreasurerPeriod = "📅 *Check the period*\n\nTry “What did we collect in March 2026?” or “Can I see our 2026 report?” Years must be between 2000 and 2100."
 
