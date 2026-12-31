@@ -305,13 +305,22 @@ func TestWhatsAppVoiceRejectsInvalidMediaBeforeTranscription(t *testing.T) {
 				data = data[:len(data)-1]
 			}
 			audio["sha256"] = fmt.Sprintf("%x", sha256.Sum256(data))
-			want := "short voice note"
-			if kind == "digest" {
+			want := "couldn’t read that recording"
+			switch kind {
+			case "forwarded", "file":
+				want = "directly in this chat"
+			case "overlong", "oversized":
+				want = "short voice note"
+			case "digest":
 				audio["sha256"] = "bad"
 				want = "couldn’t download"
 			}
 			f.mockAudio(data)
-			requireWhatsAppText(t, f.incoming(t, waPhone, "456", msg), want)
+			reply := f.incoming(t, waPhone, "456", msg)
+			requireWhatsAppText(t, reply, want)
+			if strings.Contains(reply, "60 seconds") != (kind == "overlong" || kind == "oversized") {
+				t.Fatal("only recordings over the limit should get a length warning")
+			}
 			transcripts.AssertNothingGenerated()
 			f.ai.AssertNothingPrompted()
 			f.assertPrivateVoice(t)
@@ -447,7 +456,7 @@ func TestWhatsAppVoiceFailureIsPrivateAndRecoverable(t *testing.T) {
 	f.mockAudio(voiceNote)
 	transcripts := aitest.FakeTranscriptions(f.client).PreventStray()
 	for _, input := range []struct{ text, expected string }{
-		{"", "couldn’t hear"}, {"secret error", "couldn’t transcribe"}, {"my password is 123456", "Protect your privacy"}, {strings.Repeat("hello ", 110), "short voice note"},
+		{"", "couldn’t hear"}, {"secret error", "couldn’t transcribe"}, {"my password is 123456", "Protect your privacy"}, {strings.Repeat("hello ", 110), "one question at a time"},
 	} {
 		if input.text == "secret error" {
 			transcripts.RespondErr(errors.New("secret error"))

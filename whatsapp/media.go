@@ -27,6 +27,7 @@ type Media struct {
 var mediaID = regexp.MustCompile(`^[0-9]{1,32}$`)
 var errMedia = errors.New("could not verify the WhatsApp attachment")
 var ErrMediaUnavailable = errors.New("could not download the WhatsApp attachment")
+var ErrMediaLimit = errors.New("WhatsApp attachment exceeds the size or duration limit")
 
 func (m Media) Valid() bool {
 	return mediaID.MatchString(m.ID) && (m.MimeType == "application/pdf" || m.MimeType == "image/jpeg" || m.MimeType == "image/png")
@@ -60,14 +61,14 @@ func (c *Client) readMedia(ctx context.Context, stage, address string, max int64
 		return nil, mediaUnavailable(ctx, stage, res.StatusCode)
 	}
 	if res.ContentLength > max {
-		return nil, errMedia
+		return nil, mediaUnavailable(ctx, stage+"_size", res.StatusCode)
 	}
 	data, err := io.ReadAll(io.LimitReader(res.Body, max+1))
 	if err != nil || len(data) == 0 {
 		return nil, mediaUnavailable(ctx, stage, res.StatusCode)
 	}
 	if int64(len(data)) > max {
-		return nil, errMedia
+		return nil, mediaUnavailable(ctx, stage+"_size", res.StatusCode)
 	}
 	return data, nil
 }
@@ -75,7 +76,7 @@ func (c *Client) readMedia(ctx context.Context, stage, address string, max int64
 // Never forward the access token to a redirect. Check the metadata and the downloaded bytes independently.
 func (c *Client) download(ctx context.Context, attachment Media, limit int64) ([]byte, error) {
 	if c.cfg.AccessToken == "" || c.cfg.PhoneNumberID == "" {
-		return nil, errMedia
+		return nil, mediaUnavailable(ctx, "configuration", 0)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
@@ -101,13 +102,13 @@ func (c *Client) download(ctx context.Context, attachment Media, limit int64) ([
 		return nil, mediaUnavailable(ctx, "metadata_size", http.StatusOK)
 	}
 	if size > limit {
-		return nil, errMedia
+		return nil, ErrMediaLimit
 	}
 	if attachment.MimeType == "audio/ogg" && opusMime(info.MimeType) {
 		info.MimeType = "audio/ogg"
 	}
 	if info.MimeType != attachment.MimeType {
-		return nil, errMedia
+		return nil, mediaUnavailable(ctx, "metadata_type", http.StatusOK)
 	}
 	data, err := c.readMedia(ctx, "download", info.URL, limit)
 	if err != nil {
