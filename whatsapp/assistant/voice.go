@@ -24,7 +24,7 @@ import (
 
 const (
 	typeInvitation = "⌨️ *Type your invitation*\n\nType “Please invite” with a number or email in this chat, or share up to 20 contact cards together. Check each destination before confirming."
-	voiceHint      = "🎙️ *Please record a short voice note*\n\nUse the WhatsApp microphone for one question, up to 60 seconds and 2 MB. You can also type your question or send *HELP*."
+	voiceUnclear   = "🎙️ *I couldn’t hear a question*\n\nPlease try again in a quieter place or type your question."
 	typedAction    = "⌨️ *Please type that action*\n\nFor your privacy, type account commands, approvals and the exact confirmation shown in your preview. A voice note can’t confirm a transaction."
 )
 
@@ -41,7 +41,14 @@ func (p *pendingReply) interpretVoice(ctx context.Context, member *agents.WhatsA
 	}
 	data, duration, err := services.From(ctx).WhatsApp.DownloadVoiceNote(ctx, msg)
 	if err != nil {
-		p.Notice = voiceHint
+		switch {
+		case errors.Is(err, whatsapp.ErrMediaUnavailable):
+			p.Notice = "🎙️ *I couldn’t download your voice note*\n\nPlease try again in a moment or type your question here."
+		case errors.Is(err, whatsapp.ErrMediaLimit):
+			p.Notice = "🎙️ *Please record a short voice note*\n\nKeep it within 60 seconds and 2 MB. You can also type your question here."
+		default:
+			p.Notice = "🎙️ *I couldn’t read that recording*\n\nTry recording a new voice note with the WhatsApp microphone or type your question here."
+		}
 		return nil
 	}
 	fresh, err := p.currentMember(ctx, msg.From)
@@ -51,7 +58,7 @@ func (p *pendingReply) interpretVoice(ctx context.Context, member *agents.WhatsA
 	result, err := agents.TranscribeAudio(agents.WithUsageActor(ctx, member.User, &member.FamilyID),
 		data, "voice.ogg", "audio/ogg", agents.WithAudioDuration(duration), agents.WithTranscriptionTimeout(18*time.Second))
 	if errors.Is(err, agents.ErrAudioTooSmall) || errors.Is(err, agents.ErrNoSpeechRecognized) {
-		p.Notice = "🎙️ *I couldn’t hear a question*\n\nPlease try again in a quieter place or type your question."
+		p.Notice = voiceUnclear
 		return nil
 	}
 	if err != nil {
@@ -61,8 +68,11 @@ func (p *pendingReply) interpretVoice(ctx context.Context, member *agents.WhatsA
 	}
 	text := strings.TrimSpace(strings.TrimRight(result.Text, ".?!"))
 	switch {
-	case text == "" || utf8.RuneCountInString(text) > 600:
-		p.Notice = voiceHint
+	case text == "":
+		p.Notice = voiceUnclear
+		return nil
+	case utf8.RuneCountInString(text) > 600:
+		p.Notice = "🎙️ *Please ask one question at a time*\n\nTry splitting your question into shorter voice notes or type it here."
 		return nil
 	case typedOnly.MatchString(text) || confirmationMention.MatchString(text):
 		p.Notice = typedAction
