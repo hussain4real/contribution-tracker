@@ -13,14 +13,14 @@ import (
 var reminderCommand = regexp.MustCompile(`(?i)^/?(?:(?:can|could|would) you\s+)?(?:please\s+)?(remind|(?:(?:prepare|preview|send|queue)\s+)?(?:a\s+)?(?:whatsapp\s+)?(?:contribution\s+)?reminders?)(?:\s+(.+))?$`)
 
 var (
-	reminderClause  = regexp.MustCompile(`(?i)\b(?:everyone|everybody|anyone|who|whose|owes?|owing|missed|about|outstanding|dues|overdue|behind|still|yet|payments?|pay|paid|contributions?|with|please|regarding|their|his|her|for|to|that|from|a|in)\b`)
-	groupAudience   = regexp.MustCompile(`(?i)\b(?:everyone|everybody|anyone|all (?:the )?(?:unpaid |owing |outstanding )?(?:people|members|those|who)|those (?:who|with)|the whole family)\b`)
-	limitedAudience = regexp.MustCompile(`(?i)\b(?:only|branch(?:es)?|group|tier|category|from|besides|but|specific|named|else|without|other than|and|or|households?|students?|selected|between|over|under|more than|less than|whose)\b`)
-	previousMember  = regexp.MustCompile(`(?i)\b(?:them|him|her|that member)\b`)
-	previousGroup   = regexp.MustCompile(`(?i)\b(?:them|those members|those people)\b`)
-	unpaidClause    = regexp.MustCompile(`(?i)\b(?:has|have)(?: not|n['’]t) (?:yet )?paid\b`)
+	reminderClause = regexp.MustCompile(`(?i)\b(?:everyone|everybody|anyone|who|whose|owes?|owing|missed|about|outstanding|dues|overdue|behind|still|yet|payments?|pay|paid|contributions?|with|please|regarding|their|his|her|for|to|that|from|a|in)\b`)
+	groupAudience  = regexp.MustCompile(`(?i)\b(?:everyone|everybody|anyone|all (?:the )?(?:unpaid |owing |outstanding )?(?:people|members|those|who)|those (?:who|with)|the whole family)\b`)
+	previousMember = regexp.MustCompile(`(?i)\b(?:them|him|her|that member)\b`)
+	previousGroup  = regexp.MustCompile(`(?i)\b(?:them|those members|those people)\b`)
+	unpaidClause   = regexp.MustCompile(`(?i)\b(?:has|have)(?: not|n['’]t) (?:yet )?paid\b`)
 	// A qualifier we cannot account for might narrow the recipients. Ask before widening the scope.
-	audienceDetail = regexp.MustCompile(`(?i)\b(?:who|who['’]s|is|are|still|yet|to|pay|settle|owes?|owing|unpaid|missed|behind|late|overdue|outstanding|with|their|dues|contributions?|payments?|balances?|about|on|the|month|of|for|this|me|please|a|gentle|friendly|nudge|reminders?|today|up)\b`)
+	reminderFraming = regexp.MustCompile(`(?i)\b(?:hi|hello|hey|please|kindly|abeg|can|could|would|will|you|we|i|want|like|help|just|send|give|remind|prepare|preview|queue|notify|ask|follow[ -]up|reach out|chase|message|ping|whatsapp)\b`)
+	audienceDetail  = regexp.MustCompile(`(?i)\b(?:who|who['’]s|is|are|still|yet|to|pay|settle|owes?|owing|unpaid|missed|behind|late|overdue|outstanding|with|their|dues|contributions?|payments?|balances?|about|on|in|the|month|of|for|this|me|a|gentle|friendly|nudge|reminders?|today|up)\b`)
 )
 
 // A model can propose whom to remind, but cannot supply a missing name, period or group.
@@ -71,10 +71,12 @@ func (p *pendingReply) suggestedReminder(text string, q agents.WhatsAppQuestion,
 
 func clearReminderAudience(text string, audience *regexp.Regexp) bool {
 	where := audience.FindStringIndex(text)
-	if where == nil || limitedAudience.MatchString(strings.TrimPrefix(text, "and ")) || strings.ContainsAny(text, "&;") {
+	if where == nil {
 		return false
 	}
-	rest := unpaidClause.ReplaceAllString(text[where[1]:], "unpaid")
+	rest := strings.TrimPrefix(text[:where[0]]+" "+text[where[1]:], "and ")
+	rest = unpaidClause.ReplaceAllString(rest, "unpaid")
+	rest = reminderFraming.ReplaceAllString(rest, "")
 	rest = audienceDetail.ReplaceAllString(rest, "")
 	return strings.Trim(rest, " .,!?'’") == ""
 }

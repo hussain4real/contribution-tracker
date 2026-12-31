@@ -295,3 +295,21 @@ func TestWhatsAppActionModelCannotConfirmARequestOrCarryARecipientToADifferentAc
 	requireWhatsAppText(t, f.send(t, cmd), "No matching confirmation")
 	f.client.AssertDatabaseCount("payments", 0)
 }
+
+func TestWhatsAppActionChecksQualifiersBeforeTheReminderAudience(t *testing.T) {
+	f, queued := reminderOfficer(t)
+	f.reminderRecipient(t, "Ada Okafor", "15550100131")
+	f.reminderRecipient(t, "Ben Stone", "15550100132")
+	for _, msg := range []string{"In Lagos, nudge everyone who owes for March 2026", "For our new joiners, follow up with everyone for March 2026", "For Ada Okafor please nudge all unpaid members in March 2026"} {
+		f.ai.Respond(aitest.Structured(agents.WhatsAppQuestion{Intent: "remind_all", Year: 2026, Month: 3}))
+		requireWhatsAppText(t, f.send(t, msg), "Who should I remind")
+	}
+	requireWhatsAppText(t, f.send(t, "UNPAID 2026-03"), "Ada Okafor", "Ben Stone")
+	f.ai.Respond(aitest.Structured(agents.WhatsAppQuestion{Intent: "remind_previous"}))
+	requireWhatsAppText(t, f.send(t, "For the Lagos area, could you follow up with them?"), "Who should I remind")
+	f.client.AssertDatabaseHas("whatsapp_assistant_links", db.Values{"pending_transaction": nil})
+	f.ai.Respond(aitest.Structured(agents.WhatsAppQuestion{Intent: "remind_all", Month: 3, Year: 2026}))
+	requireWhatsAppText(t, f.send(t, "For March 2026, could you give everyone who owes a friendly nudge?"), "March 2026", "Recipients · *2*")
+	f.ai.AssertPromptedCount(5)
+	queued.AssertNotPushed[assistant.SendReminder]()
+}
