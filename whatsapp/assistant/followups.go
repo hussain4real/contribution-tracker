@@ -72,7 +72,7 @@ var (
 func (p *pendingReply) interpret(ctx context.Context, member *agents.WhatsAppMember, msg whatsapp.Inbound) (agents.WhatsAppQuestion, error) {
 	text := strings.ToLower(strings.Join(strings.Fields(strings.TrimRight(msg.Text, ".?!")), " "))
 	if agents.SensitiveWhatsAppInput(msg.Text) && !proofCommand.MatchString(text) && !campaignItem.MatchString(text) && !statusNumber.MatchString(text) {
-		return agents.InterpretWhatsApp(ctx, member, msg.Text)
+		return agents.InterpretWhatsApp(ctx, member, msg.Text, agents.WhatsAppTopic{})
 	}
 	now := date.Now(ctx).UTC()
 	topic := p.recentTopic(ctx, msg.SentAt)
@@ -94,18 +94,12 @@ func (p *pendingReply) interpret(ctx context.Context, member *agents.WhatsAppMem
 	if year, month, ok := agents.WhatsAppFollowUpPeriod(text, now); ok {
 		q := agents.WhatsAppQuestion{Year: topic.yearFor(text, year, month), Month: month}
 		switch topic.Intent {
-		case "balance", "dues", "payments", "pay", "summary", "report", "unpaid":
-			q.Intent = topic.Intent
-		case "unpaid_month":
-			q.Intent = "unpaid"
-		case "member":
-			q.Intent, p.SubjectID = "member", topic.SubjectID
 		case "remind_month":
 			q.Intent, p.SubjectID = "remind", topic.SubjectID
 		case "remind_all_month":
 			q.Intent = "remind_all"
 		default:
-			q.Intent = "clarify_period"
+			return p.repeatLookup(topic, q), nil
 		}
 		return q, nil
 	}
@@ -144,7 +138,41 @@ func (p *pendingReply) interpret(ctx context.Context, member *agents.WhatsAppMem
 			return q, nil
 		}
 	}
-	return agents.InterpretWhatsApp(ctx, member, msg.Text)
+	previous := agents.WhatsAppTopic{Intent: topic.Intent, Year: topic.Year, Month: topic.Month}
+	question, err := agents.InterpretWhatsApp(ctx, member, msg.Text, previous)
+	if err != nil {
+		return agents.WhatsAppQuestion{}, err
+	}
+	switch question.Intent {
+	case "follow_up":
+		return p.repeatLookup(topic, question), nil
+	case "proofs", "latest_proof", "rejected_proof":
+		if campaignWord.MatchString(text) {
+			p.ProofScope = "campaign"
+		}
+	}
+	return question, nil
+}
+
+// Only repeat a previous read. The model cannot expand a follow-up into a reminder or a transaction.
+func (p *pendingReply) repeatLookup(topic lookupTopic, question agents.WhatsAppQuestion) agents.WhatsAppQuestion {
+	if question.Year == 0 || question.Month < 0 || question.Month > 12 {
+		return agents.WhatsAppQuestion{Intent: "clarify_period"}
+	}
+	switch topic.Intent {
+	case "balance", "dues", "payments", "pay", "summary", "report", "unpaid":
+		question.Intent = topic.Intent
+	case "unpaid_month":
+		question.Intent = "unpaid"
+	case "member":
+		if topic.SubjectID == 0 {
+			return agents.WhatsAppQuestion{Intent: "clarify_period"}
+		}
+		question.Intent, p.SubjectID = "member", topic.SubjectID
+	default:
+		return agents.WhatsAppQuestion{Intent: "clarify_period"}
+	}
+	return question
 }
 
 func looksLikeName(text string) bool {
@@ -152,7 +180,7 @@ func looksLikeName(text string) bool {
 		return false
 	}
 	switch strings.Fields(text)[0] {
-	case "help", "hi", "hello", "menu", "balance", "dues", "pay", "campaigns", "campaign", "payments", "receipt", "fund", "summary", "report", "member", "unpaid", "my", "me", "i", "the", "our", "what", "how", "did", "show", "who", "and":
+	case "help", "hi", "hello", "menu", "balance", "dues", "pay", "campaigns", "campaign", "payments", "receipt", "fund", "summary", "report", "member", "unpaid", "my", "me", "i", "the", "our", "what", "how", "did", "show", "who", "and", "is", "am", "can", "could", "will", "do", "does", "have", "has", "are", "please", "when", "where", "why", "she", "he", "they":
 		return false
 	}
 	return true
@@ -198,7 +226,7 @@ func (p *pendingReply) receiptQuestion(text string, topic lookupTopic) (agents.W
 
 func (p pendingReply) receiptAnswer() agents.WhatsAppAnswer {
 	if len(p.Receipts) == 0 {
-		return agents.WhatsAppAnswer{Text: "🧾 *Which receipt?*\n\nSend *PAYMENTS* to check your recent payments, then ask for a receipt using its number. Older payments may have no digital receipt."}
+		return agents.WhatsAppAnswer{Text: "🧾 *Which receipt?*\n\nAsk “When did I last pay?” to check your recent payments, then ask for a receipt using its number. Older payments may have no digital receipt."}
 	}
-	return agents.WhatsAppAnswer{Text: fmt.Sprintf("🧾 *Which payment?*\n\nReply with its position in the list, from *1* to *%d*, or type *RECEIPT* and its receipt number.", len(p.Receipts)), FollowUp: "choose_receipt", Receipts: p.Receipts}
+	return agents.WhatsAppAnswer{Text: fmt.Sprintf("🧾 *Which payment?*\n\nReply with its position in the list, from *1* to *%d*. You can say “Show me the first one”.", len(p.Receipts)), FollowUp: "choose_receipt", Receipts: p.Receipts}
 }

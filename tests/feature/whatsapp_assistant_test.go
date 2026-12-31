@@ -249,7 +249,7 @@ func (f assistantFixture) connect(t *testing.T) {
 	reply := f.send(t, "LINK "+code)
 	if !strings.HasPrefix(reply, "🏠 *"+f.family.Name+"*\n\n✅ *WhatsApp Assistant connected*") ||
 		!strings.Contains(reply, "until you send *UNLINK*") || !strings.Contains(reply, "change your WhatsApp number") ||
-		!strings.Contains(reply, "• *BALANCE*") || strings.Contains(reply, "30 days") {
+		!strings.Contains(reply, "Ask in your own words") || strings.Contains(reply, "• *BALANCE*") || strings.Contains(reply, "30 days") {
 		t.Fatalf("link failed: %q", reply)
 	}
 	f.client.ActingAs(&f.user).GetJSON(waSettings).AssertOK().AssertJSONPath("linked", true).AssertJSONMissingPath("code").AssertJSONMissingPath("expiresAt")
@@ -393,7 +393,7 @@ func TestWhatsAppAssistantAnswersOnlyOwnEffectiveLedger(t *testing.T) {
 		return req.Agent == agents.WhatsAppAssistantName && req.LastUserText() == "Have I paid for March 2026?"
 	})
 	f.ai.Respond(aitest.Structured(agents.WhatsAppQuestion{Intent: "help"}))
-	if got := f.send(t, "Record a payment for me"); !strings.Contains(got, "*BALANCE* ·") {
+	if got := f.send(t, "Record a payment for me"); !strings.Contains(got, "What do I owe?") {
 		t.Fatal(got)
 	}
 	if count, err := db.Table("payment_batches").Count(c.Context()); err != nil || count != 3 {
@@ -684,7 +684,7 @@ func TestWhatsAppAssistantProtectsSensitiveTextAndFallsBackToCommands(t *testing
 	f.ai.RespondFunc(func(_ aitest.RecordedRequest) (aitest.Reply, error) {
 		return aitest.Reply{}, fmt.Errorf("provider unavailable")
 	})
-	if got := f.send(t, "What is my balance?"); !strings.Contains(got, "Try a command") {
+	if got := f.send(t, "What is my balance?"); !strings.Contains(got, "Please try again") {
 		t.Fatal(got)
 	}
 	if got := f.send(t, "/balance"); !strings.Contains(got, "No contributions") {

@@ -184,7 +184,7 @@ func TestWhatsAppTreasurerConvertsQuestionsToReadOnlyLookups(t *testing.T) {
 		{"Show me our annual report", agents.WhatsAppQuestion{Intent: "report", Year: 2026}, "Financial report · 2026"},
 		{"Did Adam pay?", agents.WhatsAppQuestion{Intent: "member", Member: "Ada"}, "Check the member’s name"},
 		{"Did I pay?", agents.WhatsAppQuestion{Intent: "dues"}, "No contributions scheduled"},
-		{"Please record her payment", agents.WhatsAppQuestion{Intent: "help"}, "Treasurer tools"},
+		{"Please record her payment", agents.WhatsAppQuestion{Intent: "help"}, "How much is in our family fund?"},
 	} {
 		f.ai.Respond(aitest.Structured(tc.answer))
 		requireWhatsAppText(t, f.send(t, tc.text), tc.want)

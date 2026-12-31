@@ -211,7 +211,7 @@ func (t *turn) connect(ctx context.Context, now time.Time) error {
 		}
 		return model.Update(ctx, &t.link, updates)
 	}
-	t.reply = "✅ *WhatsApp Assistant connected*\n\nYou’ll stay connected until you send *UNLINK*, disconnect in your profile or change your WhatsApp number. Your questions stay out of the family inbox.\n\n" + t.member.Help()
+	t.reply = "✅ *WhatsApp Assistant connected*\n\nYou’ll stay connected until you send *UNLINK*, disconnect in your profile or change your WhatsApp number. Your questions stay out of the family inbox.\n\n" + t.member.Welcome()
 	return model.Update(ctx, &t.link, db.Values{
 		"code_hash": nil, "linked_at": now, "expires_at": nil,
 	})

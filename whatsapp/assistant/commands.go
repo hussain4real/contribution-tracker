@@ -146,6 +146,9 @@ func transactionCommand(m whatsapp.Inbound, currency, country string) (transacti
 	case "cancel":
 		return invalid, true
 	case "transactions", "pending":
+		if agents.WhatsAppProse(text) {
+			return transactionInput{}, false
+		}
 		if len(args) == 0 {
 			return transactionInput{Kind: kind}, true
 		}
@@ -168,6 +171,9 @@ func transactionCommand(m whatsapp.Inbound, currency, country string) (transacti
 		}
 		return transactionInput{Kind: kind + "_" + resource, Record: id, Detail: reason}, true
 	case "proof", "payment", "expense":
+		if !media && obligationID == 0 && len(args) > 0 && !strings.EqualFold(args[0], currency) && agents.WhatsAppProse(text) {
+			return transactionInput{}, false
+		}
 		if kind == "payment" && len(args) > 0 && (strings.EqualFold(strings.TrimRight(args[0], ".?!"), "link") || strings.EqualFold(strings.TrimRight(args[0], ".?!"), "status")) {
 			return transactionInput{}, false
 		}
@@ -221,7 +227,7 @@ func suggestedAction(q agents.WhatsAppQuestion, m whatsapp.Inbound, currency str
 	in := transactionInput{Day: m.SentAt.UTC().Format(time.DateOnly)}
 	invalid := transactionInput{Kind: "invalid"}
 	switch q.Intent {
-	case "transactions", "campaign_proof_help":
+	case "transactions", "pending", "campaign_proof_help":
 		return transactionInput{Kind: q.Intent}, true
 	case "submit_proof":
 		in.Kind = "proof"

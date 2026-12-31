@@ -2,6 +2,14 @@
 
 Choose **Settings → Profile → WhatsApp Assistant**. Verify your email and WhatsApp number, then connect using the one-time message shown in your profile. An existing connection stays linked. Send `FAMILIES` to see the available families and `SWITCH` followed by the family slug to change the chat. The family selected in your browser stays the same.
 
+## Ask in your own words
+
+You can type or say one question at a time. You don’t need to memorize a command. For example, try “Am I up to date?”, “Which months haven’t I paid for?”, “When did I last pay?” or “Did my online payment go through?” To check a submission, ask “Has anyone reviewed my proof yet?”
+
+Officers with the right permissions can also ask “How much is in our fund?”, “How much did we collect in March?” or “Who still needs to pay?” If a question could refer to either a personal balance or the family fund, say which one you mean. Each answer uses the records you can access for the linked family.
+
+Shortcuts such as `BALANCE` and `DUES` still work. Send `HELP` for examples and the shortcuts available to you. Changes to records still require you to review the details and type the confirmation shown in WhatsApp.
+
 ## Ask by voice
 
 After you connect, hold the microphone in the FamilyFund chat and ask one question. Try “What do I owe?” or “What was my last payment?” Record a fresh WhatsApp voice note, up to 60 seconds and 2 MB. Forwarded recordings and audio files are unsupported.
@@ -18,9 +26,9 @@ You can ask a follow-up by text or voice for five minutes after an answer. Each 
 
 | Start with | Follow up with |
 | --- | --- |
-| `PAYMENTS` | “Show me the second receipt.” If you ask for “the receipt” and several payments are listed, reply with the position in the list. |
-| `BALANCE` | “What about February?” and then “What did I pay then?” |
-| `SUMMARY 2026-03` | “Who still owes?” to check March, if you can view members. |
+| “When did I last pay?” | “Show me the second receipt.” If you ask for “the receipt” and several payments are listed, reply with the position in the list. |
+| “Do I owe anything for March?” | “What about February?” and then “What did I pay then?” |
+| “What did we collect in March 2026?” | “Who still owes?” to check March, if you can view members. |
 | `MEMBER Ada 2026-03` | If the name matches more than one member, reply with the full name. Ask “And February?” to check that person in another month. |
 | `UNPAID 2026` | Reply with a month, such as “March”, to see the unpaid list for that month. |
 
@@ -120,6 +128,6 @@ Each preview covers up to 20 recipients. Larger groups need individual previews.
 
 ## Privacy
 
-Typed commands such as `BALANCE` skip AI. The AI provider transcribes voice notes and may interpret questions in your own words or suggest a draft. It receives no receipt files or ledger query results. Voice notes use your family’s AI allowance. FamilyFund generates spoken summaries on its own server and sends the audio through WhatsApp.
+Typed commands such as `BALANCE` skip AI. The AI provider transcribes voice notes and may interpret your current question or suggest a draft. To interpret a follow-up it can receive the previous topic and period. It receives no earlier messages, receipt files or ledger query results. Voice notes use your family’s AI allowance. FamilyFund generates spoken summaries on its own server and sends the audio through WhatsApp.
 
 FamilyFund keeps private assistant messages out of the shared family inbox. For follow-ups, it keeps encrypted references to the topic, period, membership, selected member, campaign installment, online payment, proof or receipt numbers and message time for up to five minutes. Each queued reminder carries a separate encrypted authorization for its recipient. Delivery history and the officer’s batch audit remain available. It does not save a transcript or recording to the ledger. Submitted proofs, approved records, audit entries and ordinary payment notifications follow the same visibility rules as in FamilyFund. Never share passwords, one-time login codes or card details in chat.

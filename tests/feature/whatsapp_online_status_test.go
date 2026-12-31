@@ -182,7 +182,7 @@ func TestWhatsAppOnlineStatusKeepsCommandsPrivateAndConstrainsAI(t *testing.T) {
 	f.ai.Respond(aitest.Structured(agents.WhatsAppQuestion{Intent: "online_status"}))
 	requireWhatsAppText(t, f.send(t, "Did that checkout complete successfully?"), "Verified", "1,800.00")
 	f.ai.Respond(aitest.Structured(agents.WhatsAppQuestion{Intent: "online_status", Receipt: 10}))
-	requireWhatsAppText(t, f.send(t, "Check what happened at checkout"), "How can I help")
+	requireWhatsAppText(t, f.send(t, "Check what happened at checkout"), "What would you like to check")
 }
 
 func TestWhatsAppOnlineStatusVoiceAndRecentSelections(t *testing.T) {

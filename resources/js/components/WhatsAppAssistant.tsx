@@ -194,85 +194,59 @@ export function WhatsAppAssistant({ userId, verified }: { userId: number; verifi
             {state && !state.unavailable && (
                 <div className="space-y-2 text-sm text-muted-foreground">
                     <p>
-                        Ask about your balance, unpaid months, payments and receipts in{' '}
-                        <strong className="text-foreground">{state.family}</strong>. For five minutes, you can follow up
-                        with “What about last month?”
+                        Ask about <strong className="text-foreground">{state.family}</strong> in your own words.
                     </p>
+                    <ul className="list-disc space-y-1 pl-5 text-foreground marker:text-primary">
+                        <li>“Am I up to date?”</li>
+                        <li>“When did I last pay?”</li>
+                        {state.linked && state.canPayOnline && <li>“How can I pay for March?”</li>}
+                        {state.linked && state.canCheckPayments && <li>“Did my online payment go through?”</li>}
+                        {state.linked && state.canViewCampaigns && <li>“What do we owe on our campaigns?”</li>}
+                        {state.linked && state.canSubmitProof && <li>“Has my proof been approved?”</li>}
+                        {state.treasurer && <li>“How much did we collect this month?”</li>}
+                    </ul>
+                    <p>For five minutes after an answer, you can follow up with “What about last month?”</p>
                     <p>
-                        You can type or record a WhatsApp voice note up to 60 seconds (2 MB). Our AI provider
-                        transcribes the recording. Your questions stay out of the family inbox. Always type transaction
-                        confirmations.
+                        Type or send a voice note up to 60 seconds (2 MB). Our AI provider transcribes recordings. Your
+                        questions stay out of the family inbox. Always type transaction confirmations.
                     </p>
                     {state.linked && state.canPayOnline && (
-                        <p>
-                            Send <strong>PAY</strong> to choose unpaid months or <strong>PAY March</strong> for one
-                            month. Sign in to FamilyFund to review the fees and pay. Keep card details out of chat.
-                        </p>
-                    )}
-                    {state.linked && state.canCheckPayments && (
-                        <p>
-                            Send <strong>STATUS</strong> to check your online payments. Use <strong>STATUS #42</strong>{' '}
-                            with the payment number shown to find its receipt.
-                        </p>
-                    )}
-                    {state.linked && state.canViewCampaigns && (
-                        <p>
-                            Send <strong>CAMPAIGNS</strong> for your personal and shared household balances.
-                            {state.canPayOnline && ' Each open installment has its own payment link.'}
-                        </p>
-                    )}
-                    {state.treasurer && (
-                        <p>
-                            Send <strong>SUMMARY</strong> for this month’s contributions or <strong>REPORT</strong> for
-                            the monthly report. Your role determines which details you can see.
-                        </p>
+                        <p>Sign in to FamilyFund to review fees and pay. Never send card details in chat.</p>
                     )}
                     {state.linked && state.canSubmitProof && (
-                        <>
-                            <p>
-                                Send <strong>PROOFS</strong> for recent submissions or <strong>PROOF #42</strong> with
-                                your proof number for the status and any rejection reason.
+                        <details className="rounded-lg border border-border px-3">
+                            <summary className="cursor-pointer py-3 font-medium text-primary">
+                                Send a transfer receipt
+                            </summary>
+                            <div className="space-y-3 pb-3">
+                                <p>
+                                    <strong className="text-foreground">Contributions</strong>
+                                    <br />
+                                    Attach a JPG, PNG or PDF up to 10 MB with a caption like <strong>PROOF 4000</strong>
+                                    . Replace 4000 with your amount. To read the amount and date from a photo, use{' '}
+                                    <strong>SCAN</strong>.
+                                </p>
                                 {state.canViewCampaigns && (
-                                    <>
-                                        {' '}
-                                        Use <strong>CAMPAIGN PROOFS</strong> for campaigns only.
-                                    </>
-                                )}
-                            </p>
-                            <details className="rounded-lg border border-border px-3">
-                                <summary className="cursor-pointer py-3 font-medium text-primary">
-                                    Send a transfer receipt
-                                </summary>
-                                <div className="space-y-3 pb-3">
                                     <p>
-                                        <strong className="text-foreground">Contributions</strong>
+                                        <strong className="text-foreground">Campaigns</strong>
                                         <br />
-                                        Attach a JPG, PNG or PDF up to 10 MB with a caption like{' '}
-                                        <strong>PROOF 4000</strong>. Replace 4000 with your amount. To read the amount
-                                        and date from a photo, use <strong>SCAN</strong>.
+                                        Get your item number from <strong>CAMPAIGNS</strong>. Use{' '}
+                                        <strong>PROOF CAMPAIGN #42 4000</strong> with your item number and amount, or{' '}
+                                        <strong>SCAN CAMPAIGN #42</strong> for a photo.
                                     </p>
-                                    {state.canViewCampaigns && (
-                                        <p>
-                                            <strong className="text-foreground">Campaigns</strong>
-                                            <br />
-                                            Get your item number from <strong>CAMPAIGNS</strong>. Use{' '}
-                                            <strong>PROOF CAMPAIGN #42 4000</strong> with your item number and amount,
-                                            or <strong>SCAN CAMPAIGN #42</strong> for a photo.
-                                        </p>
-                                    )}
-                                    <p>
-                                        For a scan, type the <strong>READ</strong> code to let FamilyFund read the photo
-                                        on its server. Check the preview. Only confirmation shares your receipt with
-                                        officers. Your balance changes after approval.
-                                    </p>
-                                </div>
-                            </details>
-                        </>
+                                )}
+                                <p>
+                                    For a scan, type the <strong>READ</strong> code to let FamilyFund read the photo on
+                                    its server. Check the preview. Only confirmation shares your receipt with officers.
+                                    Your balance changes after approval.
+                                </p>
+                            </div>
+                        </details>
                     )}
                     {state.linked ? (
                         <p>
-                            Send <strong>HELP</strong> for commands, <strong>FAMILIES</strong> to switch or{' '}
-                            <strong>HUMAN</strong> to request a reply from a family officer.
+                            Send <strong>HELP</strong> for examples and optional shortcuts, <strong>FAMILIES</strong> to
+                            switch or <strong>HUMAN</strong> to request a reply from a family officer.
                         </p>
                     ) : (
                         <p>

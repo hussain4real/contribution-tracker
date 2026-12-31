@@ -16,8 +16,8 @@ import (
 
 const (
 	campaignPageSize    = 5
-	payHint             = "💳 *What would you like to pay?*\n\nSend *PAY* for contributions, *PAY March 2026* for one month or *CAMPAIGNS* for your campaign installments. Review the amount on FamilyFund. Keep card details out of chat."
-	campaignUnavailable = "📋 *Installment unavailable*\n\nSend *CAMPAIGNS* to see your current personal and household balances."
+	payHint             = "💳 *What would you like to pay?*\n\nTry “How can I pay for March?” or “Show my campaigns”. Review the amount on FamilyFund. Keep card details out of chat."
+	campaignUnavailable = "📋 *Installment unavailable*\n\nAsk “Show my campaigns” to see your personal and household balances."
 )
 
 var (
@@ -76,13 +76,16 @@ func (p *pendingReply) paymentQuestion(text string, topic lookupTopic, now time.
 			continue
 		}
 		year, month, valid := agents.WhatsAppPeriod(strings.TrimPrefix(period, "for "), now)
+		if !valid && agents.WhatsAppProse(text) {
+			return agents.WhatsAppQuestion{}, false
+		}
 		if !valid || month == 0 {
 			return hint, true
 		}
 		pay.Year, pay.Month = year, month
 		return pay, true
 	}
-	if strings.HasPrefix(text, "campaigns ") || strings.HasPrefix(text, "campaign #") {
+	if (strings.HasPrefix(text, "campaigns ") && !agents.WhatsAppProse(text)) || strings.HasPrefix(text, "campaign #") {
 		return hint, true
 	}
 	return agents.WhatsAppQuestion{}, false
@@ -112,7 +115,7 @@ func (p pendingReply) campaignBalance(ctx context.Context, m *agents.WhatsAppMem
 	page := max(1, p.CampaignPage)
 	start := (page - 1) * campaignPageSize
 	if start >= len(items) {
-		return agents.WhatsAppAnswer{Text: "📋 *No more installments*\n\nSend *CAMPAIGNS* to see the first page."}, nil
+		return agents.WhatsAppAnswer{Text: "📋 *No more installments*\n\nAsk “Show my campaigns” to see the first page."}, nil
 	}
 
 	var personal, household int64
