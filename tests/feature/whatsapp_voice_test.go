@@ -45,9 +45,70 @@ func (f assistantFixture) note() map[string]any {
 }
 
 func (f assistantFixture) mockAudio(data []byte) {
-	metadata := map[string]any{"id": "876", "mime_type": "audio/ogg", "url": "https://lookaside.fbsbx.com/audio", "file_size": len(data), "sha256": fmt.Sprintf("%x", sha256.Sum256(data))}
+	f.mockAudioSize(data, len(data))
+}
+
+func (f assistantFixture) mockAudioSize(data []byte, size any) {
+	metadata := map[string]any{"id": "876", "mime_type": "audio/ogg", "url": "https://lookaside.fbsbx.com/audio", "file_size": size, "sha256": fmt.Sprintf("%x", sha256.Sum256(data))}
 	f.api.Respond("graph.test/*/876?phone_number_id=456", httpclienttest.JSON(metadata)).
 		Respond("lookaside.fbsbx.com/audio", httpclienttest.Status(200).WithBody(data)).PreventStrayRequests()
+}
+
+func TestWhatsAppVoiceAcceptsQuotedMediaSize(t *testing.T) {
+	f := newAssistantFixture(t)
+	f.connect(t)
+	f.mockAudioSize(voiceNote, strconv.Itoa(len(voiceNote)))
+	transcripts := aitest.FakeTranscriptions(f.client).Respond("What do I owe?").PreventStray()
+	f.ai.Respond(aitest.Structured(agents.WhatsAppQuestion{Intent: "balance"}))
+	msg := f.note()
+	requireWhatsAppText(t, f.incoming(t, waPhone, "456", msg), "No contributions scheduled")
+	f.postWebhook(t, "456", msg)
+	transcripts.AssertGeneratedTimes(1)
+	f.ai.AssertPromptedCount(1)
+	f.assertPrivateVoice(t)
+}
+
+func TestWhatsAppVoiceRequiresAnExactBoundedMediaSize(t *testing.T) {
+	for _, size := range []any{nil, "", "-1", "0", "25.5", "1e4", "2097153", "9223372036854775808", "unknown"} {
+		t.Run(fmt.Sprint(size), func(t *testing.T) {
+			f := newAssistantFixture(t)
+			f.connect(t)
+			f.mockAudioSize(voiceNote, size)
+			transcripts := aitest.FakeTranscriptions(f.client).PreventStray()
+			f.incoming(t, waPhone, "456", f.note())
+			f.api.AssertNotSent(func(r *httpclienttest.Request) bool {
+				return strings.Contains(r.URL, "lookaside.fbsbx.com")
+			})
+			transcripts.AssertNothingGenerated()
+			f.ai.AssertNothingPrompted()
+		})
+	}
+
+	f := newAssistantFixture(t)
+	f.connect(t)
+	f.mockAudioSize(voiceNote, strconv.Itoa(len(voiceNote)+1))
+	transcripts := aitest.FakeTranscriptions(f.client).PreventStray()
+	requireWhatsAppText(t, f.incoming(t, waPhone, "456", f.note()), "couldn’t download")
+	transcripts.AssertNothingGenerated()
+	f.ai.AssertNothingPrompted()
+}
+
+func TestWhatsAppVoiceDownloadFailureIsPrivateAndDistinctFromLengthLimit(t *testing.T) {
+	f := newAssistantFixture(t)
+	f.connect(t)
+	f.api.Respond("graph.test/*/876?phone_number_id=456", httpclienttest.Status(503).WithBody([]byte("private provider error"))).PreventStrayRequests()
+	transcripts := aitest.FakeTranscriptions(f.client).PreventStray()
+	msg := f.note()
+	reply := f.incoming(t, waPhone, "456", msg)
+	requireWhatsAppText(t, reply, "couldn’t download", "type your question")
+	if strings.Contains(reply, "private provider error") || strings.Contains(reply, "60 seconds") {
+		t.Fatal("provider details or misleading length warning in the reply")
+	}
+	f.postWebhook(t, "456", msg)
+	f.api.AssertSentCount(3)
+	transcripts.AssertNothingGenerated()
+	f.ai.AssertNothingPrompted()
+	f.assertPrivateVoice(t)
 }
 
 func (f assistantFixture) recordSpeech(t *testing.T, answer httpclienttest.Answer) string {
@@ -244,11 +305,13 @@ func TestWhatsAppVoiceRejectsInvalidMediaBeforeTranscription(t *testing.T) {
 				data = data[:len(data)-1]
 			}
 			audio["sha256"] = fmt.Sprintf("%x", sha256.Sum256(data))
+			want := "short voice note"
 			if kind == "digest" {
 				audio["sha256"] = "bad"
+				want = "couldn’t download"
 			}
 			f.mockAudio(data)
-			requireWhatsAppText(t, f.incoming(t, waPhone, "456", msg), "short voice note")
+			requireWhatsAppText(t, f.incoming(t, waPhone, "456", msg), want)
 			transcripts.AssertNothingGenerated()
 			f.ai.AssertNothingPrompted()
 			f.assertPrivateVoice(t)

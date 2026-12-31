@@ -40,7 +40,12 @@ func (p *pendingReply) interpretVoice(ctx context.Context, member *agents.WhatsA
 		return nil
 	}
 	data, duration, err := services.From(ctx).WhatsApp.DownloadVoiceNote(ctx, msg)
+	if errors.Is(err, whatsapp.ErrMediaUnavailable) {
+		p.Notice = "🎙️ *I couldn’t download your voice note*\n\nPlease try again in a moment or type your question here."
+		return nil
+	}
 	if err != nil {
+		slog.WarnContext(ctx, "WhatsApp voice note failed validation")
 		p.Notice = voiceHint
 		return nil
 	}
