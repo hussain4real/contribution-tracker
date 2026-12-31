@@ -25,7 +25,7 @@ export default function Privacy() {
                         <h1 className="font-serif text-3xl tracking-tight text-foreground sm:text-4xl">
                             Privacy Policy
                         </h1>
-                        <p className="mt-2 text-sm text-muted-foreground">Last updated: December 29, 2026</p>
+                        <p className="mt-2 text-sm text-muted-foreground">Last updated December 31, 2026</p>
                     </div>
 
                     <div className="mt-8 space-y-8 text-sm leading-relaxed text-muted-foreground">
@@ -62,11 +62,16 @@ export default function Privacy() {
                             </p>
                             <p>
                                 When you choose contacts in the invitation form, your device handles the selection and
-                                suggests country codes for local numbers. FamilyFund receives only the destinations you
-                                confirm. We don’t upload your address book or contact files. In the WhatsApp Assistant,
-                                invitation commands and shared contact cards stay out of the family inbox and are
-                                processed without AI. A preview expires after ten minutes. After you confirm, we store
-                                each invitation and send a private link to each recipient.
+                                suggests country codes for local numbers. The names you see when reviewing multiple
+                                contacts stay on your device. FamilyFund receives only the destinations you confirm. We
+                                don’t upload your address book or contact files.
+                            </p>
+                            <p>
+                                When you share multiple contact cards with the WhatsApp Assistant, we use the names on
+                                those cards only in your private preview. Invitation commands and shared cards stay out
+                                of the family inbox and are processed without AI. A preview expires after ten minutes.
+                                After you confirm, we store each invitation and send a private link to each recipient
+                                without including the names from your contacts.
                             </p>
                             <p>
                                 When you send a voice note to the linked WhatsApp Assistant, our AI provider processes

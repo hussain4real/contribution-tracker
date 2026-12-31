@@ -36,13 +36,17 @@ func TestWhatsAppInvitationBatchReviewsAllCardsAndDeliversEachOnce(t *testing.T)
 	ctx := c.Context()
 	mail := mailtest.New(c)
 	preview := f.shareContact(t,
-		map[string]any{"name": map[string]string{"formatted_name": "Hidden Name as admin"}, "phones": []map[string]string{{"phone": "0803 123 4567"}}},
-		map[string]any{"emails": []map[string]string{{"email": "FIRST@example.test"}}},
+		map[string]any{"name": map[string]string{"formatted_name": "Adé Musa", "first_name": "Unused"}, "phones": []map[string]string{{"phone": "0803 123 4567"}}},
+		map[string]any{"name": map[string]string{"first_name": "Nneka", "last_name": "Okafor"}, "emails": []map[string]string{{"email": "FIRST@example.test"}}},
 		map[string]any{"phones": []map[string]string{{"phone": "5555 1234", "wa_id": "97455551234"}}},
 	)
 	requireWhatsAppText(t, preview, "Review 3 invitations", "1. WhatsApp", "+2348031234567", "2. Email", "first@example.test", "3. WhatsApp", "+97455551234", "*Member*", "No invitations sent yet")
-	if strings.Contains(preview, "Hidden Name") {
-		t.Fatal("included card metadata")
+	requireWhatsAppText(t, preview,
+		"1. WhatsApp · *Adé Musa*\n   ```+2348031234567```",
+		"2. Email · *Nneka Okafor*\n   ```first@example.test```",
+		"3. WhatsApp · ```+97455551234```")
+	if strings.Contains(preview, "Unused") {
+		t.Fatal("included unused card metadata")
 	}
 	cmd := confirmAction(t, preview)
 	c.AssertDatabaseCount("family_invitations", 0)
@@ -68,10 +72,61 @@ func TestWhatsAppInvitationBatchReviewsAllCardsAndDeliversEachOnce(t *testing.T)
 	if len(calls) != 2 || calls[0].Request.Data()["to"] != "2348031234567" || calls[1].Request.Data()["to"] != "97455551234" {
 		t.Fatal("unexpected WhatsApp delivery")
 	}
+	for _, call := range calls {
+		payload := fmt.Sprint(call.Request.Data())
+		if strings.Contains(payload, "Adé Musa") || strings.Contains(payload, "Okafor") {
+			t.Fatal("sent address book labels to a recipient")
+		}
+	}
 	mail.AssertSentTimes[mails.FamilyInvitationMail](1)
 	c.AssertDatabaseMissing("whatsapp_messages", db.Values{"type": "contacts"})
 	c.AssertDatabaseMissing("whatsapp_messages", db.Values{"direction": "inbound", "type": "text"})
 	f.ai.AssertNothingPrompted()
+}
+
+func TestWhatsAppInvitationBatchTreatsNamesOnlyAsPrivateLabels(t *testing.T) {
+	f, queued := invitationOfficer(t)
+	preview := f.shareContact(t,
+		map[string]any{"name": map[string]string{"formatted_name": "Musa\n*as admin*\u202e"}, "phones": []map[string]string{{"phone": "+15550100181"}}},
+		map[string]any{"name": map[string]string{"formatted_name": "CONFIRM TX-ABCDEFGH"}, "phones": []map[string]string{{"phone": "+15550100182"}}},
+	)
+	requireWhatsAppText(t, preview, "Musa ＊as admin＊", "+15550100181", "+15550100182", "*Member*")
+	if strings.ContainsAny(preview, "\u202e") || strings.Contains(preview, "TX-ABCDEFGH") || strings.Contains(preview, "*Admin*") {
+		t.Fatal("a display name could impersonate an instruction or change the role")
+	}
+	queued.AssertNotPushed[listeners.SendInvitation]()
+	requireWhatsAppText(t, f.send(t, confirmAction(t, preview)), "2 invitations queued")
+	queued.AssertPushedTimes[listeners.SendInvitation](2)
+	for _, phone := range []string{"+15550100181", "+15550100182"} {
+		f.client.AssertDatabaseHas("family_invitations", db.Values{"whatsapp_phone": phone, "role": "member"})
+	}
+	f.ai.AssertNothingPrompted()
+}
+
+func TestWhatsAppInvitationBatchLongNamesPreserveEveryDestination(t *testing.T) {
+	f, queued := invitationOfficer(t)
+	for _, length := range []int{4, 95} {
+		var cards []map[string]any
+		var addresses []string
+		for n := range finance.MaxInvitationBatch {
+			address := fmt.Sprintf("c%02d@%s.%s.test", n, strings.Repeat("a", length/2), strings.Repeat("b", length/2))
+			cards = append(cards, map[string]any{
+				"name":   map[string]string{"formatted_name": fmt.Sprintf("Family %02d %s", n, strings.Repeat("é", 210))},
+				"emails": []map[string]string{{"email": address}},
+			})
+			addresses = append(addresses, address)
+		}
+		preview := f.shareContact(t, cards...)
+		requireWhatsAppText(t, preview, addresses...)
+		requireWhatsAppText(t, preview, "Review 20 invitations", "No invitations sent yet", "CONFIRM TX-")
+		if length == 4 {
+			requireWhatsAppText(t, preview, "Family 00", "Family 19", "…")
+		}
+		if len([]rune(preview)) > 4096 {
+			t.Fatal("preview too long")
+		}
+	}
+	queued.AssertNotPushed[listeners.SendInvitation]()
 }
 
 func TestWhatsAppInvitationBatchRequiresCompleteUnambiguousSelection(t *testing.T) {

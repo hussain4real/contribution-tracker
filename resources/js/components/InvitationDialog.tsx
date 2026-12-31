@@ -30,19 +30,35 @@ interface InvitationDialogProps extends InvitationOptions {
     onClose: () => void;
 }
 
-type Row = InvitationDestination & { country: string; choices: InvitationContact; missing: boolean };
+type Row = InvitationDestination & InvitationContact & { country: string; missing: boolean };
 const channels = { email: 'Email', whatsapp: 'WhatsApp' };
 const countries = invitationCountries();
 
-function contactRow(choices: InvitationContact, country: string, imported = false): Row {
+function contactRow(country: string, contact?: InvitationContact): Row {
+    const { name, choices } = contact ?? { name: '', choices: [] };
     const selected = choices.length === 1 ? choices[0] : null;
     return {
         method: selected?.method ?? 'email',
         value: selected?.value ?? '',
         country,
+        name,
         choices,
-        missing: imported && !choices.length,
+        missing: Boolean(contact && !choices.length),
     };
+}
+
+function ContactLabel({ name, index }: { name: string; index: number }) {
+    return (
+        <span className="min-w-0 text-sm font-semibold [overflow-wrap:anywhere]">
+            {name ? (
+                <>
+                    {index + 1}. <bdi>{name}</bdi>
+                </>
+            ) : (
+                <>Contact {index + 1}</>
+            )}
+        </span>
+    );
 }
 
 function ContactRow({
@@ -66,12 +82,12 @@ function ContactRow({
     return (
         <div className={remove ? 'space-y-3 rounded-lg border border-border p-3' : 'space-y-3'}>
             {remove && (
-                <div className="flex items-center justify-between">
-                    <span className="text-sm font-semibold">Contact {index + 1}</span>
+                <div className="flex items-center justify-between gap-2">
+                    <ContactLabel name={row.name} index={index} />
                     <Button
                         size="sm"
                         variant="ghost"
-                        className="text-muted-foreground"
+                        className="shrink-0 text-muted-foreground"
                         aria-label={`Remove contact ${index + 1}`}
                         onClick={remove}
                     >
@@ -117,7 +133,12 @@ function ContactRow({
                                 id={`${id}-method`}
                                 value={row.method}
                                 onChange={(event) =>
-                                    change({ method: event.target.value as Row['method'], value: '', choices: [] })
+                                    change({
+                                        method: event.target.value as Row['method'],
+                                        value: '',
+                                        name: '',
+                                        choices: [],
+                                    })
                                 }
                             >
                                 <option value="email">Email</option>
@@ -135,7 +156,7 @@ function ContactRow({
                                 type={phone ? 'tel' : 'email'}
                                 value={row.value}
                                 required
-                                onChange={(event) => change({ value: event.target.value, choices: [] })}
+                                onChange={(event) => change({ value: event.target.value, name: '', choices: [] })}
                                 placeholder={phone ? 'Local or international number' : 'member@example.com'}
                                 invalid={Boolean(error)}
                                 aria-describedby={error ? `${id}-error` : undefined}
@@ -193,8 +214,8 @@ export function InvitationDialog({
     const [notice, setNotice] = useState('');
     const [rows, setRows] = useState<Row[]>(() =>
         initialContacts?.length
-            ? initialContacts.map((c) => contactRow([c], defaultCountry))
-            : [contactRow([], defaultCountry)],
+            ? initialContacts.map((c) => contactRow(defaultCountry, { name: '', choices: [c] }))
+            : [contactRow(defaultCountry)],
     );
     const [issues, setIssues] = useState<Record<number, string>>({});
     const [review, setReview] = useState<string[] | null>(null);
@@ -233,7 +254,7 @@ export function InvitationDialog({
             if (!selected?.length) return;
             const keep = rows.filter((row) => row.value.trim() || row.choices.length > 1 || row.missing);
             checkSelectionSize(keep.length + selected.length);
-            updateRows([...keep, ...selected.map((group) => contactRow(group, defaultCountry, true))]);
+            updateRows([...keep, ...selected.map((contact) => contactRow(defaultCountry, contact))]);
         } catch (error) {
             if (error instanceof DOMException && error.name === 'AbortError') return;
             if (picker && (error instanceof DOMException || error instanceof TypeError)) {
@@ -302,7 +323,7 @@ export function InvitationDialog({
         });
     };
     const add = () => {
-        updateRows([...rows, contactRow([], defaultCountry)]);
+        updateRows([...rows, contactRow(defaultCountry)]);
         requestAnimationFrame(() => document.getElementById(`inv-contact-${rows.length}`)?.focus());
     };
 
@@ -370,12 +391,16 @@ export function InvitationDialog({
                                 return (
                                     <li key={destination} className="flex items-center gap-3 py-3 text-sm">
                                         <Icon className="size-4 shrink-0 text-primary" aria-hidden="true" />
-                                        <div className="min-w-0">
-                                            <p className="text-xs text-muted-foreground">
-                                                {plural ? `${index + 1}. ` : ''}
-                                                {channels[row.method]}
-                                            </p>
-                                            <bdi className="font-medium break-all">{destination}</bdi>
+                                        <div className="min-w-0 flex-1">
+                                            <div className="flex items-baseline justify-between gap-2">
+                                                {plural && <ContactLabel name={row.name} index={index} />}
+                                                <span className="shrink-0 text-xs text-muted-foreground">
+                                                    {channels[row.method]}
+                                                </span>
+                                            </div>
+                                            <bdi dir="ltr" className="block font-medium break-all">
+                                                {destination}
+                                            </bdi>
                                             {row.method === 'whatsapp' && isLocalPhone(row.value) && (
                                                 <p className="text-xs text-muted-foreground">
                                                     Local number <bdi>{row.value}</bdi>
@@ -419,8 +444,8 @@ export function InvitationDialog({
                                 {picker ? 'Choose from contacts' : 'Choose contact files (.vcf)'}
                             </Button>
                             <p className="text-xs leading-relaxed text-muted-foreground">
-                                Choose up to {maxInvitationContacts} people. Only the numbers or emails you confirm are
-                                sent to FamilyFund.
+                                Choose up to {maxInvitationContacts} people. Names stay on this device. Only the numbers
+                                or emails you confirm are sent to FamilyFund.
                             </p>
                         </div>
                         {notice && (
