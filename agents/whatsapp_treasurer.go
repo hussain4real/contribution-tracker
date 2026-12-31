@@ -93,6 +93,7 @@ func (m *WhatsAppMember) Welcome() string {
 		"• What do I owe?",
 		"• Did I pay last month?",
 		"• Can I see my latest receipt?",
+		"• Help me write a gentle message about dues.",
 	}
 	if m.fund {
 		lines = append(lines, "• How much is in our family fund?")
@@ -171,17 +172,17 @@ func (m *WhatsAppMember) Help() string {
 }
 
 func (m *WhatsAppMember) treasurerInstructions() string {
+	allowed := "Use participation for how the family is doing with contributions, how consistently people contribute or how many have chipped in. It compares a month with the previous one, defaulting to this month. Use summary for how much the family collected in contributions, and report for a monthly or annual financial report. For an annual report without a specified year, use the current year and month 0. "
 	if !m.reports {
-		return "Use help for other people, group totals and reports."
+		return allowed + "For other people's records use member or unpaid, for the shared fund use fund. Always select the lookup for a data request. FamilyFund will explain restricted access. Use chat for general advice only."
 	}
-	allowed := "Use summary for how much the family collected in contributions, and report for a monthly or annual financial report. For an annual report without a specified year, use the current year and month 0. "
 	if m.fund {
 		allowed += "Use fund for the amount held by the family now (for example, how much is in the pot?). Use balance for personal amounts owed. If an unspecified balance could mean either, ask which_balance. "
 	}
 	if m.members {
 		allowed += "Use unpaid for who still owes or has not fully paid in one month. Use member for a single named person's contributions, copying their name verbatim without any possessive. "
 	}
-	return allowed + "Use help for other unsupported lookups. Follow the action instructions below for requests to make changes."
+	return allowed + "Explain unsupported lookups briefly in chat. Follow the action instructions below for requests to make changes."
 }
 
 var treasurerPrefix = regexp.MustCompile("(?i)^/?(fund|summary|report|unpaid|member)(?:[[:space:]]|$)")
@@ -235,7 +236,7 @@ func treasurerCommand(text string, now time.Time) (WhatsAppQuestion, bool) {
 
 // Keep the selected period stable across delivery retries at a month boundary.
 func (q WhatsAppQuestion) withDefaultPeriod(now time.Time) WhatsAppQuestion {
-	if q.Year == 0 && q.Month == 0 && (q.Intent == "summary" || q.Intent == "report" || q.Intent == "unpaid") {
+	if q.Year == 0 && q.Month == 0 && (q.Intent == "summary" || q.Intent == "participation" || q.Intent == "report" || q.Intent == "unpaid") {
 		q.Year, q.Month = now.Year(), int(now.Month())
 	}
 	return q
@@ -290,7 +291,7 @@ func nameInQuestion(name, text string) bool {
 	return strings.Contains(words(text), words(name))
 }
 
-const noTreasurerAccess = "🔒 *Access restricted*\n\nThat lookup isn’t available for your role in this family. Ask about your own contributions or send *HELP* for examples."
+const noTreasurerAccess = "🔒 *Access restricted*\n\nYour role in this family doesn’t include that information. I can check your own contributions instead. Try “How much have I paid this month?”"
 const invalidMemberName = "🔎 *Check the member’s name*\n\nUse the full name shown in this family. For example, “Has Ada Okafor paid for March?”"
 const invalidTreasurerPeriod = "📅 *Check the period*\n\nTry “What did we collect in March 2026?” or “Can I see our 2026 report?” Years must be between 2000 and 2100."
 
@@ -312,6 +313,8 @@ func (m *WhatsAppMember) treasurerAnswer(ctx context.Context, q WhatsAppQuestion
 		return WhatsAppAnswer{Text: m.Help()}, nil
 	}
 	switch q.Intent {
+	case "participation":
+		return m.participation(ctx, q)
 	case "fund":
 		return m.fundBalance(ctx)
 	case "member":

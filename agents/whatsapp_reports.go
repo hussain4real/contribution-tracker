@@ -131,3 +131,43 @@ func (m *WhatsAppMember) contributionReport(ctx context.Context, q WhatsAppQuest
 	text := strings.Join(lines, "\n") + "\n\n🔗 *Sign in for the contribution report*\n" + link
 	return WhatsAppAnswer{Text: text, Spoken: spoken, FollowUp: q.Intent}, nil
 }
+
+func (m *WhatsAppMember) participation(ctx context.Context, q WhatsAppQuestion) (WhatsAppAnswer, error) {
+	if q.Month == 0 {
+		return WhatsAppAnswer{Text: "Which month should I compare with the month before it?", FollowUp: "participation"}, nil
+	}
+	start := time.Date(q.Year, time.Month(q.Month), 1, 0, 0, 0, 0, time.UTC)
+	lines := []string{"🤝 *Contribution participation*" + branchNote(m.reportBranches)}
+	for _, month := range []time.Time{start, start.AddDate(0, -1, 0)} {
+		review, err := finance.BuildContributionReview(ctx, m.Family, finance.ContributionReviewFilters{
+			Year: int64(month.Year()), Month: int64(month.Month()), BranchIDs: m.reportBranches,
+		})
+		if err != nil {
+			return WhatsAppAnswer{}, err
+		}
+		var scheduled, contributing, settled int
+		var paid int64
+		for _, row := range review.Rows {
+			// Category estimates don't establish that a member was expected to contribute.
+			if row.ContributionID == nil || row.ExpectedAmount <= 0 {
+				continue
+			}
+			scheduled++
+			if row.PaidAmount > 0 {
+				contributing++
+				paid += row.PaidAmount
+			}
+			if row.PaidAmount >= row.ExpectedAmount {
+				settled++
+			}
+		}
+		label := "*" + month.Format("January 2006") + "*"
+		if scheduled == 0 {
+			lines = append(lines, label+"\nNo scheduled contributions.")
+			continue
+		}
+		lines = append(lines, fmt.Sprintf("%s\n%d of %d contributed · %d paid in full\n%s received so far", label, contributing, scheduled, settled, m.Money(paid)))
+	}
+	lines = append(lines, "_Based on payments towards scheduled contributions for each month. Reversed payments are excluded._")
+	return WhatsAppAnswer{Text: strings.Join(lines, "\n\n"), FollowUp: "participation"}, nil
+}

@@ -184,7 +184,7 @@ func TestWhatsAppTreasurerConvertsQuestionsToReadOnlyLookups(t *testing.T) {
 		{"Show me our annual report", agents.WhatsAppQuestion{Intent: "report", Year: 2026}, "Financial report · 2026"},
 		{"Did Adam pay?", agents.WhatsAppQuestion{Intent: "member", Member: "Ada"}, "Check the member’s name"},
 		{"Did I pay?", agents.WhatsAppQuestion{Intent: "dues"}, "No contributions scheduled"},
-		{"Please record her payment", agents.WhatsAppQuestion{Intent: "help"}, "How much is in our family fund?"},
+		{"Please record her payment", agents.WhatsAppQuestion{Intent: "chat", Reply: "Whose payment do you mean?"}, "Whose payment"},
 	} {
 		f.ai.Respond(aitest.Structured(tc.answer))
 		requireWhatsAppText(t, f.send(t, tc.text), tc.want)
@@ -288,6 +288,12 @@ func TestWhatsAppTreasurerHonoursCustomRolesAndBranchAssignments(t *testing.T) {
 	requireWhatsAppText(t, f.send(t, "UNPAID"), "Access restricted")
 	requireWhatsAppText(t, f.send(t, "REPORT 2026-03"), "Only your assigned branches", "Expected · NGN 3,000.00", "Closing balance · *NGN 1,500.00*")
 	requireWhatsAppText(t, f.send(t, "REPORT 2026"), "Expected · NGN 3,000.00")
+	f.ai.Respond(aitest.Structured(agents.WhatsAppQuestion{Intent: "participation", Year: 2026, Month: 3}))
+	participation := f.send(t, "How many contributed in March?")
+	requireWhatsAppText(t, participation, "Only your assigned branches", "1 of 1", "NGN 1,500.00")
+	if strings.Contains(participation, "Member") || strings.Contains(participation, "3,500") {
+		t.Fatal(participation)
+	}
 	if err := model.Update(ctx, &role, db.Values{"permissions": db.JSON[[]string]{V: []string{"reports.view", "members.view", "reports.cross_branch"}}}); err != nil {
 		t.Fatal(err)
 	}
@@ -299,7 +305,7 @@ func TestWhatsAppTreasurerHonoursCustomRolesAndBranchAssignments(t *testing.T) {
 	if strings.Contains(got, "West Member") {
 		t.Fatal(got)
 	}
-	f.ai.AssertNothingPrompted()
+	f.ai.AssertPromptedCount(1)
 }
 
 func TestWhatsAppTreasurerSwitchKeepsBrowserAndMemberRightsSeparate(t *testing.T) {
