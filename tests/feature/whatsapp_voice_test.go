@@ -36,6 +36,12 @@ import (
 //go:embed testdata/voice-note.ogg
 var voiceNote []byte
 
+// The same synthetic question padded to two seconds, muxed with libogg as
+// one 20 ms packet per page, start timestamps and no end-of-stream marker.
+//
+//go:embed testdata/android-voice-note.ogg
+var androidVoiceNote []byte
+
 func (f assistantFixture) note() map[string]any {
 	sum := sha256.Sum256(voiceNote)
 	return map[string]any{
@@ -64,6 +70,28 @@ func TestWhatsAppVoiceAcceptsQuotedMediaSize(t *testing.T) {
 	requireWhatsAppText(t, f.incoming(t, waPhone, "456", msg), "No contributions scheduled")
 	f.postWebhook(t, "456", msg)
 	transcripts.AssertGeneratedTimes(1)
+	f.ai.AssertPromptedCount(1)
+	f.assertPrivateVoice(t)
+}
+
+func TestWhatsAppVoiceAndroidRecording(t *testing.T) {
+	f := newAssistantFixture(t)
+	f.connect(t)
+	f.mockAudioSize(androidVoiceNote, strconv.Itoa(len(androidVoiceNote)))
+	transcripts := aitest.FakeTranscriptions(f.client).Respond("What do I owe?").PreventStray()
+	f.ai.Respond(aitest.Structured(agents.WhatsAppQuestion{Intent: "balance"}))
+	msg := f.note()
+	sum := sha256.Sum256(androidVoiceNote)
+	msg["audio"].(map[string]any)["sha256"] = base64.StdEncoding.EncodeToString(sum[:])
+	requireWhatsAppText(t, f.incoming(t, waPhone, "456", msg), "No contributions scheduled")
+	f.postWebhook(t, "456", msg)
+	transcripts.AssertGeneratedTimes(1)
+	transcripts.AssertGenerated(func(r aitest.RecordedTranscription) bool {
+		b, err := base64.StdEncoding.DecodeString(r.Audio.Data)
+		last := bytes.LastIndex(b, []byte("OggS"))
+		return err == nil && r.Audio.MediaType == "audio/ogg" && last > 0 && len(b) >= last+27 &&
+			b[last+5]&4 != 0 && binary.LittleEndian.Uint64(b[last+6:]) == 2*48000
+	})
 	f.ai.AssertPromptedCount(1)
 	f.assertPrivateVoice(t)
 }
@@ -278,7 +306,7 @@ func TestWhatsAppVoiceReceiptKeepsLinkInTextAndHonoursConsentAtSendTime(t *testi
 }
 
 func TestWhatsAppVoiceRejectsInvalidMediaBeforeTranscription(t *testing.T) {
-	for _, kind := range []string{"forwarded", "file", "wrong mime", "corrupt", "digest", "overlong", "oversized", "stereo", "truncated"} {
+	for _, kind := range []string{"forwarded", "file", "wrong mime", "corrupt", "digest", "overlong", "oversized", "stereo", "truncated", "android-truncated", "android-checksum", "android-chained"} {
 		t.Run(kind, func(t *testing.T) {
 			f := newAssistantFixture(t)
 			f.connect(t)
@@ -303,6 +331,13 @@ func TestWhatsAppVoiceRejectsInvalidMediaBeforeTranscription(t *testing.T) {
 				data[37] = 2
 			case "truncated":
 				data = data[:len(data)-1]
+			case "android-truncated":
+				data = androidVoiceNote[:len(androidVoiceNote)-1]
+			case "android-checksum":
+				data = bytes.Clone(androidVoiceNote)
+				data[len(data)-1] ^= 1
+			case "android-chained":
+				data = bytes.Join([][]byte{androidVoiceNote, voiceNote}, nil)
 			}
 			audio["sha256"] = fmt.Sprintf("%x", sha256.Sum256(data))
 			want := "couldn’t read that recording"
