@@ -13,6 +13,7 @@ type AiUsageEvent struct {
 	UserID                *int64    `json:"user_id" db:"user_id"`
 	FamilyID              *int64    `json:"family_id" db:"family_id"`
 	OccurredAt            time.Time `json:"occurred_at" db:"occurred_at"`
+	Channel               string    `json:"channel" db:"channel,default"`
 	Kind                  string    `json:"kind" db:"kind"`
 	Failed                bool      `json:"failed" db:"failed,default"`
 	Provider              *string   `json:"provider" db:"provider"`

@@ -15,8 +15,8 @@ uv=/opt/$user-uv/bin/uv
 [[ -x $uv ]]
 id "$user" >/dev/null
 
-# The model and both SHA-256 digests are pinned independently of the remote default branch.
-model=https://huggingface.co/rhasspy/piper-voices/resolve/b35e8d70c72a6e090b48d2886a80bce91d8a9593/en/en_US/ljspeech/medium/en_US-ljspeech-medium.onnx
+# Pin the model and voices together. Rendering never needs network access.
+model=https://huggingface.co/KittenML/kitten-tts-micro-0.8/resolve/1ccf72b2c2048fd17efac7de2fab32d10e225084
 release=$(cat "$0" "$dir/requirements.txt" "$dir/speak.py" | sha256sum | cut -c1-16)
 install -d -m 0750 -o root -g "$user" "$base"
 cd "$base"
@@ -25,16 +25,19 @@ trap 'rm -rf "$tmp"' EXIT
 if [[ ! -d $release ]]; then
     "$uv" --no-config venv --python /usr/bin/python3.12 "$tmp"
     "$uv" --no-config pip install --python "$tmp/bin/python" --only-binary :all: --require-hashes -r "$dir/requirements.txt"
-    for suffix in '' '.json'; do
-        curl -fsSL --proto '=https' --retry 3 --max-time 180 "$model$suffix" -o "$tmp/voice.onnx$suffix"
-    done
+    fetch_voice_asset() {
+        curl -fsSL --proto '=https' --retry 3 --max-time 180 "$model/$1" -o "$tmp/$2"
+    }
+    fetch_voice_asset kitten_tts_micro_v0_8.onnx voice.onnx
+    fetch_voice_asset voices.npz voices.npz
     (
         cd "$tmp"
         sha256sum --check <<'HASHES'
-6f52a751e2349abe7a76735eb09dc1875298c77ea2342ffd2fef79ff81b87f22  voice.onnx
-141d612cc0a95ed7efc1ca936b845c2364967f2e9217c5dbfcf69fc4d6c65860  voice.onnx.json
+95481626fee1ba70ce683e69c534fc7cb38433c46ce42d3abbeafb4b9f1a4123  voice.onnx
+112710c1be8ad0e967c190fb0fd95cbe5848ec4791b93209f20b28b7da20dac1  voices.npz
 HASHES
     )
+    printf '%s\n' 'kitten-tts-micro-0.8' > "$tmp/model.txt"
     install -m 0644 "$dir/speak.py" "$tmp/speak.py"
     chgrp "$user" "$tmp"
     chmod 0750 "$tmp"
@@ -42,8 +45,8 @@ HASHES
 fi
 (
     cd "$release"
-    printf 'Your contributions are paid in full.' |
-        runuser -u "$user" -- env -i OPENBLAS_NUM_THREADS=1 ./bin/python -I -B speak.py |
+    printf "You've paid 4,000 naira so far. That leaves 2,000 naira for January." |
+        runuser -u "$user" -- timeout 14 env -i OPENBLAS_NUM_THREADS=1 ./bin/python -I -B speak.py |
         python3 -c 'import sys; b=sys.stdin.buffer.read(); assert b.startswith(b"OggS") and b[28:36]==b"OpusHead" and len(b)>1024'
 )
 ln -s "$release" "$tmp.next"

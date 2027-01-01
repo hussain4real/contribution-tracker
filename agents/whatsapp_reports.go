@@ -33,9 +33,9 @@ func (m *WhatsAppMember) fundBalance(ctx context.Context) (WhatsAppAnswer, error
 	}
 	var spoken string
 	if amount := spokenAmount(balance, familyCurrency(m.Family)); amount != "" {
-		spoken = "The current fund balance is " + amount + "."
+		spoken = "Your family fund has " + amount + " right now."
 		if m.branches != nil {
-			spoken = "For your assigned branches, the current fund balance is " + amount + "."
+			spoken = "Your assigned branches have " + amount + " in the fund right now."
 		}
 	}
 	text := "🏦 *Fund balance*" + branchNote(m.branches) + "\n\n*" + m.Money(balance) +
@@ -120,10 +120,19 @@ func (m *WhatsAppMember) contributionReport(ctx context.Context, q WhatsAppQuest
 	var spoken string
 	currency := familyCurrency(m.Family)
 	if amount := spokenAmount(collected, currency); amount != "" {
-		spoken = "For " + label + ", members paid " + amount + " in contributions. The outstanding amount is " + spokenAmount(outstanding, currency) + "." + caveat
+		spoken = "For " + label + ", your family paid " + amount + "."
 		if m.reportBranches != nil {
-			spoken = "This covers only your assigned branches. " + spoken
+			spoken = "In your assigned branches, members paid " + amount + " for " + label + "."
 		}
+		switch {
+		case outstanding > 0:
+			spoken += " There's " + spokenAmount(outstanding, currency) + " left to collect."
+		case outstanding < 0:
+			spoken += " That's " + spokenAmount(-outstanding, currency) + " more than expected."
+		case expected > 0:
+			spoken += " That's the full amount expected."
+		}
+		spoken += caveat
 	}
 	if m.members && outstanding > 0 && q.Month != 0 {
 		lines = append(lines, "\n💬 Ask “Who still owes?” to check scheduled contributions for this month.")
@@ -138,6 +147,10 @@ func (m *WhatsAppMember) participation(ctx context.Context, q WhatsAppQuestion) 
 	}
 	start := time.Date(q.Year, time.Month(q.Month), 1, 0, 0, 0, 0, time.UTC)
 	lines := []string{"🤝 *Contribution participation*" + branchNote(m.reportBranches)}
+	var speech []string
+	if m.reportBranches != nil {
+		speech = append(speech, "Here's how your assigned branches did.")
+	}
 	for _, month := range []time.Time{start, start.AddDate(0, -1, 0)} {
 		review, err := finance.BuildContributionReview(ctx, m.Family, finance.ContributionReviewFilters{
 			Year: int64(month.Year()), Month: int64(month.Month()), BranchIDs: m.reportBranches,
@@ -164,10 +177,12 @@ func (m *WhatsAppMember) participation(ctx context.Context, q WhatsAppQuestion) 
 		label := "*" + month.Format("January 2006") + "*"
 		if scheduled == 0 {
 			lines = append(lines, label+"\nNo scheduled contributions.")
+			speech = append(speech, "No contributions were scheduled for "+month.Format("January 2006")+".")
 			continue
 		}
+		speech = append(speech, fmt.Sprintf("In %s, %d out of %d contributed.", month.Format("January 2006"), contributing, scheduled))
 		lines = append(lines, fmt.Sprintf("%s\n%d of %d contributed · %d paid in full\n%s received so far", label, contributing, scheduled, settled, m.Money(paid)))
 	}
 	lines = append(lines, "_Based on payments towards scheduled contributions for each month. Reversed payments are excluded._")
-	return WhatsAppAnswer{Text: strings.Join(lines, "\n\n"), FollowUp: "participation"}, nil
+	return WhatsAppAnswer{Text: strings.Join(lines, "\n\n"), Spoken: strings.Join(speech, " "), FollowUp: "participation"}, nil
 }
