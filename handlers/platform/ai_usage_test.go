@@ -114,3 +114,36 @@ func TestAiUsageActivityAndBreakdownPaginateIndependently(t *testing.T) {
 			Equals("events.data.0.input_tokens", 0).Equals("events.total", agents.UsagePageSize+1).Etc()
 	})
 }
+
+func TestAiUsageSortsZeroBeforeMissingCostAndLatency(t *testing.T) {
+	c := newPlatformClient(t)
+	admin := seedUser(t, c, "Admin", "admin@example.test", enums.RoleAdmin, true)
+	for _, item := range []struct {
+		name          string
+		cost, latency any
+	}{
+		{"missing", nil, nil},
+		{"slow", 0, 1200},
+		{"expensive", 750000, 0},
+	} {
+		if err := db.Table("ai_usage_events").Insert(c.Context(), db.Values{
+			"id": item.name, "user_id": admin.ID, "occurred_at": time.Now().UTC(),
+			"kind": "model", "model": item.name, "estimated_nano_usd": item.cost, "latency_milliseconds": item.latency,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	browser := c.NewBrowser().ActingAs(&admin)
+	for order, expected := range map[string][]string{
+		"cost":    {"expensive", "slow", "missing"},
+		"latency": {"slow", "expensive", "missing"},
+	} {
+		browser.Get("/platform/ai-usage?group=model&sort=" + order).AssertOK().AssertInertiaMatches(func(p *webtest.JSON) {
+			for i, name := range expected {
+				p.Equals(fmt.Sprintf("report.groups.%d.label", i), name).
+					Equals(fmt.Sprintf("events.data.%d.model", i), name)
+			}
+			p.Etc()
+		})
+	}
+}

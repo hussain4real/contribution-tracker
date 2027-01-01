@@ -170,9 +170,9 @@ func (u *AiUsage) Report(ctx context.Context, f UsageFilters, group string, page
 	case "tokens":
 		q = q.OrderByDesc("total_tokens")
 	case "cost":
-		q = q.OrderByRaw("SUM(estimated_nano_usd) DESC NULLS LAST")
+		q = q.OrderByRaw("SUM(estimated_nano_usd) IS NULL").OrderByDesc("estimated_nano_usd")
 	case "latency":
-		q = q.OrderByRaw("AVG(latency_milliseconds) DESC NULLS LAST")
+		q = q.OrderByRaw("AVG(latency_milliseconds) IS NULL").OrderByDesc("avg_latency_ms")
 	}
 	q = q.OrderByDesc("requests").OrderBy("label")
 	if group == "family" || group == "user" {
