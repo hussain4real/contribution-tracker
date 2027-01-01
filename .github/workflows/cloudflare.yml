@@ -31,9 +31,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - name: Isolate cold benchmark
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = pull_request
+          bench=$(mktemp -d "$RUNNER_TEMP/familyfund-cold.XXXXXXXX")
+          for key in GOCACHE GOMODCACHE npm_config_cache UV_CACHE_DIR; do
+            mkdir "$bench/$key"
+            echo "$key=$bench/$key" >> "$GITHUB_ENV"
+          done
+          echo "Cold job on $(nproc) CPUs"
+          uptime
+          cat /sys/fs/cgroup/cpu.max || true
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
+          cache: false
       - name: Check Cloudflare proxy, email, R2 and encrypted backup isolation
         run: |
           go test ./tests/feature -run 'Test(ProductionPrivate|CloudflareMail|Staging|PaystackAcknowledges|WhatsAppWebhook)' -count=1
@@ -62,13 +76,27 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - name: Isolate cold benchmark
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = pull_request
+          bench=$(mktemp -d "$RUNNER_TEMP/familyfund-cold.XXXXXXXX")
+          for key in GOCACHE GOMODCACHE npm_config_cache UV_CACHE_DIR; do
+            mkdir "$bench/$key"
+            echo "$key=$bench/$key" >> "$GITHUB_ENV"
+          done
+          echo "Cold job on $(nproc) CPUs"
+          uptime
+          cat /sys/fs/cgroup/cpu.max || true
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
+          cache: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '22'
-          cache: npm
+          package-manager-cache: false
       - name: Build the production frontend and Linux AMD64 executable
         env:
           VITE_APP_NAME: FamilyFund

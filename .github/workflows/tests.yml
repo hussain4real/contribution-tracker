@@ -31,28 +31,52 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Isolate cold benchmark
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = pull_request
+          bench=$(mktemp -d "$RUNNER_TEMP/familyfund-cold.XXXXXXXX")
+          for key in GOCACHE GOMODCACHE npm_config_cache UV_CACHE_DIR; do
+            mkdir "$bench/$key"
+            echo "$key=$bench/$key" >> "$GITHUB_ENV"
+          done
+          echo "Cold job on $(nproc) CPUs"
+          uptime
+          cat /sys/fs/cgroup/cpu.max || true
       - name: Setup Go
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-          cache: true
+          cache: false
           # Keep race and coverage builds separate from vet and release builds.
           cache-dependency-path: |
             go.mod
             go.sum
             .github/workflows/tests.yml
 
+      - name: Measure fresh dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(go env GOMODCACHE)" = "$GOMODCACHE"
+          test "$(go env GOCACHE)" = "$GOCACHE"
+          test -z "$(ls -A "$GOMODCACHE")"
+          test -z "$(ls -A "$GOCACHE")"
+          echo 'Cold benchmark verified empty Go caches'
+          /usr/bin/time -f 'Fresh Go dependencies %e s' go mod download
+
       - name: Setup Node
         uses: actions/setup-node@v7
         with:
           node-version: '22'
-          cache: 'npm'
+          package-manager-cache: false
 
       - name: Setup Python and uv
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
           python-version: '3.12'
-          enable-cache: true
+          enable-cache: false
           cache-dependency-glob: ml/payment-risk/uv.lock
 
       - name: Install Node Dependencies
@@ -71,7 +95,12 @@ jobs:
         shell: bash
         run: |
           events="$RUNNER_TEMP/go-test.jsonl"
-          if ! go test -json -count=1 -race -timeout=15m \
+          trace=()
+          if [[ $GITHUB_RUN_ATTEMPT == 1 ]]; then
+            trace+=("-debug-actiongraph=$RUNNER_TEMP/graph.json")
+          fi
+          echo "Test start $(date -u +%FT%TZ)"
+          if ! go test "${trace[@]}" -json -count=1 -race -timeout=15m \
               -covermode=atomic -coverpkg=./... -coverprofile=coverage.out ./... > "$events"; then
             jq -jr '.Output // empty' "$events"
             exit 1
@@ -86,6 +115,9 @@ jobs:
           fi
           echo "Passed $(wc -l < go-tests.tsv) Go tests including subtests"
           go tool cover -func=coverage.out | tail -1
+          if test -e "$RUNNER_TEMP/graph.json"; then
+            python3 .github/profile-go.py "$RUNNER_TEMP/graph.json"
+          fi
 
       - name: Test Payment Risk ML Package
         run: |
