@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"uuid"
 
 	laravel "go.laravel.com"
 	"go.laravel.com/ai"
@@ -36,26 +37,15 @@ var datedModelSuffixPattern = regexp.MustCompile(`-\d{4}-\d{2}-\d{2}$`)
 type usageActorKey struct{}
 
 type usageActor struct {
+	Channel  string
 	UserID   int64
 	FamilyID *int64
 }
 
-// WithUsageActor attaches an explicit actor user and optional family ID to ctx
-// for AI usage event listeners (used when running agents outside an HTTP
-// session or when overriding the active family).
-func WithUsageActor(ctx context.Context, user *models.User, familyID *int64) context.Context {
-	if user == nil {
-		return ctx
-	}
-	fid := familyID
-	if fid == nil {
-		if id, ok := user.CurrentFamilyIDOrDefault(); ok {
-			fid = &id
-		}
-	}
+// WithWhatsAppUsage binds usage to the linked family, independent of the active web session.
+func WithWhatsAppUsage(ctx context.Context, member *WhatsAppMember) context.Context {
 	return context.WithValue(ctx, usageActorKey{}, usageActor{
-		UserID:   user.ID,
-		FamilyID: fid,
+		UserID: member.UserID, FamilyID: &member.FamilyID, Channel: "whatsapp",
 	})
 }
 
@@ -77,7 +67,7 @@ func resolveUsageActor(ctx context.Context) (actor usageActor, ok bool) {
 	if id, found := user.CurrentFamilyIDOrDefault(); found {
 		fid = &id
 	}
-	return usageActor{UserID: user.ID, FamilyID: fid}, true
+	return usageActor{UserID: user.ID, FamilyID: fid, Channel: "app"}, true
 }
 
 // LogPromptsMiddleware returns an ai.Middleware that logs prompt and response
@@ -373,45 +363,6 @@ func parsePricingRate(v any) (float64, bool) {
 	return 0, false
 }
 
-// UsageStats summarizes AI model calls, tool calls, tokens, and estimated cost.
-type UsageStats struct {
-	ModelCalls        int64  `json:"model_calls"`
-	ToolCalls         int64  `json:"tool_calls"`
-	FailedCalls       int64  `json:"failed_calls"`
-	InputTokens       int64  `json:"input_tokens"`
-	OutputTokens      int64  `json:"output_tokens"`
-	AudioMilliseconds int64  `json:"audio_milliseconds"`
-	EstimatedNanoUSD  *int64 `json:"estimated_nano_usd"`
-	UnpricedCalls     int64  `json:"unpriced_calls"`
-}
-
-// UsageGroup represents one aggregated row in an AiUsage report.
-type UsageGroup struct {
-	ID    *int64     `json:"id"`
-	Label string     `json:"label"`
-	Stats UsageStats `json:"stats"`
-}
-
-// RecentToolCall represents a recent tool invocation row in a "tool" report.
-type RecentToolCall struct {
-	OccurredAt          time.Time `db:"occurred_at" json:"occurred_at"`
-	Tool                *string   `db:"tool" json:"tool"`
-	Failed              bool      `db:"failed" json:"failed"`
-	LatencyMilliseconds *int64    `db:"latency_milliseconds" json:"latency_milliseconds"`
-	User                *string   `db:"user" json:"user"`
-	Family              *string   `db:"family" json:"family"`
-}
-
-// UsageReport is returned by AiUsage.Report.
-type UsageReport struct {
-	Summary     UsageStats       `json:"summary"`
-	Groups      []UsageGroup     `json:"groups"`
-	HasMore     bool             `json:"hasMore"`
-	RecentTools []RecentToolCall `json:"recentTools"`
-	Family      *string          `json:"family"`
-	User        *string          `json:"user"`
-}
-
 // AiUsage records AI usage events into ai_usage_events and builds usage reports.
 type AiUsage struct{}
 
@@ -425,24 +376,20 @@ func (u *AiUsage) Record(ctx context.Context, event models.AiUsageEvent) error {
 	if event.ID == "" {
 		return nil
 	}
-	exists, err := db.Table(aiUsageEventsTable).WhereEq("id", event.ID).Exists(ctx)
-	if err != nil {
-		return err
+	if event.Channel == "" {
+		event.Channel = "unknown"
 	}
-	if exists {
-		return nil
-	}
-
 	if event.OccurredAt.IsZero() {
 		event.OccurredAt = date.Now(ctx).UTC()
 	}
 
-	return db.Table(aiUsageEventsTable).Insert(ctx, db.Values{
+	_, err := db.Table(aiUsageEventsTable).InsertOrIgnore(ctx, db.Values{
 		"id":                       event.ID,
 		"user_id":                  event.UserID,
 		"family_id":                event.FamilyID,
 		"occurred_at":              event.OccurredAt,
 		"kind":                     event.Kind,
+		"channel":                  event.Channel,
 		"failed":                   event.Failed,
 		"provider":                 event.Provider,
 		"model":                    event.ModelName,
@@ -456,171 +403,7 @@ func (u *AiUsage) Record(ctx context.Context, event models.AiUsageEvent) error {
 		"latency_milliseconds":     event.LatencyMilliseconds,
 		"estimated_nano_usd":       event.EstimatedNanoUSD,
 	})
-}
-
-const usageTotalsSQL = `
-	COUNT(CASE WHEN kind <> 'tool' THEN 1 END) AS model_calls,
-	COUNT(CASE WHEN kind = 'tool' THEN 1 END) AS tool_calls,
-	COALESCE(SUM(CASE WHEN failed THEN 1 ELSE 0 END), 0) AS failed_calls,
-	COALESCE(SUM(input_tokens), 0) AS input_tokens,
-	COALESCE(SUM(output_tokens), 0) AS output_tokens,
-	COALESCE(SUM(audio_milliseconds), 0) AS audio_milliseconds,
-	SUM(estimated_nano_usd) AS estimated_nano_usd,
-	COUNT(CASE WHEN kind <> 'tool' AND estimated_nano_usd IS NULL THEN 1 END) AS unpriced_calls
-`
-
-type usageTotalsRow struct {
-	OwnerID           *int64  `db:"owner_id"`
-	Label             *string `db:"label"`
-	Provider          *string `db:"provider"`
-	ModelCalls        int64   `db:"model_calls"`
-	ToolCalls         int64   `db:"tool_calls"`
-	FailedCalls       int64   `db:"failed_calls"`
-	InputTokens       int64   `db:"input_tokens"`
-	OutputTokens      int64   `db:"output_tokens"`
-	AudioMilliseconds int64   `db:"audio_milliseconds"`
-	EstimatedNanoUSD  *int64  `db:"estimated_nano_usd"`
-	UnpricedCalls     int64   `db:"unpriced_calls"`
-}
-
-func (r usageTotalsRow) toStats() UsageStats {
-	return UsageStats{
-		ModelCalls:        r.ModelCalls,
-		ToolCalls:         r.ToolCalls,
-		FailedCalls:       r.FailedCalls,
-		InputTokens:       r.InputTokens,
-		OutputTokens:      r.OutputTokens,
-		AudioMilliseconds: r.AudioMilliseconds,
-		EstimatedNanoUSD:  r.EstimatedNanoUSD,
-		UnpricedCalls:     r.UnpricedCalls,
-	}
-}
-
-// Report queries aggregated AI usage statistics grouped by "family", "user",
-// "tool", or "model".
-func (u *AiUsage) Report(ctx context.Context, since time.Time, familyID, userID *int64, group string, page int) (*UsageReport, error) {
-	if page < 1 {
-		page = 1
-	}
-
-	baseQuery := func() *db.Query {
-		q := db.Table(aiUsageEventsTable).Where("occurred_at", ">=", since.UTC())
-		if familyID != nil {
-			q = q.WhereEq("ai_usage_events.family_id", *familyID)
-		}
-		if userID != nil {
-			q = q.WhereEq("ai_usage_events.user_id", *userID)
-		}
-		return q
-	}
-
-	summaryRow, err := baseQuery().SelectRaw(usageTotalsSQL).First[usageTotalsRow](ctx)
-	if err != nil && !db.IsNotFound(err) {
-		return nil, err
-	}
-
-	groupsQ := baseQuery().SelectRaw(usageTotalsSQL)
-	switch group {
-	case "family":
-		groupsQ = groupsQ.
-			LeftJoin("families", "families.id", "=", "ai_usage_events.family_id").
-			SelectRaw("ai_usage_events.family_id AS owner_id, families.name AS label").
-			GroupBy("ai_usage_events.family_id", "families.name")
-	case "user":
-		groupsQ = groupsQ.
-			LeftJoin("users", "users.id", "=", "ai_usage_events.user_id").
-			SelectRaw("ai_usage_events.user_id AS owner_id, users.name AS label").
-			GroupBy("ai_usage_events.user_id", "users.name")
-	case "tool":
-		groupsQ = groupsQ.
-			WhereEq("kind", "tool").
-			SelectRaw("tool AS label").
-			GroupBy("tool")
-	case "model":
-		groupsQ = groupsQ.
-			WhereNotNull("model").
-			SelectRaw("model AS label, provider").
-			GroupBy("provider", "model")
-	default:
-		return nil, fmt.Errorf("unsupported usage report group %q", group)
-	}
-
-	groupsQ = groupsQ.OrderByDesc("model_calls").OrderByDesc("tool_calls").OrderBy("label")
-	if group == "family" || group == "user" {
-		groupsQ = groupsQ.OrderBy("owner_id")
-	} else if group == "model" {
-		groupsQ = groupsQ.OrderBy("provider")
-	}
-
-	rows, err := groupsQ.Offset((page - 1) * UsagePageSize).Limit(UsagePageSize + 1).Get[usageTotalsRow](ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	hasMore := len(rows) > UsagePageSize
-	if hasMore {
-		rows = rows[:UsagePageSize]
-	}
-
-	groups := make([]UsageGroup, 0, len(rows))
-	for _, row := range rows {
-		fallback := "No family"
-		if group == "user" {
-			fallback = "Deleted user"
-		}
-		label := fallback
-		if row.Label != nil && *row.Label != "" {
-			label = *row.Label
-		}
-		if row.Provider != nil && *row.Provider != "" {
-			label = *row.Provider + " / " + label
-		}
-		groups = append(groups, UsageGroup{
-			ID:    row.OwnerID,
-			Label: label,
-			Stats: row.toStats(),
-		})
-	}
-
-	var recentTools []RecentToolCall
-	if group == "tool" {
-		recentTools, err = baseQuery().
-			LeftJoin("users", "users.id", "=", "ai_usage_events.user_id").
-			LeftJoin("families", "families.id", "=", "ai_usage_events.family_id").
-			WhereEq("kind", "tool").
-			SelectRaw("ai_usage_events.occurred_at, ai_usage_events.tool, ai_usage_events.failed, ai_usage_events.latency_milliseconds, users.name AS user, families.name AS family").
-			OrderByDesc("ai_usage_events.occurred_at").
-			OrderByDesc("ai_usage_events.id").
-			Limit(15).
-			Get[RecentToolCall](ctx)
-		if err != nil {
-			return nil, err
-		}
-	}
-
-	return &UsageReport{
-		Summary:     summaryRow.toStats(),
-		Groups:      groups,
-		HasMore:     hasMore,
-		RecentTools: recentTools,
-		Family:      lookupOwnerName(ctx, "families", familyID),
-		User:        lookupOwnerName(ctx, "users", userID),
-	}, nil
-}
-
-func lookupOwnerName(ctx context.Context, table string, id *int64) *string {
-	if id == nil {
-		return nil
-	}
-	type nameRow struct {
-		Name string `db:"name"`
-	}
-	row, err := db.Table(table).WhereEq("id", *id).Select("name").First[nameRow](ctx)
-	if err != nil || row.Name == "" {
-		fallback := fmt.Sprintf("#%d", *id)
-		return &fallback
-	}
-	return &row.Name
+	return err
 }
 
 // Default pricing and usage instances used by the exported event listeners.
@@ -658,6 +441,7 @@ func recordModelUsageEvent(ctx context.Context, id, kind string, failed bool, pr
 	}
 
 	ev := models.AiUsageEvent{
+		Channel:    actor.Channel,
 		ID:         id,
 		UserID:     &uid,
 		FamilyID:   actor.FamilyID,
@@ -700,6 +484,7 @@ func recordToolUsageEvent(ctx context.Context, invocationID, callID, toolName st
 	uid := actor.UserID
 	ms := latency.Milliseconds()
 	ev := models.AiUsageEvent{
+		Channel:             actor.Channel,
 		ID:                  usageEventHash(invocationID, "tool", callID),
 		UserID:              &uid,
 		FamilyID:            actor.FamilyID,
@@ -779,7 +564,8 @@ func RecordToolFailureUsage(ctx context.Context, ev ai.ToolFailed) error {
 // RecordTranscriptionUsage records audio transcription usage and cost.
 func RecordTranscriptionUsage(ctx context.Context, ev ai.TranscriptionGenerated) error {
 	u := ev.Usage.Usage
-	id := usageEventHash("transcription", ev.Provider, ev.Model, fmt.Sprintf("%d", date.Now(ctx).UnixNano()))
+	// Transcription events have no SDK invocation ID. Different recordings can share a timestamp.
+	id := usageEventHash("transcription", uuid.New().String())
 	recordModelUsageEvent(
 		ctx,
 		id,
@@ -796,6 +582,29 @@ func RecordTranscriptionUsage(ctx context.Context, ev ai.TranscriptionGenerated)
 	return nil
 }
 
+func RecordTranscriptionFailureUsage(ctx context.Context, ev ai.TranscriptionFailed) error {
+	id := usageEventHash("transcription-failed", uuid.New().String())
+	recordModelUsageEvent(ctx, id, "transcription", true, ev.Provider, ev.Model, nil, nil, ev.Duration, nil, DefaultUsage)
+	return nil
+}
+
+// A local summary has no provider charge and does not use another plan request.
+func RecordWhatsAppSpeech(ctx context.Context, member *WhatsAppMember, messageID, modelName string, elapsed time.Duration, failed bool) {
+	provider := "local"
+	cost, latency := int64(0), elapsed.Milliseconds()
+	ev := models.AiUsageEvent{
+		ID: usageEventHash("whatsapp-speech", messageID), Channel: "whatsapp", Kind: "speech",
+		Provider: &provider, UserID: &member.UserID, FamilyID: &member.FamilyID,
+		EstimatedNanoUSD: &cost, LatencyMilliseconds: &latency, Failed: failed,
+	}
+	if modelName != "" {
+		ev.ModelName = &modelName
+	}
+	if err := DefaultUsage.Record(ctx, ev); err != nil {
+		slog.WarnContext(ctx, "Could not record speech usage", "error", err)
+	}
+}
+
 // UsageListeners returns the slice of laravel.Listener registrations to append
 // to listeners.All in listeners/listeners.go.
 func UsageListeners() []laravel.Listener {
@@ -805,5 +614,6 @@ func UsageListeners() []laravel.Listener {
 		laravel.Listen(RecordToolUsage),
 		laravel.Listen(RecordToolFailureUsage),
 		laravel.Listen(RecordTranscriptionUsage),
+		laravel.Listen(RecordTranscriptionFailureUsage),
 	}
 }

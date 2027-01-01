@@ -27,6 +27,7 @@ import (
 	"app/enums"
 	"app/jobs"
 	"app/models"
+	"app/plans"
 	"app/services"
 	"app/whatsapp/assistant"
 )
@@ -149,6 +150,7 @@ func (f assistantFixture) recordSpeech(t *testing.T, answer httpclienttest.Answe
 	for path, data := range map[string][]byte{
 		"bin/python": []byte("#!/bin/sh\nset -eu\ntest -z \"${WHATSAPP_ACCESS_TOKEN:-}\"\n/bin/cat > summary\n/bin/cat speak.py\n"),
 		"speak.py":   voiceNote,
+		"model.txt":  []byte("synthetic-voice\n"),
 	} {
 		if err := os.WriteFile(filepath.Join(dir, path), data, 0700); err != nil {
 			t.Fatal(err)
@@ -190,7 +192,9 @@ func TestWhatsAppVoicePrivateTranscriptionAndDeduplication(t *testing.T) {
 		return r.Audio.MediaType == "audio/ogg" && r.Audio.Filename == "voice.ogg" && r.Language == ""
 	})
 	f.ai.AssertPromptedCount(1)
-	f.client.AssertDatabaseHas("ai_usage_events", db.Values{"family_id": f.family.ID, "user_id": f.user.ID, "kind": "transcription"})
+	for _, kind := range []string{"model", "transcription"} {
+		f.client.AssertDatabaseHas("ai_usage_events", db.Values{"family_id": f.family.ID, "user_id": f.user.ID, "kind": kind, "channel": "whatsapp"})
+	}
 	f.assertPrivateVoice(t)
 }
 
@@ -241,6 +245,14 @@ func TestWhatsAppVoiceOptionalAudioAfterPrivateText(t *testing.T) {
 		t.Fatal("speech should only contain a spoken summary", string(summary), err)
 	}
 	c.AssertDatabaseCount("whatsapp_transaction_grants", 0)
+	c.AssertDatabaseCount("ai_usage_events", 2)
+	c.AssertDatabaseHas("ai_usage_events", db.Values{
+		"family_id": f.family.ID, "user_id": f.user.ID, "kind": "speech", "channel": "whatsapp",
+		"model": "synthetic-voice", "provider": "local", "estimated_nano_usd": 0, "failed": false,
+	})
+	if used, err := plans.MonthlyAIUsage(c.Context(), f.family.ID); err != nil || used != 1 {
+		t.Fatalf("a spoken summary should not count twice towards the AI limit, used %d: %v", used, err)
+	}
 	transcripts.AssertGeneratedTimes(1)
 	f.ai.AssertNothingPrompted()
 	f.assertPrivateVoice(t)
@@ -666,6 +678,38 @@ func TestWhatsAppVoiceTreasurerSummaryAndMemberPrivacy(t *testing.T) {
 		t.Fatal("named or unauthorized data sent for speech")
 	}
 	f.ai.AssertNothingPrompted()
+}
+
+func TestWhatsAppVoiceParticipationSpeaksOnlyAuthorizedMonthlyCounts(t *testing.T) {
+	f := newAssistantFixture(t)
+	c := f.client
+	f.treasurer(t)
+	f.mockAudio(voiceNote)
+	file := f.recordSpeech(t, httpclienttest.JSON(map[string]any{"id": "206"}))
+	f.spoken(t, true)
+	user, member := createUser(t, c, userOpts{name: "Other Person", family: &f.family})
+	createContribution(t, c, f.family, f.user, 2026, 3, 3000)
+	f.payment(t, member, createContribution(t, c, f.family, user, 2026, 3, 4200), 1200, 1)
+	const question = "How was participation in March?"
+	aitest.FakeTranscriptions(c).Respond(question).Respond(question).PreventStray()
+	for range 2 {
+		f.ai.Respond(aitest.Structured(agents.WhatsAppQuestion{Intent: "participation", Year: 2026, Month: 3}))
+	}
+	f.postWebhook(t, "456", f.note())
+	got, err := os.ReadFile(file)
+	if err != nil || string(got) != "In March 2026, 1 out of 2 contributed. No contributions were scheduled for February 2026." {
+		t.Fatalf("expected a comparison without names or payment details, got %q: %v", got, err)
+	}
+	if err := model.Update(c.Context(), f.member, db.Values{"role": enums.RoleMember}); err != nil {
+		t.Fatal(err)
+	}
+	requireWhatsAppText(t, f.incoming(t, waPhone, "456", f.note()), "Access restricted")
+	for kind, want := range map[string]int{"transcription": 2, "model": 2, "speech": 1} {
+		n, err := db.Table("ai_usage_events").WhereEq("channel", "whatsapp").WhereEq("kind", kind).Count(c.Context())
+		if err != nil || n != want {
+			t.Errorf("expected %d %s events, got %d: %v", want, kind, n, err)
+		}
+	}
 }
 
 func TestWhatsAppVoiceConfirmationsSurviveChangingAudioPreference(t *testing.T) {

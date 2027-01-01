@@ -42,6 +42,7 @@ import {
     maxInvitationContacts,
     type InvitationDestination,
 } from '@/lib/invitationContacts';
+import { readAssistantStream } from '@/lib/assistantStream';
 import { routes } from '@/lib/routes';
 import { cn } from '@/lib/utils';
 
@@ -50,8 +51,6 @@ interface MessageItem {
     role: 'user' | 'assistant' | 'tool' | 'system' | (string & {});
     content: string;
     created_at: string;
-    tool_calls?: Record<string, unknown>[];
-    tool_results?: Record<string, unknown>[];
 }
 
 interface PendingCallInfo {
@@ -280,9 +279,11 @@ function SafeMarkdown({ content }: { content: string }) {
     );
 }
 
-const ChatMessage = memo(function ChatMessage({ msg }: { msg: MessageItem }) {
+const ChatMessage = memo(function ChatMessage({ msg, waiting }: { msg: MessageItem; waiting: boolean }) {
     const isUser = msg.role === 'user';
-    if (msg.role === 'tool' || msg.role === 'system') return null;
+    if (!isUser && msg.role !== 'assistant') return null;
+    const hasText = Boolean(msg.content.trim());
+    if (!hasText && !waiting) return null;
 
     return (
         <div className={cn('flex items-start gap-2 sm:gap-3', isUser && 'flex-row-reverse')}>
@@ -312,10 +313,10 @@ const ChatMessage = memo(function ChatMessage({ msg }: { msg: MessageItem }) {
                     <p className="text-sm leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
                         {msg.content}
                     </p>
-                ) : msg.content ? (
+                ) : hasText ? (
                     <SafeMarkdown content={msg.content} />
                 ) : (
-                    <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <span role="status" className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
                         <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
                         Thinking…
                     </span>
@@ -354,7 +355,8 @@ export default function AiChat({
     const [input, setInput] = useState('');
     const [inviteOpen, setInviteOpen] = useState(openInvite);
     const [inviteContacts, setInviteContacts] = useState<InvitationDestination[]>([]);
-    const [isStreaming, setIsStreaming] = useState(false);
+    const [streamingId, setStreamingId] = useState<string | null>(null);
+    const isStreaming = streamingId !== null;
     const [streamError, setStreamError] = useState<string | null>(null);
     const [activeToolName, setActiveToolName] = useState<string | null>(null);
 
@@ -373,10 +375,13 @@ export default function AiChat({
     useEffect(() => {
         setMessages(initialMessages);
         setActiveConversationId(initialActiveId);
+        setStreamError(null);
+    }, [initialMessages, initialActiveId]);
+
+    useEffect(() => {
         setPendingApproval(initialPendingApproval);
         setDecisions({});
-        setStreamError(null);
-    }, [initialMessages, initialActiveId, initialPendingApproval]);
+    }, [initialPendingApproval]);
 
     useEffect(() => {
         return () => {
@@ -385,6 +390,13 @@ export default function AiChat({
                 mediaRecorderRef.current.stop();
             }
         };
+    }, []);
+
+    const finishReply = useCallback((id: string) => {
+        setMessages((prev) => prev.filter((m) => m.id !== id || m.content.trim()));
+        setStreamingId(null);
+        setActiveToolName(null);
+        abortRef.current = null;
     }, []);
 
     const consumeSseStream = useCallback(
@@ -398,28 +410,20 @@ export default function AiChat({
                 throw new Error('Streaming is not supported in this browser.');
             }
 
-            const reader = response.body.getReader();
-            const decoder = new TextDecoder();
-            let buffer = '';
-            let currentEvent = 'message';
             let sawApproval = false;
+            let sawText = false;
+            let failed = false;
             let resolvedConvId = headerConvId;
 
-            const handleEvent = (eventName: string, rawData: string) => {
-                if (!rawData) return;
-                let data: Record<string, unknown>;
-                try {
-                    data = JSON.parse(rawData) as Record<string, unknown>;
-                } catch {
-                    return;
-                }
-
+            await readAssistantStream(response.body, (eventName, data) => {
                 if (typeof data.conversation_id === 'string' && data.conversation_id) {
                     resolvedConvId = data.conversation_id;
                     setActiveConversationId(data.conversation_id);
                 }
 
                 if (eventName === 'text_delta' && typeof data.delta === 'string') {
+                    if (data.delta.trim()) sawText = true;
+                    setActiveToolName(null);
                     setMessages((prev) =>
                         prev.map((m) => (m.id === assistantMsgId ? { ...m, content: m.content + data.delta } : m)),
                     );
@@ -432,7 +436,30 @@ export default function AiChat({
                     if (name) setActiveToolName(name);
                 } else if (eventName === 'tool_result') {
                     setActiveToolName(null);
-                } else if (eventName === 'tool_approval_request' && Array.isArray(data.pending_approvals)) {
+                } else if (
+                    eventName === 'stream_end' &&
+                    typeof data.text === 'string' &&
+                    data.text.trim() &&
+                    !sawText
+                ) {
+                    sawText = true;
+                    setMessages((prev) =>
+                        prev.map((m) => (m.id === assistantMsgId ? { ...m, content: String(data.text) } : m)),
+                    );
+                } else if (eventName === 'error') {
+                    failed = true;
+                    setStreamError(
+                        typeof data.message === 'string'
+                            ? data.message
+                            : 'The assistant encountered an error. Please try again.',
+                    );
+                }
+
+                if (
+                    (eventName === 'tool_approval_request' || eventName === 'stream_end') &&
+                    Array.isArray(data.pending_approvals) &&
+                    data.pending_approvals.length
+                ) {
                     sawApproval = true;
                     setActiveToolName(null);
                     const calls: PendingCallInfo[] = data.pending_approvals.map((raw) => {
@@ -459,75 +486,12 @@ export default function AiChat({
                         calls,
                     });
                     setDecisions({});
-                } else if (eventName === 'stream_end') {
-                    setActiveToolName(null);
-                    if (typeof data.text === 'string' && data.text.length > 0) {
-                        setMessages((prev) =>
-                            prev.map((m) =>
-                                m.id === assistantMsgId && !m.content ? { ...m, content: String(data.text) } : m,
-                            ),
-                        );
-                    }
-                    if (Array.isArray(data.pending_approvals) && data.pending_approvals.length > 0) {
-                        sawApproval = true;
-                        const calls: PendingCallInfo[] = data.pending_approvals.map((raw) => {
-                            const p = raw as {
-                                call_id?: string;
-                                id?: string;
-                                tool_name?: string;
-                                tool?: string;
-                                arguments?: Record<string, unknown>;
-                                message?: string;
-                                reason?: string;
-                            };
-                            return {
-                                id: String(p.call_id ?? p.id ?? ''),
-                                tool: String(p.tool_name ?? p.tool ?? 'Action'),
-                                arguments: p.arguments && typeof p.arguments === 'object' ? p.arguments : {},
-                                reason: p.message ?? p.reason,
-                            };
-                        });
-                        setPendingApproval({
-                            conversation_id: resolvedConvId ?? '',
-                            message_id: '',
-                            expired: false,
-                            calls,
-                        });
-                        setDecisions({});
-                    }
-                } else if (eventName === 'error') {
-                    setStreamError(
-                        typeof data.message === 'string'
-                            ? data.message
-                            : 'The assistant encountered an error. Please try again.',
-                    );
                 }
-            };
+            });
 
-            while (true) {
-                const { value, done } = await reader.read();
-                if (done) break;
-                buffer += decoder.decode(value, { stream: true });
-
-                const parts = buffer.split('\n\n');
-                buffer = parts.pop() ?? '';
-
-                for (const block of parts) {
-                    currentEvent = 'message';
-                    const dataLines: string[] = [];
-                    for (const line of block.split('\n')) {
-                        if (line.startsWith('event:')) {
-                            currentEvent = line.slice(6).trim();
-                        } else if (line.startsWith('data:')) {
-                            dataLines.push(line.slice(5).trimStart());
-                        }
-                    }
-                    if (dataLines.length > 0) {
-                        handleEvent(currentEvent, dataLines.join('\n'));
-                    }
-                }
+            if (!sawText && !sawApproval && !failed) {
+                setStreamError('The assistant returned an empty reply. Please try again.');
             }
-
             if (sawApproval && resolvedConvId) {
                 router.get(
                     routes.withQuery(routes.family.ai.index(slug), { conversation: resolvedConvId }),
@@ -562,12 +526,12 @@ export default function AiChat({
                 return;
             }
             jumpToLatest();
-            setIsStreaming(true);
             setActiveToolName(null);
 
             const nowIso = new Date().toISOString();
             const userMsgId = `local-user-${Date.now()}`;
             const assistantMsgId = `local-assistant-${Date.now()}`;
+            setStreamingId(assistantMsgId);
 
             setMessages((prev) => [
                 ...prev,
@@ -610,11 +574,8 @@ export default function AiChat({
                 if ((err as Error).name !== 'AbortError') {
                     setStreamError((err as Error).message || 'Stream interrupted.');
                 }
-                setMessages((prev) => prev.filter((m) => !(m.id === assistantMsgId && !m.content)));
             } finally {
-                setIsStreaming(false);
-                setActiveToolName(null);
-                abortRef.current = null;
+                finishReply(assistantMsgId);
             }
         },
         [
@@ -625,6 +586,7 @@ export default function AiChat({
             slug,
             activeConversationId,
             consumeSseStream,
+            finishReply,
             jumpToLatest,
         ],
     );
@@ -644,9 +606,8 @@ export default function AiChat({
         jumpToLatest();
         setApprovalSubmitting(true);
         setStreamError(null);
-        setIsStreaming(true);
-
         const assistantMsgId = `local-resume-${Date.now()}`;
+        setStreamingId(assistantMsgId);
         setMessages((prev) => [
             ...prev,
             { id: assistantMsgId, role: 'assistant', content: '', created_at: new Date().toISOString() },
@@ -691,11 +652,9 @@ export default function AiChat({
             if ((err as Error).name !== 'AbortError') {
                 setStreamError((err as Error).message || 'Approval resume failed.');
             }
-            setMessages((prev) => prev.filter((m) => !(m.id === assistantMsgId && !m.content)));
         } finally {
             setApprovalSubmitting(false);
-            setIsStreaming(false);
-            abortRef.current = null;
+            finishReply(assistantMsgId);
         }
     };
 
@@ -877,7 +836,18 @@ export default function AiChat({
                                         </div>
                                     </div>
                                 ) : (
-                                    messages.map((msg) => <ChatMessage key={msg.id} msg={msg} />)
+                                    messages.map((msg) => (
+                                        <ChatMessage
+                                            key={msg.id}
+                                            msg={msg}
+                                            waiting={
+                                                msg.id === streamingId &&
+                                                !activeToolName &&
+                                                !pendingApproval &&
+                                                !streamError
+                                            }
+                                        />
+                                    ))
                                 )}
 
                                 {/* Human-in-the-loop Tool Approval Card */}
