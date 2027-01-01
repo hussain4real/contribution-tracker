@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -81,6 +82,13 @@ func TestStagingPrivateStorageAndBackupsUseR2(t *testing.T) {
 
 func TestStagingChromiumReport(t *testing.T) {
 	chrome := os.Getenv("STAGING_TEST_CHROMIUM")
+	if chrome == "" && os.Getenv("GITHUB_ACTIONS") == "true" {
+		var err error
+		chrome, err = exec.LookPath("google-chrome")
+		if err != nil {
+			t.Fatal("the CI runner must have Chrome for PDF reports:", err)
+		}
+	}
 	if chrome == "" {
 		t.Skip("set STAGING_TEST_CHROMIUM to exercise the installed browser")
 	}

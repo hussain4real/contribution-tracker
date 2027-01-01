@@ -15,7 +15,6 @@ import (
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 
-	"app/bootstrap"
 	"app/enums"
 	"app/models"
 	"app/plans"
@@ -34,44 +33,7 @@ func strPtr(v string) *string { return &v }
 
 func newClientWithFakePDF(t *testing.T, extra ...laraveltest.Option) (*laraveltest.Client, *pdf.FakeDriver) {
 	t.Helper()
-	fakePDF := &pdf.FakeDriver{}
-	opts := bootstrap.Options()
-	// Clone package slice with fake PDF driver installed.
-	cloned := append(opts.Packages[:0:0], opts.Packages...)
-	for i, pkg := range cloned {
-		if _, ok := pkg.(*pdf.Package); ok {
-			cloned[i] = pdf.New(func(cfg *pdf.Config) {
-				cfg.Driver = "fake"
-				cfg.Drivers = map[string]pdf.Driver{"fake": fakePDF}
-			})
-		}
-	}
-	opts.Packages = cloned
-
-	with := append([]laraveltest.Option{
-		laraveltest.Env(map[string]string{
-			"APP_ENV":              "testing",
-			"APP_DEBUG":            "true",
-			"BCRYPT_ROUNDS":        "4",
-			"BROADCAST_CONNECTION": "discard",
-			"CACHE_STORE":          "memory",
-			"DATABASE_URL":         "sqlite::memory:",
-			"DB_CONNECTION":        "",
-			"FEATURE_STORE":        "memory",
-			"INERTIA_SSR":          "false",
-			"LARAVEL_PDF_DRIVER":   "fake",
-			"MAIL_MAILER":          "log",
-			"OTEL_SDK_DISABLED":    "true",
-			"QUEUE_CONNECTION":     "sync",
-			"SEARCH_ENGINE":        "database",
-			"SESSION_DRIVER":       "memory",
-			"SMS_SENDER":           "log",
-			"WORKFLOW_STORE":       "memory",
-		}),
-		laraveltest.RefreshDatabase,
-	}, extra...)
-
-	return laraveltest.New(t, opts, with...), fakePDF
+	return tests.NewWithFakePDF(t, extra...)
 }
 
 func createPlan(t *testing.T, client *laraveltest.Client, slug, name string, price int64, maxMembers *int64, features []string) models.PlatformPlan {

@@ -13,11 +13,11 @@ import (
 	"go.laravel.com/routing"
 	"go.laravel.com/webtest"
 
-	"app/bootstrap"
 	"app/enums"
 	"app/handlers/inbox"
 	"app/models"
 	"app/plans"
+	"app/tests"
 )
 
 type inboxFixture struct {
@@ -30,7 +30,7 @@ type inboxFixture struct {
 
 func setupInboxFixture(t *testing.T, waBaseURL string) inboxFixture {
 	t.Helper()
-	opts := bootstrap.Options()
+	opts := tests.Options()
 	opts.Routes.Web = func(route *routing.Router, _ *config.Config) {
 		route.Get("/inbox/whatsapp", inbox.Index)
 		route.Get("/inbox/whatsapp/{phone}", inbox.Show)

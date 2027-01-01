@@ -25,13 +25,13 @@ import (
 	"go.laravel.com/webtest"
 
 	"app/agents"
-	"app/bootstrap"
 	"app/enums"
 	"app/familymw"
 	"app/features"
 	"app/handlers/aichat"
 	"app/models"
 	"app/plans"
+	"app/tests"
 )
 
 type chatFixture struct {
@@ -45,7 +45,7 @@ type chatFixture struct {
 
 func setupFixture(t *testing.T, withQuotaPlan bool) chatFixture {
 	t.Helper()
-	opts := bootstrap.Options()
+	opts := tests.Options()
 	opts.Routes.Web = func(route *routing.Router, _ *config.Config) {
 		route.Get("/ai", aichat.Index)
 		route.Post("/ai/chat", aichat.Stream)

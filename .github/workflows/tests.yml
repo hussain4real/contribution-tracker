@@ -36,6 +36,11 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+          # Keep race and coverage builds separate from vet and release builds.
+          cache-dependency-path: |
+            go.mod
+            go.sum
+            .github/workflows/tests.yml
 
       - name: Setup Node
         uses: actions/setup-node@v7
@@ -63,7 +68,24 @@ jobs:
         run: node --test tests/*.test.mjs
 
       - name: Run Go Tests
-        run: go test -race -timeout=15m -coverprofile=coverage.out ./...
+        shell: bash
+        run: |
+          events="$RUNNER_TEMP/go-test.jsonl"
+          if ! go test -json -count=1 -race -timeout=15m \
+              -covermode=atomic -coverpkg=./... -coverprofile=coverage.out ./... > "$events"; then
+            jq -jr '.Output // empty' "$events"
+            exit 1
+          fi
+          jq -jr 'select(.Test == null) | .Output // empty' "$events"
+          jq -r 'select(.Test and (.Action == "pass" or .Action == "skip")) |
+            [.Package, .Test, .Action, .Elapsed] | @tsv' "$events" > go-tests.tsv
+          test -s go-tests.tsv
+          if grep -F $'\tskip\t' go-tests.tsv; then
+            echo "::error::Go tests were skipped"
+            exit 1
+          fi
+          echo "Passed $(wc -l < go-tests.tsv) Go tests including subtests"
+          go tool cover -func=coverage.out | tail -1
 
       - name: Test Payment Risk ML Package
         run: |
@@ -75,6 +97,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: go-coverage
-          path: coverage.out
-          if-no-files-found: ignore
+          path: |
+            coverage.out
+            go-tests.tsv
+          if-no-files-found: error
           retention-days: ${{ github.ref == 'refs/heads/main' && 30 || 14 }}
