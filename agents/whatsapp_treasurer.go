@@ -334,8 +334,7 @@ func (m *WhatsAppMember) treasurerAnswer(ctx context.Context, q WhatsAppQuestion
 		return WhatsAppAnswer{Text: text, FollowUp: "member", MemberID: match.ID}, err
 	}
 	if q.Intent == "unpaid" {
-		text, err := m.unpaidMembers(ctx, q)
-		return WhatsAppAnswer{Text: text, FollowUp: "unpaid"}, err
+		return m.unpaidMembers(ctx, q)
 	}
 	return m.contributionReport(ctx, q)
 }

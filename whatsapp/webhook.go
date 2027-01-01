@@ -160,8 +160,11 @@ func updateDeliveryStatus(ctx context.Context, status map[string]any) error {
 		}
 	}
 
+	// Playback proves delivery even if an earlier receipt arrives late.
 	_, err := db.Table("whatsapp_messages").
 		WhereEq("wa_message_id", waID).
+		WhereEq("direction", models.WhatsAppDirectionOutbound).
+		WhereNe("status", "played").
 		Update(ctx, updates)
 
 	return err

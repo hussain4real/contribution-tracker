@@ -710,6 +710,23 @@ func TestWhatsAppIndexStatsAndShow(t *testing.T) {
 				Etc()
 		})
 
+	if err := model.Create(ctx, &models.WhatsAppMessage{
+		Direction: models.WhatsAppDirectionOutbound, Type: models.WhatsAppPrivate, Status: "played",
+		FamilyID: &fam.ID, CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	played := client.ActingAs(&admin).Get("/platform/whatsapp?status=played").AssertOK()
+	assertComponent(t, played, "Platform/WhatsApp/Index").AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Scope("stats", func(s *webtest.JSON) {
+			s.Equals("attempts_today", 3).Equals("confirmed_today", 2).Equals("confirmation_rate_7d", 66.7).Etc()
+		}).Scope("messages", func(m *webtest.JSON) {
+			m.Equals("total", 1).First("data", func(row *webtest.JSON) {
+				row.Equals("status_label", "Played").Equals("status_color", "success").Etc()
+			}).Etc()
+		}).Etc()
+	})
+
 	waShowRes := client.ActingAs(&admin).Get(fmt.Sprintf("/platform/whatsapp/%d", msgDelivered.ID)).AssertOK()
 	assertComponent(t, waShowRes, "Platform/WhatsApp/Show").
 		AssertInertiaMatches(func(props *webtest.JSON) {

@@ -588,12 +588,17 @@ func RecordTranscriptionFailureUsage(ctx context.Context, ev ai.TranscriptionFai
 	return nil
 }
 
+// Correlate a voice decision with its usage event without logging the provider message ID.
+func WhatsAppSpeechEventID(messageID string) string {
+	return usageEventHash("whatsapp-speech", messageID)
+}
+
 // A local summary has no provider charge and does not use another plan request.
 func RecordWhatsAppSpeech(ctx context.Context, member *WhatsAppMember, messageID, modelName string, elapsed time.Duration, failed bool) {
 	provider := "local"
 	cost, latency := int64(0), elapsed.Milliseconds()
 	ev := models.AiUsageEvent{
-		ID: usageEventHash("whatsapp-speech", messageID), Channel: "whatsapp", Kind: "speech",
+		ID: WhatsAppSpeechEventID(messageID), Channel: "whatsapp", Kind: "speech",
 		Provider: &provider, UserID: &member.UserID, FamilyID: &member.FamilyID,
 		EstimatedNanoUSD: &cost, LatencyMilliseconds: &latency, Failed: failed,
 	}

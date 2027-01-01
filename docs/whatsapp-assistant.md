@@ -24,7 +24,9 @@ FamilyFund answers in private text by default. For five minutes after checking a
 
 For audio as well, open **Settings → Profile → WhatsApp Assistant**. Check the family name and choose **Enable spoken replies**. Each family has its own preference. Voice questions about your own records or permitted family totals can receive a short, AI-generated voice note after the text. Listen privately because it can include amounts. Each audio reply uses one additional WhatsApp message. Choose **Disable spoken replies** to return to text only.
 
-Typed messages, individual member lookups, lists of people, previews and confirmations stay in text. A voice note can start a draft within your existing permissions. Check every detail, especially the amount, name and payment method. Type the exact confirmation from the preview. Use text for account changes, approvals, rejections, posting expenses, cancellations and contacting an officer.
+If you can view reports and members, try asking “Who still owes for December?” The voice reply gives the month and the number of people with an outstanding balance, including anyone who paid in part. Names, individual balances and the link to the full list stay in private text. Your branch permissions apply to both replies.
+
+Typed messages, individual member lookups, previews and confirmations stay in text. A voice note can start a draft within your existing permissions. Check every detail, especially the amount, name and payment method. Type the exact confirmation from the preview. Use text for account changes, approvals, rejections, posting expenses, cancellations and contacting an officer.
 
 ## Continue a conversation
 

@@ -39,6 +39,8 @@ The fresh server installer includes the offline speech engine. On an existing st
 
 For an integration test, use a disposable database, synthetic members and simulated WhatsApp and AI endpoints. Verify a signed short mono Ogg Opus note gets private text by default. With spoken replies enabled, test an open question such as “How can we make our family meetings welcoming?” and a balance lookup. Each should return private text followed by one playable voice note. Check that replaying the webhook, typing a question, requesting a transaction preview and disabling speech do not produce additional audio. For a conversational voice note, expect a transcription, a model call and one local speech event in AI Usage. Only the first two count toward the AI quota. Keep production credentials out of staging. Without a renderer, the assistant still answers in text.
 
+Ask “Who hasn’t paid for December?” as an officer with report and member access. Check that the audio gives the month and count within the assigned branches and the names appear only in text. Simulate a `played` receipt followed by a delayed `read` receipt. Verify that the status stays **Played** and the message counts once. Disable speech and check for one `WhatsApp spoken reply skipped` log with reason `not_enabled` and no message content.
+
 ## 2. Install TLS and provision staging
 
 1. SSH to the VPS as root. Generate the staging private key and certificate request once.

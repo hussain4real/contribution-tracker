@@ -6,8 +6,10 @@ import (
 	_ "embed"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -17,6 +19,7 @@ import (
 
 	"go.laravel.com/ai"
 	"go.laravel.com/aitest"
+	"go.laravel.com/cache"
 	"go.laravel.com/crypt"
 	"go.laravel.com/db"
 	"go.laravel.com/httpclienttest"
@@ -211,6 +214,36 @@ func (f assistantFixture) assertPrivateVoice(t *testing.T) {
 	}
 }
 
+func captureSpeechSkips(t *testing.T) func(map[string]any, string) {
+	t.Helper()
+	previous := slog.Default()
+	var buf bytes.Buffer
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	return func(msg map[string]any, want string) {
+		t.Helper()
+		defer buf.Reset()
+		var reasons []string
+		for line := range strings.Lines(buf.String()) {
+			var entry map[string]any
+			if err := json.Unmarshal([]byte(line), &entry); err != nil {
+				t.Fatal(err)
+			}
+			if entry["msg"] != "WhatsApp spoken reply skipped" {
+				continue
+			}
+			// The three standard fields, a fixed reason, and a one-way event key only.
+			if len(entry) != 5 || entry["speech_event_id"] != agents.WhatsAppSpeechEventID(msg["id"].(string)) {
+				t.Fatal("unexpected private voice log fields or event key")
+			}
+			reasons = append(reasons, entry["reason"].(string))
+		}
+		if strings.Join(reasons, ",") != want {
+			t.Fatalf("expected speech skip %q, got %v", want, reasons)
+		}
+	}
+}
+
 func TestWhatsAppVoiceOptionalAudioAfterPrivateText(t *testing.T) {
 	f := newAssistantFixture(t)
 	f.mockAudio(voiceNote)
@@ -221,6 +254,7 @@ func TestWhatsAppVoiceOptionalAudioAfterPrivateText(t *testing.T) {
 	f.spoken(t, true)
 	createContribution(t, c, f.family, f.user, 2026, 3, 4000)
 	transcripts := aitest.FakeTranscriptions(c).Respond("Balance.").PreventStray()
+	assertSkip := captureSpeechSkips(t)
 	msg := f.note()
 	f.postWebhook(t, "456", msg)
 	f.postWebhook(t, "456", msg)
@@ -257,9 +291,12 @@ func TestWhatsAppVoiceOptionalAudioAfterPrivateText(t *testing.T) {
 	f.ai.AssertNothingPrompted()
 	f.assertPrivateVoice(t)
 	requireWhatsAppText(t, f.send(t, "BALANCE"), "NGN 4,000.00")
+	assertSkip(msg, "")
 	f.spoken(t, false)
 	transcripts.Respond("Balance")
-	requireWhatsAppText(t, f.incoming(t, waPhone, "456", f.note()), "NGN 4,000.00")
+	msg = f.note()
+	requireWhatsAppText(t, f.incoming(t, waPhone, "456", msg), "NGN 4,000.00")
+	assertSkip(msg, "not_enabled")
 	f.api.AssertSentCount(10)
 }
 
@@ -350,10 +387,13 @@ func TestWhatsAppVoiceChatKeepsSensitiveAndRejectedRepliesSilent(t *testing.T) {
 	file := f.recordSpeech(t, httpclienttest.Status(500))
 	f.spoken(t, true)
 	transcripts := aitest.FakeTranscriptions(f.client).PreventStray()
+	assertSkip := captureSpeechSkips(t)
 	for _, reply := range []string{"Open https://example.test", "I’ve recorded the payment.", "Your code is 123456.", "You owe ₦500."} {
 		transcripts.Respond("Can you help me plan our meeting?")
 		f.ai.Respond(aitest.Structured(agents.WhatsAppQuestion{Intent: "chat", Reply: reply}))
-		requireWhatsAppText(t, f.incoming(t, waPhone, "456", f.note()), "couldn’t safely")
+		msg := f.note()
+		requireWhatsAppText(t, f.incoming(t, waPhone, "456", msg), "couldn’t safely")
+		assertSkip(msg, "privacy")
 	}
 	if _, err := os.Stat(file); !os.IsNotExist(err) {
 		t.Fatal("an unsafe response reached the narrator")
@@ -525,7 +565,13 @@ func TestWhatsAppVoiceDoesNotDownloadBeforeAccessAndQuotaChecks(t *testing.T) {
 				}
 			}
 			before := len(f.api.Recorded())
+			assertSkip := captureSpeechSkips(t)
 			got := f.incoming(t, waPhone, "456", msg)
+			assertSkip(msg, map[string]string{
+				"expired window": "window_closed", "AI limit": "ai_quota", "message limit": "whatsapp_quota",
+				"pending link": "assistant_paused", "expired code": "assistant_paused", "archived membership": "assistant_paused",
+				"unverified": "link_unavailable",
+			}[scenario])
 			if (want == "" && got != "") || !strings.Contains(got, want) {
 				t.Fatalf("unexpected access result %q", got)
 			}
@@ -601,15 +647,21 @@ func TestWhatsAppVoiceFailureIsPrivateAndRecoverable(t *testing.T) {
 	f.connect(t)
 	f.mockAudio(voiceNote)
 	transcripts := aitest.FakeTranscriptions(f.client).PreventStray()
-	for _, input := range []struct{ text, expected string }{
-		{"", "couldn’t hear"}, {"secret error", "couldn’t transcribe"}, {"my password is 123456", "Protect your privacy"}, {strings.Repeat("hello ", 110), "one question at a time"},
+	assertSkip := captureSpeechSkips(t)
+	for _, input := range []struct{ text, expected, reason string }{
+		{"", "couldn’t hear", "no_speech"},
+		{"secret error", "couldn’t transcribe", "transcription_failed"},
+		{"my password is 123456", "Protect your privacy", "privacy"},
+		{strings.Repeat("hello ", 110), "one question at a time", "voice_input_rejected"},
 	} {
 		if input.text == "secret error" {
 			transcripts.RespondErr(errors.New("secret error"))
 		} else {
 			transcripts.Respond(input.text)
 		}
-		got := f.incoming(t, waPhone, "456", f.note())
+		msg := f.note()
+		got := f.incoming(t, waPhone, "456", msg)
+		assertSkip(msg, input.reason)
 		requireWhatsAppText(t, got, input.expected)
 		if strings.Contains(got, "123456") || strings.Contains(got, "secret error") {
 			t.Fatal("sensitive voice content echoed")
@@ -628,6 +680,7 @@ func TestWhatsAppVoiceRetryKeepsOnlyEncryptedIntent(t *testing.T) {
 	transcripts := aitest.FakeTranscriptions(c).Respond("What do I owe this month?").PreventStray()
 	f.ai.Respond(aitest.Structured(agents.WhatsAppQuestion{Intent: "balance", Year: 2026, Month: 3}))
 	queued := queuetest.New(c)
+	assertSkip := captureSpeechSkips(t)
 	msg := f.note()
 	f.postWebhook(t, "456", msg)
 	var job jobs.ProcessWhatsAppWebhook
@@ -654,11 +707,16 @@ func TestWhatsAppVoiceRetryKeepsOnlyEncryptedIntent(t *testing.T) {
 	transcripts.AssertGeneratedTimes(1)
 	f.ai.AssertPromptedCount(1)
 	f.api.AssertSentCount(5)
+	assertSkip(msg, "renderer_unavailable")
 	f.assertPrivateVoice(t)
 }
 
 func TestWhatsAppVoiceSpeechBestEffortAndRevocable(t *testing.T) {
-	for _, scenario := range []string{"renderer fails", "upload fails", "revoked during upload", "quota used by text", "voice send fails", "text only decision"} {
+	for scenario, reason := range map[string]string{
+		"renderer fails": "render_failed", "empty render": "empty_render", "busy": "renderer_busy",
+		"upload fails": "upload_failed", "revoked during upload": "consent_revoked",
+		"quota used by text": "whatsapp_quota", "voice send fails": "send_failed", "text only decision": "typing_required",
+	} {
 		t.Run(scenario, func(t *testing.T) {
 			var responses []httpclienttest.Answer
 			if scenario == "voice send fails" {
@@ -685,12 +743,22 @@ func TestWhatsAppVoiceSpeechBestEffortAndRevocable(t *testing.T) {
 			})
 			file := f.recordSpeech(t, upload)
 			f.spoken(t, true)
-			if scenario == "renderer fails" {
-				if err := os.WriteFile(filepath.Join(filepath.Dir(file), "speak.py"), []byte("not audio"), 0600); err != nil {
+			switch scenario {
+			case "renderer fails":
+				if err := os.WriteFile(filepath.Join(filepath.Dir(file), "bin/python"), []byte("#!/bin/sh\nexit 1\n"), 0700); err != nil {
 					t.Fatal(err)
 				}
-			}
-			if scenario == "quota used by text" {
+			case "empty render":
+				if err := os.WriteFile(filepath.Join(filepath.Dir(file), "speak.py"), nil, 0600); err != nil {
+					t.Fatal(err)
+				}
+			case "busy":
+				lock := cache.Lock("wa-offline-speech", time.Minute)
+				if acquired, err := lock.Acquire(c.Context()); err != nil || !acquired {
+					t.Fatal("could not occupy the renderer", err)
+				}
+				defer lock.Release(c.Context())
+			case "quota used by text":
 				for range 98 {
 					if err := db.Table("whatsapp_messages").Insert(c.Context(), db.Values{"family_id": f.family.ID, "direction": "outbound", "status": "read", "created_at": c.Now()}); err != nil {
 						t.Fatal(err)
@@ -703,8 +771,10 @@ func TestWhatsAppVoiceSpeechBestEffortAndRevocable(t *testing.T) {
 			}
 			aitest.FakeTranscriptions(c).Respond(body).PreventStray()
 			msg := f.note()
+			assertSkip := captureSpeechSkips(t)
 			f.postWebhook(t, "456", msg)
 			f.postWebhook(t, "456", msg)
+			assertSkip(msg, reason)
 			calls := f.api.Recorded()
 			if len(calls) < 4 || calls[3].Request.Data()["type"] != "text" {
 				t.Fatal("the text reply was lost")
@@ -776,6 +846,72 @@ func TestWhatsAppVoiceTreasurerSummaryAndMemberPrivacy(t *testing.T) {
 	if _, err := os.Stat(file); !os.IsNotExist(err) {
 		t.Fatal("named or unauthorized data sent for speech")
 	}
+	f.ai.AssertNothingPrompted()
+}
+
+func TestWhatsAppVoiceUnpaidMembersKeepsNamesAndBalancesInPrivateText(t *testing.T) {
+	f := newAssistantFixture(t)
+	c := f.client
+	c.TravelTo(time.Date(2027, 1, 1, 15, 12, 0, 0, time.UTC))
+	f.treasurer(t)
+	f.mockAudio(voiceNote)
+	file := f.recordSpeech(t, httpclienttest.JSON(map[string]any{"id": "206"}))
+	f.spoken(t, true)
+	for i := range 10 {
+		user, member := createUser(t, c, userOpts{name: fmt.Sprintf("Private Member %d", i), family: &f.family})
+		due := createContribution(t, c, f.family, user, 2026, 12, 4200)
+		if i == 0 {
+			f.payment(t, member, due, 4200, 1)
+		} else if i == 1 {
+			f.payment(t, member, due, 1200, 2)
+		}
+	}
+	f.ai.Respond(aitest.Structured(agents.WhatsAppQuestion{Intent: "unpaid", Year: 2026, Month: 12}))
+	aitest.FakeTranscriptions(c).Respond("Who has not paid for December 2026?").PreventStray()
+	msg := f.note()
+	f.postWebhook(t, "456", msg)
+	f.postWebhook(t, "456", msg)
+	calls := f.api.Recorded()
+	if len(calls) != 6 || calls[5].Request.Data()["type"] != "audio" {
+		t.Fatalf("expected one private text and one spoken reply, got %d requests", len(calls))
+	}
+	body := calls[3].Request.Data()["text"].(map[string]any)["body"].(string)
+	requireWhatsAppText(t, body, "December 2026", "Members with a balance · *9*", "Private Member 2", "NGN 4,200.00", "Showing the 8 largest balances", "https://")
+	if got, err := os.ReadFile(file); err != nil || string(got) != "9 members still owe for December 2026. You can check the list in our chat." {
+		t.Fatalf("unexpected spoken report %q: %v", got, err)
+	}
+	c.AssertDatabaseHas("ai_usage_events", db.Values{"kind": "speech", "channel": "whatsapp", "failed": false, "user_id": f.user.ID})
+	f.assertPrivateVoice(t)
+	requireWhatsAppText(t, f.send(t, "UNPAID 2026-12"), "Members with a balance · *9*")
+	f.api.AssertSentCount(7)
+}
+
+func TestWhatsAppVoiceUnpaidDistinguishesNoScheduleFromPaidInFull(t *testing.T) {
+	f := newAssistantFixture(t)
+	c := f.client
+	f.treasurer(t)
+	f.mockAudio(voiceNote)
+	file := f.recordSpeech(t, httpclienttest.JSON(map[string]any{"id": "206"}))
+	f.spoken(t, true)
+	transcripts := aitest.FakeTranscriptions(c).PreventStray()
+	check := func(want string) {
+		t.Helper()
+		transcripts.Respond("Unpaid December 2026")
+		f.postWebhook(t, "456", f.note())
+		if got, err := os.ReadFile(file); err != nil || string(got) != want {
+			t.Fatalf("expected %q, got %q: %v", want, got, err)
+		}
+	}
+	check("No active members had contributions scheduled for December 2026.")
+	due := createContribution(t, c, f.family, f.user, 2026, 12, 4200)
+	check("One member still owes for December 2026. You can check the list in our chat.")
+	f.payment(t, f.member, due, 4200, 1)
+	check("Everyone with a scheduled contribution for December 2026 has paid in full.")
+	if err := model.Update(c.Context(), f.member, db.Values{"role": enums.RoleMember}); err != nil {
+		t.Fatal(err)
+	}
+	transcripts.Respond("Unpaid December 2026")
+	requireWhatsAppText(t, f.incoming(t, waPhone, "456", f.note()), "Access restricted")
 	f.ai.AssertNothingPrompted()
 }
 
