@@ -59,10 +59,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(go env GOMODCACHE)" = "$GOMODCACHE"
-          test "$(go env GOCACHE)" = "$GOCACHE"
+          GOCACHE=$(mktemp -d "$RUNNER_TEMP/cold-build.XXXXXXXX")
+          GOMODCACHE=$(mktemp -d "$RUNNER_TEMP/cold-mod.XXXXXXXX")
+          export GOCACHE GOMODCACHE
+          echo "GOCACHE=$GOCACHE" >> "$GITHUB_ENV"
+          echo "GOMODCACHE=$GOMODCACHE" >> "$GITHUB_ENV"
           test -z "$(ls -A "$GOMODCACHE")"
           test -z "$(ls -A "$GOCACHE")"
+          test "$(go env GOMODCACHE)" = "$GOMODCACHE"
+          test "$(go env GOCACHE)" = "$GOCACHE"
           echo 'Cold benchmark verified empty Go caches'
           /usr/bin/time -f 'Fresh Go dependencies %e s' go mod download
 
@@ -114,6 +119,7 @@ jobs:
             exit 1
           fi
           echo "Passed $(wc -l < go-tests.tsv) Go tests including subtests"
+          jq -r 'select(.Package=="app/tests/feature" and (.Action=="start" or (.Action=="pass" and .Test==null)))|[.Action,.Time,(.Elapsed//0)]|@tsv' "$events"
           go tool cover -func=coverage.out | tail -1
           if test -e "$RUNNER_TEMP/graph.json"; then
             python3 .github/profile-go.py "$RUNNER_TEMP/graph.json"
