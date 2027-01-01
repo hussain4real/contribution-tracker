@@ -143,6 +143,10 @@ func TestCBORRoundTripAndValidation(t *testing.T) {
 		t.Fatalf("expected key ok = true, got %v", mapLookup(m, "ok"))
 	}
 
+	if missing := mapLookup(m, "missing"); missing != nil {
+		t.Fatalf("expected no value for missing key, got %v", missing)
+	}
+
 	if _, _, err := decodeCBOR([]byte{0x58, 0x10, 0x01}, 0); err == nil {
 		t.Fatal("truncated CBOR byte string must fail")
 	}
