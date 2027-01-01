@@ -22,7 +22,7 @@ jobs:
     uses: ./.github/workflows/tests.yml
 
   build:
-    needs: [lint, tests]
+    if: github.ref == 'refs/heads/staging'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     outputs:
@@ -93,8 +93,8 @@ jobs:
           overwrite: true
 
   deploy:
-    if: github.ref == 'refs/heads/staging'
-    needs: build
+    needs: [lint, tests, build]
+    if: success() && github.ref == 'refs/heads/staging'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment:
