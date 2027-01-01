@@ -54,7 +54,7 @@ func prepareVoiceNote(data []byte) ([]byte, time.Duration, error) {
 	limit := preSkip + 60*opusClock
 	var pages []voicePage
 	var stream opusStream
-	var granule uint64
+	var granule, previous uint64
 	for start := 0; start < len(data); {
 		page, err := readVoicePage(data[start:], serial, uint32(len(pages)))
 		if err != nil {
@@ -73,6 +73,17 @@ func prepareVoiceNote(data []byte) ([]byte, time.Duration, error) {
 				return nil, 0, err
 			}
 		}
+		// End trimming may discard multiple packets on the final page, but
+		// cannot reach into the preceding audio page (RFC 7845, section 4.4).
+		if page[5]&oggEnd != 0 {
+			if granule == oggNoPosition || granule <= preSkip || granule < max(previous, before) {
+				return nil, 0, errOpusTime
+			}
+		} else if stream.samples > limit {
+			return nil, 0, ErrMediaLimit
+		} else if stream.samples > before {
+			previous = granule
+		}
 		position := stream.samples
 		if before == position && len(stream.partial) > 0 {
 			position = oggNoPosition
@@ -83,20 +94,10 @@ func prepareVoiceNote(data []byte) ([]byte, time.Duration, error) {
 	if len(stream.partial) != 0 || stream.samples <= preSkip {
 		return nil, 0, errOpusPacket
 	}
-	// Only the final packet may be trimmed for playback (RFC 7845, section 4.4).
-	if stream.samples-stream.last > limit {
-		return nil, 0, ErrMediaLimit
-	}
 	last := pages[len(pages)-1]
 	if data[last.start+5]&oggEnd == 0 {
 		granule = stream.samples
-		if granule > limit {
-			return nil, 0, ErrMediaLimit
-		}
 		data = finishVoiceNote(data, pages)
-	}
-	if granule <= preSkip || granule > limit || granule < stream.samples-stream.last {
-		return nil, 0, errOpusTime
 	}
 	return data, time.Duration(granule-preSkip) * time.Second / opusClock, nil
 }
@@ -126,7 +127,6 @@ type opusStream struct {
 	partial []byte
 	tags    bool
 	samples uint64
-	last    uint64
 }
 
 func (s *opusStream) addPage(page []byte) error {
@@ -147,11 +147,11 @@ func (s *opusStream) addPage(page []byte) error {
 			}
 			s.tags = true
 		} else {
-			s.last = opusSamples(s.partial)
-			if s.last == 0 {
+			samples := opusSamples(s.partial)
+			if samples == 0 {
 				return errOpusPacket
 			}
-			s.samples += s.last
+			s.samples += samples
 		}
 		s.partial = s.partial[:0]
 	}

@@ -39,6 +39,28 @@ func TestPrepareVoiceNote(t *testing.T) {
 	}
 }
 
+func TestVoiceNoteEndTrimCanSpanSeveralPacketsOnTheFinalPage(t *testing.T) {
+	raw, err := os.ReadFile("../tests/feature/testdata/voice-note.ogg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := raw[bytes.LastIndex(raw, []byte("OggS")):]
+	setEnd := func(samples uint64) {
+		binary.LittleEndian.PutUint64(last[6:], samples)
+		binary.LittleEndian.PutUint32(last[22:], oggChecksum(last))
+	}
+	// The previous page ends at 48000. The last page contains seven 960-sample packets.
+	setEnd(52800)
+	out, duration, err := prepareVoiceNote(raw)
+	if err != nil || duration != (52800-312)*time.Second/48000 || !bytes.Equal(out, raw) {
+		t.Fatalf("expected two packets of end trimming to be preserved, got %s, %v", duration, err)
+	}
+	setEnd(47999)
+	if _, _, err := prepareVoiceNote(raw); err != errOpusTime {
+		t.Fatalf("expected trimming into an earlier page to fail, got %v", err)
+	}
+}
+
 func TestAndroidVoiceNoteRejectsIncompleteOrOverlongAudio(t *testing.T) {
 	raw, err := os.ReadFile("../tests/feature/testdata/android-voice-note.ogg")
 	if err != nil {
