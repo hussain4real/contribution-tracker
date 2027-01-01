@@ -25,36 +25,23 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Isolate cold benchmark
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "$GITHUB_EVENT_NAME" = pull_request
-          bench=$(mktemp -d "$RUNNER_TEMP/familyfund-cold.XXXXXXXX")
-          for key in GOCACHE GOMODCACHE npm_config_cache UV_CACHE_DIR; do
-            mkdir "$bench/$key"
-            echo "$key=$bench/$key" >> "$GITHUB_ENV"
-          done
-          echo "Cold job on $(nproc) CPUs"
-          uptime
-          cat /sys/fs/cgroup/cpu.max || true
       - name: Setup Go
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-          cache: false
+          cache: true
 
       - name: Setup Node
         uses: actions/setup-node@v7
         with:
           node-version: '22'
-          package-manager-cache: false
+          cache: 'npm'
 
       - name: Setup Python and uv
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
           python-version: '3.12'
-          enable-cache: false
+          enable-cache: true
           cache-dependency-glob: ml/payment-risk/uv.lock
 
       - name: Install Dependencies

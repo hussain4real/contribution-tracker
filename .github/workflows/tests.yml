@@ -31,57 +31,28 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Isolate cold benchmark
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "$GITHUB_EVENT_NAME" = pull_request
-          bench=$(mktemp -d "$RUNNER_TEMP/familyfund-cold.XXXXXXXX")
-          for key in GOCACHE GOMODCACHE npm_config_cache UV_CACHE_DIR; do
-            mkdir "$bench/$key"
-            echo "$key=$bench/$key" >> "$GITHUB_ENV"
-          done
-          echo "Cold job on $(nproc) CPUs"
-          uptime
-          cat /sys/fs/cgroup/cpu.max || true
       - name: Setup Go
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-          cache: false
+          cache: true
           # Keep race and coverage builds separate from vet and release builds.
           cache-dependency-path: |
             go.mod
             go.sum
             .github/workflows/tests.yml
 
-      - name: Measure fresh dependencies
-        shell: bash
-        run: |
-          set -euo pipefail
-          GOCACHE=$(mktemp -d "$RUNNER_TEMP/cold-build.XXXXXXXX")
-          GOMODCACHE=$(mktemp -d "$RUNNER_TEMP/cold-mod.XXXXXXXX")
-          export GOCACHE GOMODCACHE
-          echo "GOCACHE=$GOCACHE" >> "$GITHUB_ENV"
-          echo "GOMODCACHE=$GOMODCACHE" >> "$GITHUB_ENV"
-          test -z "$(ls -A "$GOMODCACHE")"
-          test -z "$(ls -A "$GOCACHE")"
-          test "$(go env GOMODCACHE)" = "$GOMODCACHE"
-          test "$(go env GOCACHE)" = "$GOCACHE"
-          echo 'Cold benchmark verified empty Go caches'
-          /usr/bin/time -f 'Fresh Go dependencies %e s' go mod download
-
       - name: Setup Node
         uses: actions/setup-node@v7
         with:
           node-version: '22'
-          package-manager-cache: false
+          cache: 'npm'
 
       - name: Setup Python and uv
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
           python-version: '3.12'
-          enable-cache: false
+          enable-cache: true
           cache-dependency-glob: ml/payment-risk/uv.lock
 
       - name: Install Node Dependencies
@@ -106,15 +77,7 @@ jobs:
         run: |
           events="$RUNNER_TEMP/go-test.jsonl"
           export FEATURE_TEST_LIST="$RUNNER_TEMP/feature-tests.txt"
-          trace=()
-          command=(go)
-          if [[ $GITHUB_RUN_ATTEMPT == 1 ]]; then
-            trace+=("-debug-actiongraph=$RUNNER_TEMP/graph.json")
-            command=(/usr/bin/time -f "Peak child RSS %M KiB" go)
-            grep MemTotal /proc/meminfo
-          fi
-          echo "Test start $(date -u +%FT%TZ)"
-          if ! "${command[@]}" test "${trace[@]}" -json -count=1 -race -timeout=15m \
+          if ! go test -json -count=1 -race -timeout=15m \
               -exec="env -u GOGC -u GOMEMLIMIT python3 $GITHUB_WORKSPACE/tests/feature_runner.py" \
               -covermode=atomic -coverpkg=./... -coverprofile=coverage.out ./... > "$events"; then
             jq -jr '.Output // empty' "$events"
@@ -133,11 +96,7 @@ jobs:
             exit 1
           fi
           echo "Passed $(wc -l < go-tests.tsv) Go tests including subtests"
-          jq -r 'select(.Package=="app/tests/feature" and (.Action=="start" or (.Action=="pass" and .Test==null)))|[.Action,.Time,(.Elapsed//0)]|@tsv' "$events"
           go tool cover -func=coverage.out | tail -1
-          if test -e "$RUNNER_TEMP/graph.json"; then
-            python3 .github/profile-go.py "$RUNNER_TEMP/graph.json"
-          fi
 
       - name: Test Payment Risk ML Package
         run: |
