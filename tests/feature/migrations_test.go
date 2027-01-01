@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"go.laravel.com/db"
 	"go.laravel.com/schema"
 
 	"app/tests"
@@ -149,5 +150,28 @@ func TestMigrationsCreateExpectedTablesAndColumns(t *testing.T) {
 	}
 	if !ok {
 		t.Errorf("families table is missing one or more expected columns")
+	}
+}
+
+func TestMigratedClientsHaveIndependentDatabases(t *testing.T) {
+	first := tests.New(t)
+	one := createFamily(t, first, familyOpts{name: "First", slug: "same-slug"})
+	second, _ := tests.NewWithFakePDF(t)
+	second.AssertDatabaseEmpty("families")
+	two := createFamily(t, second, familyOpts{name: "Second", slug: "same-slug"})
+	if one.ID != two.ID {
+		t.Fatal("a fresh client inherited another client's sequence")
+	}
+	first.AssertDatabaseHas("families", db.Values{"id": one.ID, "name": "First"})
+	second.AssertDatabaseHas("families", db.Values{"id": two.ID, "name": "Second"})
+
+	ctx := second.Context()
+	conn := db.From(ctx)
+	var foreignKeys int
+	if err := conn.QueryRowContext(ctx, "PRAGMA foreign_keys").Scan(&foreignKeys); err != nil {
+		t.Fatal(err)
+	}
+	if !conn.InTransaction() || foreignKeys != 1 {
+		t.Fatal("a cloned database must retain rollback isolation and foreign key enforcement")
 	}
 }

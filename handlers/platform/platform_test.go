@@ -22,18 +22,18 @@ import (
 
 	"app/agents"
 	"app/audit"
-	"app/bootstrap"
 	"app/enums"
 	"app/familymw"
 	"app/handlers/platform"
 	"app/models"
 	"app/plans"
+	"app/tests"
 )
 
 func newPlatformClient(t *testing.T) *laraveltest.Client {
 	t.Helper()
 
-	opts := bootstrap.Options()
+	opts := tests.Options()
 	opts.Routes.Web = func(route *routing.Router, _ *config.Config) {
 		route.Get("/reset-password/{token}", func(*web.Request) *web.Response { return web.NoContent() }).Name("password.reset")
 

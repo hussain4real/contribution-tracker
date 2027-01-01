@@ -41,11 +41,7 @@ jobs:
 
   build:
     name: Cloudflare build
-    needs: [runtime, lint, tests]
-    if: >-
-      always() && !cancelled() && needs.runtime.result == 'success' &&
-      (github.event_name == 'pull_request' ||
-      (needs.lint.result == 'success' && needs.tests.result == 'success'))
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     outputs:
@@ -124,10 +120,8 @@ jobs:
           overwrite: true
 
   deploy:
-    if: >-
-      always() && !cancelled() && github.event_name != 'pull_request' &&
-      github.ref == 'refs/heads/main' && needs.build.result == 'success'
-    needs: build
+    needs: [runtime, lint, tests, build]
+    if: success() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment:
