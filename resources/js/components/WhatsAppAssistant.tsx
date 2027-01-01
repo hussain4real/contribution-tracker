@@ -288,30 +288,23 @@ export function WhatsAppAssistant({ userId, verified }: { userId: number; verifi
                         </span>
                     </div>
                     <p id="spoken-replies-description" className="text-muted-foreground">
-                        {state.spokenReplies ? (
+                        {state.spokenReplies ? 'You can hear' : 'Turn this on to hear'} short answers and summaries
+                        {state.family && (
                             <>
-                                Your voice notes can receive an extra audio summary
-                                {state.family && (
-                                    <>
-                                        {' '}
-                                        for <strong>{state.family}</strong>
-                                    </>
-                                )}
-                                . Turn this off for text only.
-                            </>
-                        ) : (
-                            <>
-                                Get a short audio summary alongside the private text answer when you ask about{' '}
-                                <strong>{state.family}</strong> by voice.
+                                {' '}
+                                for <strong>{state.family}</strong>
                             </>
                         )}{' '}
-                        The AI voice can read financial amounts aloud. Listen in private. Each audio reply counts as
-                        another WhatsApp message.
+                        when you send a voice note. You’ll get the full answer in text first. Typed questions,
+                        transaction previews and confirmations stay text-only.
+                    </p>
+                    <p className="text-muted-foreground" id="spoken-replies-privacy">
+                        Listen in private. Audio can include financial amounts and counts as another WhatsApp message.
                     </p>
                     <Button
                         size="sm"
                         variant="outline"
-                        aria-describedby="spoken-replies-description"
+                        aria-describedby="spoken-replies-description spoken-replies-privacy"
                         loading={busy}
                         disabled={busy || (!state.spokenReplies && !!state.unavailable)}
                         onClick={() =>

@@ -80,7 +80,7 @@ func (p pendingReply) onlineStatus(ctx context.Context, m *agents.WhatsAppMember
 		return reply(restricted), nil
 	}
 	if p.Question.Intent == "which_status" {
-		return reply(statusHint), nil
+		return agents.WhatsAppAnswer{Text: statusHint, Spoken: "Which online payment do you mean? You can ask me to show your online payments first."}, nil
 	}
 	kinds := []string{"contribution", "autopay"}
 	if m.CanViewCampaigns {

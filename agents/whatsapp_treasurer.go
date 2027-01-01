@@ -123,12 +123,15 @@ func (m *WhatsAppMember) Welcome() string {
 	return strings.Join(lines, "\n")
 }
 
-func (m *WhatsAppMember) Clarify() string {
+func (m *WhatsAppMember) clarification() WhatsAppAnswer {
 	options := "Do you want to know what you owe, which months are unpaid, or what you’ve paid?"
 	if m.fund {
 		options = "Do you mean what you owe, your recent payments, or how much is in the family fund?"
 	}
-	return "💬 *What would you like to check?*\n\n" + options + " Ask one question at a time, in your own words."
+	return WhatsAppAnswer{
+		Text:   "💬 *What would you like to check?*\n\n" + options + " Ask one question at a time, in your own words.",
+		Spoken: options,
+	}
 }
 
 func (m *WhatsAppMember) Help() string {
@@ -304,7 +307,12 @@ func (m *WhatsAppMember) treasurerAnswer(ctx context.Context, q WhatsAppQuestion
 		return WhatsAppAnswer{Text: invalidMemberName + " Reply with the full name to continue.", FollowUp: "member_name"}, nil
 	}
 	if q.Intent == "unpaid" && q.Year >= 2000 && q.Year <= 2100 && q.Month == 0 {
-		return WhatsAppAnswer{Text: "📅 *Check the period*\n\nWhich month should I check for unpaid contributions? Reply with a month like *March* or *2026-03*.", FollowUp: "unpaid_month"}, nil
+		const prompt = "Which month should I check for unpaid contributions?"
+		return WhatsAppAnswer{
+			Text:     "📅 *Check the period*\n\n" + prompt + " Reply with a month like *March* or *2026-03*.",
+			Spoken:   prompt,
+			FollowUp: "unpaid_month",
+		}, nil
 	}
 	if q.Intent == "invalid_period" || (q.Year != 0 && (q.Year < 2000 || q.Year > 2100)) || (q.Intent == "fund" && q.Year != 0) {
 		return WhatsAppAnswer{Text: invalidTreasurerPeriod}, nil

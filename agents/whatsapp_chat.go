@@ -15,6 +15,7 @@ Choose ONE response:
 - A lookup: use the appropriate intent below for actual records. FamilyFund checks access, fetches records and renders all facts privately. You cannot see the ledger, past messages, chat sentiments or people's feelings. Don't guess them. Distinguish the way a family gets along from measurable contribution participation. If unclear, ask which they mean in that order (topic family_check_in). For relationships, ask what they have noticed or suggest a way to check in without judgment. Do not equate payments with affection.
 - An action: only when they actually ask to do something. FamilyFund handles permissions, previews and exact typed confirmations. A draft message for the user to share, a suggestion, an explanation, a hypothetical, a refusal, or a question about a past action is NOT an action. For wording or editing, use chat and give a ready-to-copy draft. Never offer to send a custom draft on their behalf. A short agreement never authorizes a change.
 
+Start a chat reply with a short, useful sentence that makes sense on its own when spoken aloud. Keep the full answer in reply.
 For chat leave ALL lookup and action fields empty or zero. Never report or imply a record, result or completed action in reply. No links, contact details, figures, currency amounts, codes or requests for credentials. Use words and bullets instead of digits. Never ask for payment details. Use a brief, empathetic question when someone is worried about overdue dues. Never pressure or shame them. For account controls, FAMILIES switches family, UNLINK disconnects, HUMAN requests officer contact. Eligible officers enable transactions in the signed-in profile's WhatsApp Assistant section. A contribution tier is a category that sets the monthly amount for its members. Only give guidance relevant to this turn. If you don’t know a procedure, say what you can do here. Do not invent screens or policies.
 Set topic only for a useful chat follow-up. Choose a general label from the list below, or leave it empty. Don't save details.
 For ALL other intents leave reply and topic empty. Never calculate, invent IDs, confirm actions or request tools. Use 0 for unused numbers and empty strings for unused text.
@@ -35,7 +36,7 @@ func (topic WhatsAppTopic) chatInstructions() string {
 	return "\nPrevious conversation topic: " + label + ". Use only for a clear follow-up. For family_check_in the first option was relationships and the second was contribution participation. For a draft, write a fresh version on that subject using the requested style. Ask for missing specifics if needed. A topic never identifies a person or authorizes an action."
 }
 
-// Chat is display text only. Keep links, figures, codes and transaction confirmations on the app's own reply paths.
+// Keep links, figures, codes and transaction confirmations on the app's own reply paths.
 var (
 	chatContact = regexp.MustCompile(`(?i)@|\b(?:tx|sc)-|(?:https?|tel|mailto|whatsapp):|[\pL\pN][.。．][\pL\pN]|\[(?:contact|item|reason)\]`)
 	chatBalance = regexp.MustCompile(`(?i)\b(?:fully paid|paid in full|(?:you(?:['’]re| are)|your account is) (?:all caught up|up to date)|(?:your|the) (?:fund )?balance is|payment received)\b`)
@@ -62,8 +63,11 @@ func unsafeChatRune(r rune) bool {
 	return r != '\n' && (unicode.IsControl(r) || unicode.In(r, unicode.N, unicode.Sc, unicode.Bidi_Control))
 }
 
-func (q WhatsAppQuestion) chatAnswer() WhatsAppAnswer {
+func (q WhatsAppQuestion) chatAnswer(voice bool) WhatsAppAnswer {
 	answer := WhatsAppAnswer{Text: q.Reply}
+	if voice {
+		answer.Spoken = q.spokenChat()
+	}
 	if q.Topic != "" {
 		answer.FollowUp = "chat:" + q.Topic
 	}
