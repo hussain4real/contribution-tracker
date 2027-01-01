@@ -115,10 +115,10 @@ func (m *WhatsAppMember) memberContributions(ctx context.Context, q WhatsAppQues
 	return strings.Join(lines, "\n"), nil
 }
 
-func (m *WhatsAppMember) unpaidMembers(ctx context.Context, q WhatsAppQuestion) (string, error) {
+func (m *WhatsAppMember) unpaidMembers(ctx context.Context, q WhatsAppQuestion) (WhatsAppAnswer, error) {
 	members, err := m.VisibleMembers(ctx, 0)
 	if err != nil {
-		return "", err
+		return WhatsAppAnswer{}, err
 	}
 	names := make(map[int64]string, len(members))
 	ids := make([]int64, 0, len(members))
@@ -128,12 +128,19 @@ func (m *WhatsAppMember) unpaidMembers(ctx context.Context, q WhatsAppQuestion) 
 	}
 	rows, err := m.ScheduledContributions(ctx, q, ids)
 	if err != nil {
-		return "", err
+		return WhatsAppAnswer{}, err
 	}
 	start := time.Date(q.Year, time.Month(q.Month), 1, 0, 0, 0, 0, time.UTC)
-	heading := "📅 *Unpaid contributions · " + start.Format("January 2006") + "*" + branchNote(m.branches)
+	period := start.Format("January 2006")
+	heading := "📅 *Unpaid contributions · " + period + "*" + branchNote(m.branches)
+	answer := WhatsAppAnswer{FollowUp: "unpaid"}
+	if m.branches != nil {
+		answer.Spoken = "I checked your assigned branches. "
+	}
 	if len(rows) == 0 {
-		return heading + "\n\n_No scheduled contributions found for active members._", nil
+		answer.Text = heading + "\n\n_No scheduled contributions found for active members._"
+		answer.Spoken += "No active members had contributions scheduled for " + period + "."
+		return answer, nil
 	}
 	var total int64
 	var unpaid []models.Contribution
@@ -144,7 +151,9 @@ func (m *WhatsAppMember) unpaidMembers(ctx context.Context, q WhatsAppQuestion) 
 		}
 	}
 	if len(unpaid) == 0 {
-		return heading + "\n\n✅ All scheduled contributions for active members are paid.", nil
+		answer.Text = heading + "\n\n✅ All scheduled contributions for active members are paid."
+		answer.Spoken += "Everyone with a scheduled contribution for " + period + " has paid in full."
+		return answer, nil
 	}
 	slices.SortFunc(unpaid, func(a, b models.Contribution) int {
 		return cmp.Or(cmp.Compare(b.RemainingAmount(), a.RemainingAmount()), cmp.Compare(names[a.UserID], names[b.UserID]), cmp.Compare(a.ID, b.ID))
@@ -167,7 +176,14 @@ func (m *WhatsAppMember) unpaidMembers(ctx context.Context, q WhatsAppQuestion) 
 	link, err := urls.Route(ctx, "contributions.index", "current_family", m.Family.Slug, "date_from", start.Format("2006-01-02"),
 		"date_to", start.AddDate(0, 1, -1).Format("2006-01-02"), "min_outstanding", 1)
 	if err != nil {
-		return "", err
+		return WhatsAppAnswer{}, err
 	}
-	return strings.Join(lines, "\n") + "\n\n🔗 *View contributions due in " + start.Format("January 2006") + "*\n" + link, nil
+	answer.Text = strings.Join(lines, "\n") + "\n\n🔗 *View contributions due in " + period + "*\n" + link
+	if len(unpaid) == 1 {
+		answer.Spoken += "One member still owes for " + period + "."
+	} else {
+		answer.Spoken += fmt.Sprintf("%d members still owe for %s.", len(unpaid), period)
+	}
+	answer.Spoken += " You can check the list in our chat."
+	return answer, nil
 }

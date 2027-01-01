@@ -23,9 +23,11 @@ import (
 )
 
 const (
-	typeInvitation = "⌨️ *Type your invitation*\n\nType “Please invite” with a number or email in this chat, or share up to 20 contact cards together. Check each destination before confirming."
-	voiceUnclear   = "🎙️ *I couldn’t hear a question*\n\nPlease try again in a quieter place or type your question."
-	typedAction    = "⌨️ *Please type that action*\n\nFor your privacy, type account commands, approvals and the exact confirmation shown in your preview. A voice note can’t confirm a transaction."
+	typeInvitation           = "⌨️ *Type your invitation*\n\nType “Please invite” with a number or email in this chat, or share up to 20 contact cards together. Check each destination before confirming."
+	voiceUnclear             = "🎙️ *I couldn’t hear a question*\n\nPlease try again in a quieter place or type your question."
+	voiceDownloadFailed      = "🎙️ *I couldn’t download your voice note*\n\nPlease try again in a moment or type your question here."
+	voiceTranscriptionFailed = "💬 *I couldn’t transcribe that note*\n\nPlease type your question or send *BALANCE* to check what you owe."
+	typedAction              = "⌨️ *Please type that action*\n\nFor your privacy, type account commands, approvals and the exact confirmation shown in your preview. A voice note can’t confirm a transaction."
 )
 
 var typedOnly = regexp.MustCompile(`(?i)\b(?:confirm(?:ation)?|approve|reject|post|cancel|unlink|switch|human|scan|read sc[ -]|tx[ -])\b|^/?(?:link|families)\b`)
@@ -43,7 +45,7 @@ func (p *pendingReply) interpretVoice(ctx context.Context, member *agents.WhatsA
 	if err != nil {
 		switch {
 		case errors.Is(err, whatsapp.ErrMediaUnavailable):
-			p.Notice = "🎙️ *I couldn’t download your voice note*\n\nPlease try again in a moment or type your question here."
+			p.Notice = voiceDownloadFailed
 		case errors.Is(err, whatsapp.ErrMediaLimit):
 			p.Notice = "🎙️ *Please record a short voice note*\n\nKeep it within 60 seconds and 2 MB. You can also type your question here."
 		default:
@@ -62,8 +64,7 @@ func (p *pendingReply) interpretVoice(ctx context.Context, member *agents.WhatsA
 		return nil
 	}
 	if err != nil {
-		slog.WarnContext(ctx, "WhatsApp voice transcription unavailable")
-		p.Notice = "💬 *I couldn’t transcribe that note*\n\nPlease type your question or send *BALANCE* to check what you owe."
+		p.Notice = voiceTranscriptionFailed
 		return nil
 	}
 	text := strings.TrimSpace(strings.TrimRight(result.Text, ".?!"))
@@ -128,24 +129,108 @@ type spokenReply struct {
 	pending *pendingReply
 	member  *agents.WhatsAppMember
 	summary string
+	skipped string
 }
 
-func (r spokenReply) allowed(ctx context.Context, msg whatsapp.Inbound) bool {
-	if !msg.SentAt.After(date.Now(ctx).Add(-24 * time.Hour)) {
-		return false
+// Only fixed reason codes and the opaque usage key belong in logs. Provider
+// errors can contain private message data.
+func logSpeechSkip(ctx context.Context, msg whatsapp.Inbound, reason string) {
+	if msg.Type != "audio" || reason == "" {
+		return
 	}
-	fresh, err := r.pending.currentMember(ctx, msg.From)
-	if err != nil || fresh == nil || !r.member.SameAccess(fresh) {
-		return false
+	level := slog.LevelInfo
+	switch reason {
+	case "configuration_unavailable", "download_failed", "transcription_failed", "ai_unavailable",
+		"access_check_failed", "preference_check_failed", "renderer_unavailable", "renderer_busy",
+		"insufficient_time", "speech_timeout", "render_timeout", "render_failed", "empty_render", "upload_failed", "send_failed":
+		level = slog.LevelWarn
+	}
+	slog.Log(ctx, level, "WhatsApp spoken reply skipped", "reason", reason, "speech_event_id", agents.WhatsAppSpeechEventID(msg.ID))
+}
+
+func (p pendingReply) textOnlyReason(ctx context.Context, msg whatsapp.Inbound) string {
+	switch {
+	case !msg.VoiceNote:
+		return "not_voice_note"
+	case p.MembershipID == 0:
+		return "assistant_paused"
+	case p.Notice == typedAction || p.Notice == typeInvitation:
+		return "typing_required"
+	case p.Notice == voiceUnclear:
+		return "no_speech"
+	case p.Notice == voiceDownloadFailed:
+		return "download_failed"
+	case p.Notice == voiceTranscriptionFailed:
+		return "transcription_failed"
+	case p.Notice != "":
+		return "voice_input_rejected"
+	case p.VoiceDraft != nil || p.Guard != nil:
+		return "transaction"
+	}
+	if p.Question != nil {
+		switch p.Question.Intent {
+		case "privacy", "unsafe_chat":
+			return "privacy"
+		case "typed_action", "confirmation_help", "invite":
+			return "typing_required"
+		case "quota":
+			return "ai_quota"
+		case "unavailable":
+			return "ai_unavailable"
+		case "member":
+			return "member_lookup"
+		case "chat":
+			if p.SpeechID > 0 {
+				return "chat_text_only"
+			}
+		}
+	}
+	if p.SpeechID == 0 {
+		if !speechAvailable(ctx) {
+			return "renderer_unavailable"
+		}
+		return "not_enabled"
+	}
+	return "no_spoken_summary"
+}
+
+func (r spokenReply) skipReason(ctx context.Context, msg whatsapp.Inbound) string {
+	if ctx.Err() != nil {
+		return "speech_timeout"
+	}
+	if !msg.SentAt.After(date.Now(ctx).Add(-24 * time.Hour)) {
+		return "window_closed"
+	}
+	fresh, reason, err := r.pending.checkMember(ctx, msg.From)
+	if err != nil {
+		return "access_check_failed"
+	}
+	if fresh == nil {
+		return reason
+	}
+	if !r.member.SameAccess(fresh) {
+		return "access_changed"
 	}
 	enabled, err := db.Table("whatsapp_spoken_replies").WhereEq("id", r.pending.SpeechID).
 		WhereEq("link_id", r.pending.LinkID).WhereEq("membership_id", fresh.ID).Exists(ctx)
-	return err == nil && enabled
+	if err != nil {
+		return "preference_check_failed"
+	}
+	if !enabled {
+		return "consent_revoked"
+	}
+	return ""
 }
 
-func (r spokenReply) send(ctx context.Context, msg whatsapp.Inbound) {
-	if !speechAvailable(ctx) || !r.allowed(ctx, msg) {
-		return
+func (r spokenReply) send(ctx context.Context, msg whatsapp.Inbound) string {
+	if r.skipped != "" {
+		return r.skipped
+	}
+	if !speechAvailable(ctx) {
+		return "renderer_unavailable"
+	}
+	if reason := r.skipReason(ctx, msg); reason != "" {
+		return reason
 	}
 	// Avoid holding the webhook job past its deadline for an optional extra message.
 	limit := 24 * time.Second
@@ -153,33 +238,35 @@ func (r spokenReply) send(ctx context.Context, msg whatsapp.Inbound) {
 		limit = min(limit, time.Until(end)-2*time.Second)
 	}
 	if limit < 5*time.Second {
-		return
+		return "insufficient_time"
 	}
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	data, err := r.renderSpeech(ctx, msg.ID)
-	if err != nil {
-		slog.WarnContext(ctx, "WhatsApp spoken summary unavailable")
-		return
+	data, reason := r.renderSpeech(ctx, msg.ID)
+	if reason != "" {
+		return reason
 	}
-	if len(data) == 0 || !r.allowed(ctx, msg) {
-		return
+	if reason := r.skipReason(ctx, msg); reason != "" {
+		return reason
 	}
 	client := services.From(ctx).WhatsApp
 	id, err := client.UploadVoiceNote(ctx, data)
 	if err != nil {
-		slog.WarnContext(ctx, "WhatsApp spoken summary upload failed")
-		return
+		return "upload_failed"
 	}
-	if r.allowed(ctx, msg) {
-		client.SendPrivateVoice(ctx, msg.From, id, r.member.FamilyID)
+	if reason := r.skipReason(ctx, msg); reason != "" {
+		return reason
 	}
+	if result := client.SendPrivateVoice(ctx, msg.From, id, r.member.FamilyID); !result.Success {
+		return "send_failed"
+	}
+	return ""
 }
 
-func (r spokenReply) renderSpeech(ctx context.Context, messageID string) ([]byte, error) {
+func (r spokenReply) renderSpeech(ctx context.Context, messageID string) ([]byte, string) {
 	// One offline voice model fits the worker memory cap. Never pass app secrets or financial text in argv.
 	var data []byte
-	_, err := cache.Lock("wa-offline-speech", 20*time.Second).Run(ctx, func(ctx context.Context) error {
+	acquired, err := cache.Lock("wa-offline-speech", 20*time.Second).Run(ctx, func(ctx context.Context) error {
 		dir := services.From(ctx).Config.WhatsAppVoiceDirectory
 		renderCtx, cancel := context.WithTimeout(ctx, 14*time.Second)
 		defer cancel()
@@ -193,7 +280,20 @@ func (r spokenReply) renderSpeech(ctx context.Context, messageID string) ([]byte
 		started := time.Now()
 		data, err = cmd.Output()
 		agents.RecordWhatsAppSpeech(ctx, r.member, messageID, strings.TrimSpace(string(voiceModel)), time.Since(started), err != nil || len(data) == 0)
+		if err != nil && renderCtx.Err() != nil {
+			return renderCtx.Err()
+		}
 		return err
 	})
-	return data, err
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return nil, "render_timeout"
+	case err != nil:
+		return nil, "render_failed"
+	case !acquired:
+		return nil, "renderer_busy"
+	case len(data) == 0:
+		return nil, "empty_render"
+	}
+	return data, ""
 }

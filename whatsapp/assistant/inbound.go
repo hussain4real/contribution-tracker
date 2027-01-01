@@ -29,12 +29,13 @@ var (
 )
 
 type turn struct {
-	message  whatsapp.Inbound
-	link     models.WhatsAppAssistantLink
-	member   *agents.WhatsAppMember
-	reply    string
-	question bool
-	speechID int64
+	message    whatsapp.Inbound
+	link       models.WhatsAppAssistantLink
+	member     *agents.WhatsAppMember
+	reply      string
+	question   bool
+	speechID   int64
+	speechSkip string
 }
 
 // Handle claims private messages before the shared inbox can save their bodies.
@@ -59,8 +60,12 @@ func Handle(ctx context.Context, message whatsapp.Inbound) (bool, error) {
 			WhereGe("private_through", message.SentAt.Unix()).Exists(ctx)
 	}
 	if cfg.AppSecret == "" || cfg.AccessToken == "" || cfg.PhoneNumberID == "" || message.ID == "" ||
-		!phoneDigits.MatchString(message.From) || message.SentAt.After(now.Add(time.Minute)) ||
-		!message.SentAt.After(now.Add(-24*time.Hour)) {
+		!phoneDigits.MatchString(message.From) || message.SentAt.After(now.Add(time.Minute)) {
+		logSpeechSkip(ctx, message, "invalid_request")
+		return true, nil
+	}
+	if !message.SentAt.After(now.Add(-24 * time.Hour)) {
+		logSpeechSkip(ctx, message, "window_closed")
 		return true, nil
 	}
 	t := turn{message: message}
@@ -69,8 +74,12 @@ func Handle(ctx context.Context, message whatsapp.Inbound) (bool, error) {
 			"wa_message_id": message.ID, "direction": "inbound", "type": models.WhatsAppPrivate,
 			"status": "received", "wa_timestamp": message.SentAt, "created_at": now, "updated_at": now,
 		})
-		if err != nil || n == 0 || len(links) != 1 {
+		if err != nil || n == 0 {
 			return err
+		}
+		t.speechSkip = "link_unavailable"
+		if len(links) != 1 {
+			return nil
 		}
 		t.link, err = model.Query[models.WhatsAppAssistantLink]().WhereEq("id", links[0].ID).LockForUpdate().First(ctx)
 		if db.IsNotFound(err) {
@@ -84,10 +93,12 @@ func Handle(ctx context.Context, message whatsapp.Inbound) (bool, error) {
 			since = t.link.UpdatedAt
 		}
 		if message.SentAt.Unix() < since.Unix() {
+			t.speechSkip = "stale_message"
 			return nil
 		}
 		if _, err := rate.Attempt(ctx, fmt.Sprintf("wa-assistant:%d", t.link.UserID), rate.PerMinute(12)); err != nil {
 			if _, limited := errors.AsType[*rate.TooManyAttemptsError](err); limited {
+				t.speechSkip = "rate_limited"
 				return nil
 			}
 			return err
@@ -97,8 +108,12 @@ func Handle(ctx context.Context, message whatsapp.Inbound) (bool, error) {
 		}
 		return t.saveReply(ctx)
 	})
-	if err != nil || (!t.question && t.reply == "") {
+	if err != nil {
 		return true, err
+	}
+	if !t.question && t.reply == "" {
+		logSpeechSkip(ctx, message, t.speechSkip)
+		return true, nil
 	}
 	return true, deliver(ctx, message)
 }
@@ -138,6 +153,7 @@ func (t *turn) route(ctx context.Context, now time.Time) error {
 	}
 	quota, err := plans.WhatsAppQuotaError(ctx, t.member.Family)
 	if err != nil || quota != nil {
+		t.speechSkip = "whatsapp_quota"
 		return err
 	}
 	if t.link.LinkedAt == nil {

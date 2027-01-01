@@ -3,6 +3,7 @@ package feature_test
 import (
 	"fmt"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -304,6 +305,15 @@ func TestWhatsAppTreasurerHonoursCustomRolesAndBranchAssignments(t *testing.T) {
 	requireWhatsAppText(t, got, "East Member · NGN 1,500.00")
 	if strings.Contains(got, "West Member") {
 		t.Fatal(got)
+	}
+	c.Travel(time.Minute + time.Second)
+	f.mockAudio(voiceNote)
+	file := f.recordSpeech(t, httpclienttest.JSON(map[string]any{"id": "206"}))
+	f.spoken(t, true)
+	aitest.FakeTranscriptions(c).Respond("Unpaid March 2026").PreventStray()
+	f.postWebhook(t, "456", f.note())
+	if spoken, err := os.ReadFile(file); err != nil || string(spoken) != "I checked your assigned branches. One member still owes for March 2026. You can check the list in our chat." {
+		t.Fatalf("unexpected branch summary %q: %v", spoken, err)
 	}
 	f.ai.AssertPromptedCount(1)
 }

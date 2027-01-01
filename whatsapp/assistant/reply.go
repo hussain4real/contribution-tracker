@@ -80,8 +80,8 @@ func deliver(ctx context.Context, message whatsapp.Inbound) error {
 		return errors.New("WhatsApp private reply already in progress")
 	}
 	// Speech is optional. Clear the pending text first so an audio failure never repeats it.
-	if err == nil && spoken != nil {
-		spoken.send(ctx, message)
+	if err == nil && spoken != nil && message.Type == "audio" {
+		logSpeechSkip(ctx, message, spoken.send(ctx, message))
 	}
 	return err
 }
@@ -89,9 +89,11 @@ func deliver(ctx context.Context, message whatsapp.Inbound) error {
 func (p *pendingReply) send(ctx context.Context, message whatsapp.Inbound) (*spokenReply, error) {
 	client := services.From(ctx).WhatsApp
 	cfg := client.Config()
-	if cfg.AppSecret == "" || cfg.AccessToken == "" || cfg.PhoneNumberID == "" ||
-		!message.SentAt.After(date.Now(ctx).Add(-24*time.Hour)) {
-		return nil, nil
+	if cfg.AppSecret == "" || cfg.AccessToken == "" || cfg.PhoneNumberID == "" {
+		return &spokenReply{skipped: "configuration_unavailable"}, nil
+	}
+	if !message.SentAt.After(date.Now(ctx).Add(-24 * time.Hour)) {
+		return &spokenReply{skipped: "window_closed"}, nil
 	}
 	var spoken *spokenReply
 	var answer agents.WhatsAppAnswer
@@ -100,23 +102,26 @@ func (p *pendingReply) send(ctx context.Context, message whatsapp.Inbound) (*spo
 	if p.MembershipID == 0 {
 		user, err := verifiedOwner(ctx, message.From)
 		if err != nil || user == nil || user.ID != p.UserID || !p.VerifiedAt.Equal(*user.WhatsappVerifiedAt) {
-			return nil, err
+			return &spokenReply{skipped: "access_changed"}, err
 		}
 	} else {
-		member, err := p.currentMember(ctx, message.From)
+		member, reason, err := p.checkMember(ctx, message.From)
 		if err != nil || member == nil {
-			return nil, err
+			return &spokenReply{skipped: reason}, err
 		}
 		if body == "" {
 			answer, err = p.answer(ctx, member, message)
 			body = answer.Text
 			if err != nil || body == "" {
-				return nil, err
+				return &spokenReply{skipped: "no_authorized_answer"}, err
 			}
 			// The link, permissions or branch assignments can change during classification and lookup.
-			fresh, err := p.currentMember(ctx, message.From)
-			if err != nil || fresh == nil || !member.SameAccess(fresh) {
-				return nil, err
+			fresh, reason, err := p.checkMember(ctx, message.From)
+			if err != nil || fresh == nil {
+				return &spokenReply{skipped: reason}, err
+			}
+			if !member.SameAccess(fresh) {
+				return &spokenReply{skipped: "access_changed"}, nil
 			}
 			member = fresh
 			if message.Type == "audio" && p.SpeechID > 0 && answer.Spoken != "" {
@@ -126,25 +131,28 @@ func (p *pendingReply) send(ctx context.Context, message whatsapp.Inbound) (*spo
 		if p.Guard != nil {
 			ok, err := p.Guard.valid(ctx, member, p.LinkID)
 			if err != nil || !ok {
-				return nil, err
+				return &spokenReply{skipped: "action_unavailable"}, err
 			}
 		}
 		if p.Guard != nil && p.Guard.Invitation != nil {
 			body, err = p.deliverInvitation(ctx, member, message.ID)
 			if err != nil || body == "" {
-				return nil, err
+				return &spokenReply{skipped: "action_unavailable"}, err
 			}
 		}
 		familyID = &member.FamilyID
 		body = "🏠 *" + agents.WhatsAppLabel(member.Family.Name) + "*\n\n" + body
 	}
 	if !message.SentAt.After(date.Now(ctx).Add(-24 * time.Hour)) {
-		return nil, nil
+		return &spokenReply{skipped: "window_closed"}, nil
 	}
 	if result := client.SendPrivateText(ctx, message.From, body, familyID); !result.Success {
 		return nil, errors.New("WhatsApp private reply failed")
 	}
 	p.rememberLookup(ctx, answer, message.SentAt)
+	if message.Type == "audio" && spoken == nil {
+		return &spokenReply{skipped: p.textOnlyReason(ctx, message)}, nil
+	}
 	return spoken, nil
 }
 
@@ -229,25 +237,30 @@ func (p *pendingReply) answer(ctx context.Context, member *agents.WhatsAppMember
 }
 
 func (p pendingReply) currentMember(ctx context.Context, from string) (*agents.WhatsAppMember, error) {
+	member, _, err := p.checkMember(ctx, from)
+	return member, err
+}
+
+func (p pendingReply) checkMember(ctx context.Context, from string) (*agents.WhatsAppMember, string, error) {
 	link, err := model.Query[models.WhatsAppAssistantLink]().WhereEq("id", p.LinkID).
 		WhereEq("family_id", p.FamilyID).WhereNotNull("linked_at").First(ctx)
 	if db.IsNotFound(err) {
-		return nil, nil
+		return nil, "link_unavailable", nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, "access_check_failed", err
 	}
 	user, err := verifiedOwner(ctx, from)
 	if err != nil || !matches(&link, user) || !p.VerifiedAt.Equal(link.VerifiedAt) {
-		return nil, err
+		return nil, "access_changed", err
 	}
 	member, err := access(ctx, user, link.FamilyID)
 	if err != nil || member == nil || member.ID != p.MembershipID {
-		return nil, err
+		return nil, "access_changed", err
 	}
 	quota, err := plans.WhatsAppQuotaError(ctx, member.Family)
 	if err != nil || quota != nil {
-		return nil, err
+		return nil, "whatsapp_quota", err
 	}
-	return member, nil
+	return member, "", nil
 }

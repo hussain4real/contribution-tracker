@@ -80,7 +80,7 @@ type whatsAppSummaryRow struct {
 	Failed    int64 `db:"failed"`
 }
 
-var allowedWhatsAppStatuses = []string{"pending", "sent", "delivered", "read", "failed"}
+var allowedWhatsAppStatuses = []string{"pending", "sent", "delivered", "read", "played", "failed"}
 
 func WhatsAppIndex(r *web.Request) *web.Response {
 	raw, _ := r.Query[WhatsAppFilters]()
@@ -303,7 +303,7 @@ func deliverySummarySince(r *web.Request, since time.Time) (whatsAppSummaryRow, 
 	row, err := db.Table("whatsapp_messages").
 		WhereEq("direction", string(models.WhatsAppDirectionOutbound)).
 		WhereGe("created_at", since).
-		SelectRaw("COUNT(*) AS total, COALESCE(SUM(CASE WHEN status IN ('delivered', 'read') THEN 1 ELSE 0 END), 0) AS confirmed, COALESCE(SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END), 0) AS failed").
+		SelectRaw("COUNT(*) AS total, COALESCE(SUM(CASE WHEN status IN ('delivered', 'read', 'played') THEN 1 ELSE 0 END), 0) AS confirmed, COALESCE(SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END), 0) AS failed").
 		First[whatsAppSummaryRow](r)
 	if err != nil && !db.IsNotFound(err) {
 		return whatsAppSummaryRow{}, err
@@ -418,6 +418,8 @@ func whatsAppStatusLabel(status string) string {
 		return "Delivered"
 	case "read":
 		return "Read"
+	case "played":
+		return "Played"
 	case "failed":
 		return "Failed"
 	case "":
@@ -431,7 +433,7 @@ func whatsAppStatusColor(status string) string {
 	switch status {
 	case "sent":
 		return "info"
-	case "delivered", "read":
+	case "delivered", "read", "played":
 		return "success"
 	case "failed":
 		return "danger"

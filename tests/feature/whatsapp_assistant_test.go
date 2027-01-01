@@ -27,6 +27,7 @@ import (
 	"app/features"
 	"app/jobs"
 	"app/models"
+	"app/plans"
 	"app/tests"
 	"app/whatsapp/assistant"
 )
@@ -90,7 +91,12 @@ func (f assistantFixture) inbound(t *testing.T, id, from, phoneID, body string, 
 
 func (f assistantFixture) postWebhook(t *testing.T, phoneID string, msg map[string]any) {
 	t.Helper()
-	value := map[string]any{"metadata": map[string]string{"phone_number_id": phoneID}, "messages": []any{msg}}
+	f.postMessageChange(t, phoneID, map[string]any{"messages": []any{msg}})
+}
+
+func (f assistantFixture) postMessageChange(t *testing.T, phoneID string, value map[string]any) {
+	t.Helper()
+	value["metadata"] = map[string]string{"phone_number_id": phoneID}
 	change := map[string]any{"field": "messages", "value": value}
 	payload, err := json.Marshal(map[string]any{"object": "whatsapp_business_account", "entry": []any{map[string]any{"id": "123", "changes": []any{change}}}})
 	if err != nil {
@@ -596,6 +602,29 @@ func TestWhatsAppAssistantDropsPendingReplyAfterDisconnect(t *testing.T) {
 	}
 	f.ai.AssertPromptedCount(1)
 	f.api.AssertSentCount(1)
+}
+
+func TestWhatsAppPlayedVoiceKeepsOneMessageOfQuota(t *testing.T) {
+	f := newAssistantFixture(t)
+	c := f.client
+	ctx := c.Context()
+	id := nextSeq("spoken-reply")
+	if err := db.Table("whatsapp_messages").Insert(ctx, db.Values{
+		"wa_message_id": id, "family_id": f.family.ID, "direction": "outbound", "type": "private",
+		"status": "sent", "created_at": c.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, status := range []string{"delivered", "read", "played", "played", "read", "delivered", "sent"} {
+		f.postMessageChange(t, "456", map[string]any{
+			"statuses": []any{map[string]string{"id": id, "status": status}},
+		})
+		if used, err := plans.WhatsAppMessagesThisMonth(ctx, f.family.ID); err != nil || used != 1 {
+			t.Fatalf("after %s expected one message, got %d: %v", status, used, err)
+		}
+	}
+	c.AssertDatabaseHas("whatsapp_messages", db.Values{"wa_message_id": id, "status": "played"})
+	f.api.AssertSentCount(0)
 }
 
 func TestWhatsAppAssistantHonorsAIAndWhatsAppQuotas(t *testing.T) {

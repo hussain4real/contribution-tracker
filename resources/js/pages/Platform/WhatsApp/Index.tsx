@@ -184,7 +184,7 @@ export default function WhatsAppIndex({ messages, stats, filters, templates, fam
                 <StatCard
                     label="Confirmed Today"
                     value={stats.confirmed_today.toLocaleString()}
-                    description="Delivered or read today"
+                    description="Delivered, read or played today"
                     icon={<CheckCircle2 className="h-4 w-4" />}
                     tone="success"
                 />
@@ -247,6 +247,7 @@ export default function WhatsAppIndex({ messages, stats, filters, templates, fam
                                 <option value="sent">Sent</option>
                                 <option value="delivered">Delivered</option>
                                 <option value="read">Read</option>
+                                <option value="played">Played</option>
                                 <option value="failed">Failed</option>
                             </Select>
                         </div>

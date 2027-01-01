@@ -38,7 +38,11 @@ After verifying the same bundle on staging, run `sudo bash deployment/setup-voic
 
 Voice notes use the existing WhatsApp credentials and AI transcription provider. The opt-in Rosie voice runs KittenTTS Micro 0.8 offline and needs no additional API key. After the full private text, the renderer can receive a short excerpt of a validated chat answer, a clarification or an authorized financial summary over stdin. Typed questions, transaction previews and confirmations stay text-only. Speech uses the English voice and skips unsupported scripts. Each sent audio reply uses one WhatsApp message. Local speech adds no AI request to the monthly quota.
 
-Check the deployed revision, migration, renderer directory and queue health. Test the binary with an isolated database and fake providers before any approved live message. In Platform Admin → AI Usage, filter by WhatsApp and Spoken reply to check rendering. Check WhatsApp delivery separately. To pause spoken replies while retaining text answers, remove only the `voice.conf` drop-in in `/etc/systemd/system/familyfund-production-.service.d/`, reload systemd and restart the production web and queue services during an approved release.
+Check the deployed revision, migration, renderer directory and queue health. Test the binary with an isolated database and fake providers before any approved live message. In Platform Admin → AI Usage, filter by WhatsApp and Spoken reply to check rendering. Check delivery separately in Platform Admin → WhatsApp. **Played** confirms delivery and counts once toward the WhatsApp allowance, even if a read or sent receipt arrives later.
+
+For a missing voice reply, search the queue journal for `WhatsApp spoken reply skipped`. The `reason` distinguishes consent and privacy decisions, quota limits, rendering problems, upload failures and send failures. The opaque `speech_event_id` matches the AI usage event ID if rendering ran. Skipping before rendering creates no speech usage. Keep message contents, phone numbers and raw provider IDs out of diagnostics.
+
+To pause spoken replies while retaining text answers, remove only the `voice.conf` drop-in in `/etc/systemd/system/familyfund-production-.service.d/`, reload systemd and restart the production web and queue services during an approved release.
 
 ## Prepare a closed origin
 
