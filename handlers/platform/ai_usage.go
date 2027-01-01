@@ -160,9 +160,9 @@ func AiUsage(r *web.Request) *web.Response {
 	case "tokens":
 		eventsQ = eventsQ.OrderByRaw("(input_tokens + output_tokens) DESC")
 	case "cost":
-		eventsQ = eventsQ.OrderByRaw("estimated_nano_usd DESC NULLS LAST")
+		eventsQ = eventsQ.OrderByRaw("estimated_nano_usd IS NULL").OrderByDesc("estimated_nano_usd")
 	case "latency":
-		eventsQ = eventsQ.OrderByRaw("latency_milliseconds DESC NULLS LAST")
+		eventsQ = eventsQ.OrderByRaw("latency_milliseconds IS NULL").OrderByDesc("latency_milliseconds")
 	}
 	if f.Sort == "oldest" {
 		eventsQ = eventsQ.OrderBy("occurred_at")
@@ -175,6 +175,8 @@ func AiUsage(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	events := eventsPage.WithQueryString().Map(func(row AiUsageEventRow) AiUsageEventItem {
+		// PostgreSQL pads shorter identifiers in the fixed-width CHAR(64) column.
+		row.ID = strings.TrimRight(row.ID, " ")
 		return AiUsageEventItem{AiUsageEventRow: row, EstimatedUSD: formatCostNanoUSD(row.EstimatedNanoUSD)}
 	})
 	return inertia.Render("Platform/AiUsage", inertia.Props{
