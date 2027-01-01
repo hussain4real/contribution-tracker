@@ -61,10 +61,10 @@ jobs:
       - name: Vet Go
         run: go vet ./...
 
-      - name: Check payment risk and speech code
+      - name: Check payment risk, speech and test runner code
         run: |
-          uv run --project ml/payment-risk --frozen ruff format --check ml/payment-risk deployment/voice
-          uv run --project ml/payment-risk --frozen ruff check ml/payment-risk deployment/voice
+          uv run --project ml/payment-risk --frozen ruff format --check ml/payment-risk deployment/voice tests/feature_runner.py
+          uv run --project ml/payment-risk --frozen ruff check ml/payment-risk deployment/voice tests/feature_runner.py
           shellcheck deployment/setup-voice.sh
 
       - name: Typecheck & Lint Frontend
