@@ -100,12 +100,14 @@ jobs:
         shell: bash
         run: |
           events="$RUNNER_TEMP/go-test.jsonl"
+          export FEATURE_TEST_LIST="$RUNNER_TEMP/feature-tests.txt"
           trace=()
           if [[ $GITHUB_RUN_ATTEMPT == 1 ]]; then
             trace+=("-debug-actiongraph=$RUNNER_TEMP/graph.json")
           fi
           echo "Test start $(date -u +%FT%TZ)"
           if ! go test "${trace[@]}" -json -count=1 -race -timeout=15m \
+              -exec="python3 $GITHUB_WORKSPACE/tests/feature_runner.py" \
               -covermode=atomic -coverpkg=./... -coverprofile=coverage.out ./... > "$events"; then
             jq -jr '.Output // empty' "$events"
             exit 1
@@ -114,6 +116,10 @@ jobs:
           jq -r 'select(.Test and (.Action == "pass" or .Action == "skip")) |
             [.Package, .Test, .Action, .Elapsed] | @tsv' "$events" > go-tests.tsv
           test -s go-tests.tsv
+          # Compare every discovered top-level feature test with actual results.
+          LC_ALL=C sort "$FEATURE_TEST_LIST" > "$RUNNER_TEMP/expected.txt"
+          awk -F '\t' '$1 == "app/tests/feature" && $2 !~ /\// {print $2}' go-tests.tsv |
+            LC_ALL=C sort | diff -u "$RUNNER_TEMP/expected.txt" -
           if grep -F $'\tskip\t' go-tests.tsv; then
             echo "::error::Go tests were skipped"
             exit 1
