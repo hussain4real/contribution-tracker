@@ -263,6 +263,105 @@ func TestWhatsAppVoiceOptionalAudioAfterPrivateText(t *testing.T) {
 	f.api.AssertSentCount(10)
 }
 
+func TestWhatsAppVoiceSpeaksChatAfterPrivateTextOnce(t *testing.T) {
+	f := newAssistantFixture(t)
+	f.connect(t)
+	f.mockAudio(voiceNote)
+	file := f.recordSpeech(t, httpclienttest.JSON(map[string]any{"id": "998"}))
+	f.spoken(t, true)
+	const reply = "🌱 *Start with a check-in.*\n\n• Ask everyone to share a small win. 🙌"
+	chat := agents.WhatsAppQuestion{Intent: "chat", Reply: reply, Topic: "family_meeting"}
+	f.ai.Respond(aitest.Structured(chat))
+	transcripts := aitest.FakeTranscriptions(f.client).Respond("How can I make our family meetings welcoming?").PreventStray()
+	msg := f.note()
+	f.postWebhook(t, "456", msg)
+	f.postWebhook(t, "456", msg)
+
+	calls := f.api.Recorded()
+	if len(calls) != 6 {
+		t.Fatalf("expected private text, upload and one audio reply after download, got %d requests in total", len(calls))
+	}
+	text, audio := calls[3].Request.Data(), calls[5].Request.Data()
+	note, _ := audio["audio"].(map[string]any)
+	if text["to"] != waPhone || text["type"] != "text" || !calls[4].Request.HasFile("file", "reply.ogg") ||
+		audio["to"] != waPhone || audio["type"] != "audio" || note["voice"] != true {
+		t.Fatal("expected private text followed by one voice note")
+	}
+	requireWhatsAppText(t, text["text"].(map[string]any)["body"].(string), f.family.Name, reply)
+	if data, err := os.ReadFile(file); err != nil || string(data) != "Start with a check-in. Ask everyone to share a small win." {
+		t.Fatalf("unexpected spoken chat %q: %v", data, err)
+	}
+	transcripts.AssertGeneratedTimes(1)
+	f.ai.AssertPromptedCount(1)
+	f.client.AssertDatabaseCount("ai_usage_events", 3)
+	f.client.AssertDatabaseHas("ai_usage_events", db.Values{
+		"family_id": f.family.ID, "user_id": f.user.ID, "channel": "whatsapp", "kind": "speech",
+		"provider": "local", "model": "synthetic-voice", "estimated_nano_usd": 0, "failed": false,
+	})
+	if used, err := plans.MonthlyAIUsage(f.client.Context(), f.family.ID); err != nil || used != 2 {
+		t.Fatalf("only transcription and model should use AI allowance, got %d: %v", used, err)
+	}
+	f.assertPrivateVoice(t)
+
+	// A typed follow-up can refer to the topic without getting a voice reply.
+	f.ai.Respond(aitest.Structured(chat))
+	requireWhatsAppText(t, f.send(t, "Can you rephrase that?"), reply)
+	f.ai.AssertPrompted(func(r aitest.RecordedRequest) bool {
+		return r.LastUserText() == "Can you rephrase that?" && strings.Contains(r.Request.Instructions, "Previous conversation topic: family_meeting")
+	})
+	f.spoken(t, false)
+	transcripts.Respond("How should we start the meeting?")
+	f.ai.Respond(aitest.Structured(chat))
+	requireWhatsAppText(t, f.incoming(t, waPhone, "456", f.note()), reply)
+	f.api.AssertSentCount(10)
+	f.assertPrivateVoice(t)
+}
+
+func TestWhatsAppVoiceSpeaksSafeClarificationsWithoutReadingMenuOrIdentifiers(t *testing.T) {
+	f := newAssistantFixture(t)
+	f.treasurer(t)
+	f.mockAudio(voiceNote)
+	file := f.recordSpeech(t, httpclienttest.JSON(map[string]any{"id": "998"}))
+	f.spoken(t, true)
+	transcripts := aitest.FakeTranscriptions(f.client).PreventStray()
+	f.ai.Respond(aitest.Structured(agents.WhatsAppQuestion{Intent: "which_balance"}))
+	for _, tc := range []struct{ note, want string }{
+		{"Hello.", "What's on your mind?"},
+		{"Help.", "I can check your contributions"},
+		{"Show me the second one.", "Which receipt do you need?"},
+		{"Pay that one.", "What would you like to pay?"},
+		{"What is my balance?", "Do you mean what you owe personally"},
+	} {
+		transcripts.Respond(tc.note)
+		f.postWebhook(t, "456", f.note())
+		got, err := os.ReadFile(file)
+		if err != nil || !strings.Contains(string(got), tc.want) || strings.ContainsAny(string(got), "*/#0123456789") {
+			t.Fatalf("unexpected spoken clarification for %q: %q, %v", tc.note, got, err)
+		}
+	}
+	f.ai.AssertPromptedCount(1)
+	f.assertPrivateVoice(t)
+}
+
+func TestWhatsAppVoiceChatKeepsSensitiveAndRejectedRepliesSilent(t *testing.T) {
+	f := newAssistantFixture(t)
+	f.connect(t)
+	f.mockAudio(voiceNote)
+	file := f.recordSpeech(t, httpclienttest.Status(500))
+	f.spoken(t, true)
+	transcripts := aitest.FakeTranscriptions(f.client).PreventStray()
+	for _, reply := range []string{"Open https://example.test", "I’ve recorded the payment.", "Your code is 123456.", "You owe ₦500."} {
+		transcripts.Respond("Can you help me plan our meeting?")
+		f.ai.Respond(aitest.Structured(agents.WhatsAppQuestion{Intent: "chat", Reply: reply}))
+		requireWhatsAppText(t, f.incoming(t, waPhone, "456", f.note()), "couldn’t safely")
+	}
+	if _, err := os.Stat(file); !os.IsNotExist(err) {
+		t.Fatal("an unsafe response reached the narrator")
+	}
+	f.client.AssertDatabaseMissing("ai_usage_events", db.Values{"kind": "speech"})
+	f.assertPrivateVoice(t)
+}
+
 func TestWhatsAppVoicePermissionsAndFamilyChoice(t *testing.T) {
 	f := newAssistantFixture(t)
 	c := f.client

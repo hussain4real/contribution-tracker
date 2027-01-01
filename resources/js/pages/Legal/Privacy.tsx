@@ -96,9 +96,11 @@ export default function Privacy() {
                                 contribution and campaign submissions and review feedback in the linked chat.
                             </p>
                             <p>
-                                If you enable spoken replies in your profile, FamilyFund generates short audio summaries
-                                on its own server and sends them through WhatsApp. These summaries can include financial
-                                amounts. You can turn them off at any time.
+                                If you enable spoken replies in your profile, FamilyFund can answer a voice note with
+                                private text followed by a short audio reply. FamilyFund generates the audio on its own
+                                server and sends it through WhatsApp. It can include advice and financial amounts.
+                                Transaction previews and confirmations stay text-only. You can turn spoken replies off
+                                at any time.
                             </p>
                         </section>
 

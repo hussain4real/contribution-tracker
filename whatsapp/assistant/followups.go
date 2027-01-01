@@ -250,7 +250,15 @@ func (p *pendingReply) receiptQuestion(text string, topic lookupTopic) (agents.W
 
 func (p pendingReply) receiptAnswer() agents.WhatsAppAnswer {
 	if len(p.Receipts) == 0 {
-		return agents.WhatsAppAnswer{Text: "🧾 *Which receipt?*\n\nAsk “When did I last pay?” to check your recent payments, then ask for a receipt using its number. Older payments may have no digital receipt."}
+		return agents.WhatsAppAnswer{
+			Text:   "🧾 *Which receipt?*\n\nAsk “When did I last pay?” to check your recent payments, then ask for a receipt using its number. Older payments may have no digital receipt.",
+			Spoken: "Which receipt do you need? You can ask me when you last paid.",
+		}
 	}
-	return agents.WhatsAppAnswer{Text: fmt.Sprintf("🧾 *Which payment?*\n\nReply with its position in the list, from *1* to *%d*. You can say “Show me the first one”.", len(p.Receipts)), FollowUp: "choose_receipt", Receipts: p.Receipts}
+	return agents.WhatsAppAnswer{
+		Text:     fmt.Sprintf("🧾 *Which payment?*\n\nReply with its position in the list, from *1* to *%d*. You can say “Show me the first one”.", len(p.Receipts)),
+		Spoken:   "Which payment did you mean? You can say, show me the first one.",
+		FollowUp: "choose_receipt",
+		Receipts: p.Receipts,
+	}
 }

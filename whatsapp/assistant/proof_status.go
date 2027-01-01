@@ -106,7 +106,7 @@ func (p *pendingReply) proofStatus(ctx context.Context, m *agents.WhatsAppMember
 		return reply(restricted), nil
 	}
 	if p.Question.Intent == "which_proof" {
-		return reply(proofHint), nil
+		return agents.WhatsAppAnswer{Text: proofHint, Spoken: "Which proof do you mean? You can ask me to show your proofs first."}, nil
 	}
 	// Reviewers have a separate inbox. Their own status lookup is never widened by that role.
 	query := p.personalProofs(m)
