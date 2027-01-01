@@ -295,7 +295,7 @@ func WhatsAppMessagesThisMonth(ctx context.Context, familyID int64) (int, error)
 	return db.Table("whatsapp_messages").
 		WhereEq("family_id", familyID).
 		WhereEq("direction", "outbound").
-		WhereIn("status", []string{"sent", "delivered", "read"}).
+		WhereIn("status", []string{"sent", "delivered", "read", "played"}).
 		Where("created_at", ">=", monthStart).
 		Count(ctx)
 }
