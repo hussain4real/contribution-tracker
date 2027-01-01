@@ -27,7 +27,7 @@ const personalHelp = `💬 *How can I help?*
 Ask in your own words, by text or voice. Try “What do I owe?” or “Did I pay last month?” You can follow up with “What about November?”
 
 🎙️ *Voice notes*
-Send a short note (up to 60 seconds) for private AI transcription. I’ll reply in text. You can enable spoken summaries in your profile. Always type confirmation codes.
+Send a short note (up to 60 seconds) for private AI transcription. I’ll reply in text. Enable spoken replies in your profile to hear short answers and summaries too. Always type confirmation codes.
 
 💰 *Optional shortcuts*
 • *BALANCE* · What you owe
@@ -179,7 +179,7 @@ func InterpretWhatsApp(ctx context.Context, member *WhatsAppMember, text string,
 func (question WhatsAppQuestion) Answer(ctx context.Context, member *WhatsAppMember, voice bool, subjectID int64) (WhatsAppAnswer, error) {
 	if question.Year < 0 || question.Year > 9998 || (question.Year > 0 && question.Year < 1900) ||
 		question.Month < 0 || question.Month > 12 || (question.Month != 0 && question.Year == 0) || question.Receipt < 0 {
-		return WhatsAppAnswer{Text: member.Clarify()}, nil
+		return WhatsAppAnswer{Text: member.clarification().Text}, nil
 	}
 	switch question.Intent {
 	case "balance", "dues", "pay":
@@ -190,23 +190,36 @@ func (question WhatsAppQuestion) Answer(ctx context.Context, member *WhatsAppMem
 		return member.treasurerAnswer(ctx, question, subjectID)
 	case "which_balance":
 		if !member.fund {
-			return WhatsAppAnswer{Text: member.Clarify()}, nil
+			return member.clarification(), nil
 		}
-		return WhatsAppAnswer{Text: "💬 *Which balance do you mean?*\n\nWhat you owe personally, or how much is in the family fund?", FollowUp: "which_balance"}, nil
+		return WhatsAppAnswer{
+			Text:     "💬 *Which balance do you mean?*\n\nWhat you owe personally, or how much is in the family fund?",
+			Spoken:   "Do you mean what you owe personally, or how much is in the family fund?",
+			FollowUp: "which_balance",
+		}, nil
 	case "confirmation_help":
 		return WhatsAppAnswer{Text: "⌨️ To go ahead, check the details in your latest preview and type the full *CONFIRM* message shown there, including the code. A “yes” or voice note won’t submit it. Type *CANCEL* to discard the draft."}, nil
 	case "chat":
-		return question.chatAnswer(), nil
+		return question.chatAnswer(voice), nil
 	case "unsafe_chat":
 		return WhatsAppAnswer{Text: "I couldn’t safely answer that as written. Could you rephrase it without private details? I haven’t made any changes."}, nil
 	case "welcome":
-		return WhatsAppAnswer{Text: "👋 Hi! What’s on your mind? Ask in your own words, like “What do I owe?” or “Did I pay last month?”"}, nil
+		return WhatsAppAnswer{
+			Text:   "👋 Hi! What’s on your mind? Ask in your own words, like “What do I owe?” or “Did I pay last month?”",
+			Spoken: "Hi! What's on your mind? You can ask me in your own words.",
+		}, nil
 	case "help":
-		return WhatsAppAnswer{Text: member.Help()}, nil
+		return WhatsAppAnswer{
+			Text:   member.Help(),
+			Spoken: "I can check your contributions or help you write a message to your family. What would you like to do?",
+		}, nil
 	case "clarify":
-		return WhatsAppAnswer{Text: member.Clarify()}, nil
+		return member.clarification(), nil
 	case "clarify_period":
-		return WhatsAppAnswer{Text: "📅 *Which records should I check?*\n\nAsk a full question like “What did I pay in March?” or “Did I owe anything last month?”"}, nil
+		return WhatsAppAnswer{
+			Text:   "📅 *Which records should I check?*\n\nAsk a full question like “What did I pay in March?” or “Did I owe anything last month?”",
+			Spoken: "Which records should I check? You can ask me something like, what did I pay in March?",
+		}, nil
 	case "invalid_receipt":
 		return WhatsAppAnswer{Text: "🧾 *Check the receipt number*\n\nTry “Can I see receipt 42?” using the number on your receipt."}, nil
 	case "privacy":
@@ -216,7 +229,7 @@ func (question WhatsAppQuestion) Answer(ctx context.Context, member *WhatsAppMem
 	case "unavailable":
 		return WhatsAppAnswer{Text: "💬 I couldn’t understand that just now. Please try again in a moment. For a quick lookup, *BALANCE* shows what you owe and *PAYMENTS* shows recent payments."}, nil
 	default:
-		return WhatsAppAnswer{Text: member.Clarify()}, nil
+		return WhatsAppAnswer{Text: member.clarification().Text}, nil
 	}
 }
 

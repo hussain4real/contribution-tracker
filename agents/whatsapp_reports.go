@@ -143,7 +143,8 @@ func (m *WhatsAppMember) contributionReport(ctx context.Context, q WhatsAppQuest
 
 func (m *WhatsAppMember) participation(ctx context.Context, q WhatsAppQuestion) (WhatsAppAnswer, error) {
 	if q.Month == 0 {
-		return WhatsAppAnswer{Text: "Which month should I compare with the month before it?", FollowUp: "participation"}, nil
+		const prompt = "Which month should I compare with the month before it?"
+		return WhatsAppAnswer{Text: prompt, Spoken: prompt, FollowUp: "participation"}, nil
 	}
 	start := time.Date(q.Year, time.Month(q.Month), 1, 0, 0, 0, 0, time.UTC)
 	lines := []string{"🤝 *Contribution participation*" + branchNote(m.reportBranches)}

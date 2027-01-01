@@ -218,7 +218,7 @@ func (p *pendingReply) answer(ctx context.Context, member *agents.WhatsAppMember
 	case "campaigns":
 		return p.campaignBalance(ctx, member)
 	case "which_payment":
-		return agents.WhatsAppAnswer{Text: payHint}, nil
+		return agents.WhatsAppAnswer{Text: payHint, Spoken: "What would you like to pay? You can tell me the month or ask about your campaigns."}, nil
 	case "proofs", "latest_proof", "rejected_proof", "which_proof":
 		return p.proofStatus(ctx, member)
 	}
