@@ -220,6 +220,36 @@ func TestIndexListsScopedConversationsMessagesAndQuota(t *testing.T) {
 		})
 }
 
+func TestChatHistorySkipsEmptyAssistantStepsAndToolPayloads(t *testing.T) {
+	fx := setupFixture(t, true)
+	ctx := fx.client.Context()
+	owner := agents.OwnerForMembership(&fx.membership)
+	seedConversation(t, ctx, "conv-tools", owner.UserID, "Report")
+	now := date.Now(ctx).UTC().Add(time.Second)
+	for _, msg := range []struct {
+		id, role, content string
+	}{
+		{"step-1", "assistant", ""},
+		{"step-2", "tool", "internal result"},
+		{"step-3", "assistant", " \t\n"},
+		{"step-4", "assistant", "Here is your updated report."},
+	} {
+		if err := db.Table("agent_conversation_messages").Insert(ctx, db.Values{
+			"id": msg.id, "conversation_id": "conv-tools", "user_id": owner.UserID,
+			"agent": agents.FamilyAssistantName, "role": msg.role, "status": string(ai.MessageStatusCompleted),
+			"content": msg.content, "parts": "[]", "tool_calls": `[{"id":"private"}]`,
+			"created_at": now, "updated_at": now,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fx.client.ActingAs(&fx.admin).Get("/ai?conversation=conv-tools").AssertOK().
+		AssertInertia("Ai/Chat").AssertPropCount("messages", 2).
+		AssertProp("messages.0.content", "Hello assistant").
+		AssertProp("messages.1.content", "Here is your updated report.").
+		AssertPropMissing("messages.1.tool_calls").AssertPropMissing("messages.1.tool_results")
+}
+
 func TestChatInvitationsUseCurrentMembershipAndHideOnReadOnlyHistory(t *testing.T) {
 	fx := setupFixture(t, true)
 	ctx := fx.client.Context()

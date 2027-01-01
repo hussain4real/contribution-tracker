@@ -1247,14 +1247,15 @@ func TestUsageRecordingAndReporting(t *testing.T) {
 		Duration: 300 * time.Millisecond,
 	})
 
-	if listeners := agents.UsageListeners(); len(listeners) != 5 {
-		t.Fatalf("expected 5 usage listeners, got %d", len(listeners))
+	if listeners := agents.UsageListeners(); len(listeners) != 6 {
+		t.Fatalf("expected 6 usage listeners, got %d", len(listeners))
 	}
 
 	usageSvc := agents.NewAiUsage()
 	since := date.Now(ctx).UTC().Add(-time.Hour)
 
-	report, err := usageSvc.Report(ctx, since, &fx.family.ID, nil, "family", 1)
+	filters := agents.UsageFilters{Since: since, FamilyID: &fx.family.ID}
+	report, err := usageSvc.Report(ctx, filters, "family", 1)
 	if err != nil {
 		t.Fatalf("Report(family) failed: %v", err)
 	}
@@ -1271,12 +1272,23 @@ func TestUsageRecordingAndReporting(t *testing.T) {
 		t.Fatalf("unexpected family groups: %+v", report.Groups)
 	}
 
-	toolReport, err := usageSvc.Report(ctx, since, &fx.family.ID, nil, "tool", 1)
+	toolReport, err := usageSvc.Report(ctx, filters, "tool", 1)
 	if err != nil {
 		t.Fatalf("Report(tool) failed: %v", err)
 	}
-	if len(toolReport.Groups) != 2 || len(toolReport.RecentTools) != 2 {
-		t.Fatalf("unexpected tool report: groups=%d recent=%d", len(toolReport.Groups), len(toolReport.RecentTools))
+	if len(toolReport.Groups) != 2 || toolReport.Summary.ToolCalls != 2 {
+		t.Fatalf("unexpected tools: %+v", toolReport)
+	}
+	filters.Channel = "app"
+	channelReport, err := usageSvc.Report(ctx, filters, "channel", 1)
+	if err != nil || len(channelReport.Groups) != 1 || channelReport.Groups[0].Label != "app" || channelReport.Groups[0].Stats.Requests != 4 || channelReport.Groups[0].Stats.TotalTokens != 890 {
+		t.Fatalf("expected model, tools and transcription in the app channel: %+v %v", channelReport, err)
+	}
+	_ = agents.RecordTranscriptionFailureUsage(actorCtx, ai.TranscriptionFailed{Provider: "openai", Model: "gpt-transcribe"})
+	filters.Status, filters.Kind = "failed", "transcription"
+	failed, err := usageSvc.Report(ctx, filters, "model", 1)
+	if err != nil || failed.Summary.Requests != 1 || failed.Summary.FailedCalls != 1 || failed.Summary.TotalTokens != 0 {
+		t.Fatalf("failed transcription: %+v %v", failed, err)
 	}
 }
 

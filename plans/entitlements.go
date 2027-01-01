@@ -239,6 +239,19 @@ func MonthlyWhatsAppLimit(ctx context.Context, family *models.Family) (*int, err
 	return MonthlyWhatsAppMessageLimit(*ent.EffectiveSlug), nil
 }
 
+// MonthlyAIUsage excludes tool operations and local speech rendering.
+func MonthlyAIUsage(ctx context.Context, familyID int64) (int, error) {
+	now := date.Now(ctx).UTC()
+	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC).Format("2006-01-02 15:04:05")
+	return db.Table("ai_usage_events").
+		WhereEq("family_id", familyID).
+		Where("kind", "!=", "tool").
+		Where("kind", "!=", "speech").
+		WhereEq("failed", false).
+		Where("occurred_at", ">=", monthStart).
+		Count(ctx)
+}
+
 // AIQuotaError returns a user-facing error message if the family has exhausted its monthly AI quota.
 func AIQuotaError(ctx context.Context, family *models.Family) (*string, error) {
 	limit, err := MonthlyAILimit(ctx, family)
@@ -246,14 +259,7 @@ func AIQuotaError(ctx context.Context, family *models.Family) (*string, error) {
 		return nil, err
 	}
 
-	now := date.Now(ctx).UTC()
-	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC).Format("2006-01-02 15:04:05")
-	used, err := db.Table("ai_usage_events").
-		WhereEq("family_id", family.ID).
-		Where("kind", "!=", "tool").
-		WhereEq("failed", false).
-		Where("occurred_at", ">=", monthStart).
-		Count(ctx)
+	used, err := MonthlyAIUsage(ctx, family.ID)
 	if err != nil {
 		return nil, err
 	}

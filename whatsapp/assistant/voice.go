@@ -55,7 +55,7 @@ func (p *pendingReply) interpretVoice(ctx context.Context, member *agents.WhatsA
 	if err != nil || fresh == nil || !member.SameAccess(fresh) {
 		return err
 	}
-	result, err := agents.TranscribeAudio(agents.WithUsageActor(ctx, member.User, &member.FamilyID),
+	result, err := agents.TranscribeAudio(agents.WithWhatsAppUsage(ctx, member),
 		data, "voice.ogg", "audio/ogg", agents.WithAudioDuration(duration), agents.WithTranscriptionTimeout(18*time.Second))
 	if errors.Is(err, agents.ErrAudioTooSmall) || errors.Is(err, agents.ErrNoSpeechRecognized) {
 		p.Notice = voiceUnclear
@@ -157,7 +157,7 @@ func (r spokenReply) send(ctx context.Context, msg whatsapp.Inbound) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	data, err := renderSpeech(ctx, r.summary)
+	data, err := r.renderSpeech(ctx, msg.ID)
 	if err != nil {
 		slog.WarnContext(ctx, "WhatsApp spoken summary unavailable")
 		return
@@ -176,20 +176,23 @@ func (r spokenReply) send(ctx context.Context, msg whatsapp.Inbound) {
 	}
 }
 
-func renderSpeech(ctx context.Context, text string) ([]byte, error) {
+func (r spokenReply) renderSpeech(ctx context.Context, messageID string) ([]byte, error) {
 	// One offline voice model fits the worker memory cap. Never pass app secrets or financial text in argv.
 	var data []byte
 	_, err := cache.Lock("wa-offline-speech", 20*time.Second).Run(ctx, func(ctx context.Context) error {
 		dir := services.From(ctx).Config.WhatsAppVoiceDirectory
-		ctx, cancel := context.WithTimeout(ctx, 14*time.Second)
+		renderCtx, cancel := context.WithTimeout(ctx, 14*time.Second)
 		defer cancel()
-		cmd := exec.CommandContext(ctx, filepath.Join(dir, "bin/python"), "-I", "-B", "speak.py")
+		cmd := exec.CommandContext(renderCtx, filepath.Join(dir, "bin/python"), "-I", "-B", "speak.py")
 		cmd.Dir = dir
 		cmd.Env = []string{"OPENBLAS_NUM_THREADS=1"}
-		cmd.Stdin = strings.NewReader(text)
+		cmd.Stdin = strings.NewReader(r.summary)
 		cmd.WaitDelay = time.Second
 		var err error
+		voiceModel, _ := os.ReadFile(filepath.Join(dir, "model.txt"))
+		started := time.Now()
 		data, err = cmd.Output()
+		agents.RecordWhatsAppSpeech(ctx, r.member, messageID, strings.TrimSpace(string(voiceModel)), time.Since(started), err != nil || len(data) == 0)
 		return err
 	})
 	return data, err

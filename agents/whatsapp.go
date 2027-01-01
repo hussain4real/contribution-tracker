@@ -221,7 +221,7 @@ func (question WhatsAppQuestion) Answer(ctx context.Context, member *WhatsAppMem
 }
 
 func askWhatsApp(ctx context.Context, member *WhatsAppMember, text string, previous WhatsAppTopic) (WhatsAppQuestion, error) {
-	ctx = WithUsageActor(ctx, member.User, &member.FamilyID)
+	ctx = WithWhatsAppUsage(ctx, member)
 	instructions := conversationInstructions + "Chat topics: " + strings.Join(chatTopics, ", ") + ".\nToday is " + date.Now(ctx).UTC().Format("2006-01-02") + `.
 - balance: my outstanding amount or whether I am up to date ("Am I all caught up?", "How much do I still owe?").
 - dues: which months I missed or whether I paid for a particular contribution month ("Which months I never settle?", "Did I pay for May?").
@@ -374,7 +374,7 @@ func personalPayments(ctx context.Context, member *models.FamilyMembership, ques
 		}
 		var spoken string
 		if amount := spokenAmount(batch.TotalAmount, currency); amount != "" {
-			spoken = "Your receipt is for " + amount + ", paid on " + batch.PaidAt.Format("2 January 2006") + ". I sent the download link in the chat."
+			spoken = "I found your receipt. You paid " + amount + " on " + spokenDate(batch.PaidAt) + ". The link is in the chat."
 		}
 		text := fmt.Sprintf("🧾 *Receipt #%d*\n\n", batch.ReceiptNumber)
 		if voice {
@@ -424,7 +424,7 @@ func personalPayments(ctx context.Context, member *models.FamilyMembership, ques
 	}
 	var spoken string
 	if amount := spokenAmount(payments[0].amount, currency); amount != "" {
-		spoken = "Your most recent payment" + question.period() + " was " + amount + " on " + payments[0].date.Format("2 January 2006") + "."
+		spoken = "The latest payment I found was " + amount + " on " + spokenDate(payments[0].date) + "."
 	}
 	return WhatsAppAnswer{Text: strings.Join(lines, "\n") + tip, Spoken: spoken, FollowUp: question.Intent, Receipts: receipts}, nil
 }

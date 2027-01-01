@@ -3,7 +3,6 @@ package aichat
 import (
 	"cmp"
 	"context"
-	"encoding/json/v2"
 	"errors"
 	"io"
 	"net/http"
@@ -65,12 +64,10 @@ type ConversationSummary struct {
 }
 
 type MessageItem struct {
-	ID          string           `json:"id"`
-	Role        ai.Role          `json:"role"`
-	Content     string           `json:"content"`
-	CreatedAt   time.Time        `json:"created_at"`
-	ToolCalls   []map[string]any `json:"tool_calls"`
-	ToolResults []map[string]any `json:"tool_results"`
+	ID        string    `json:"id"`
+	Role      ai.Role   `json:"role"`
+	Content   string    `json:"content"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 type QuotaStatus struct {
@@ -593,38 +590,20 @@ func conversationOwnedBy(ctx context.Context, convID ai.ConversationID, owner ai
 
 func loadConversationMessages(ctx context.Context, convID ai.ConversationID) ([]MessageItem, error) {
 	rows, err := db.Table("agent_conversation_messages").
+		Select("id", "role", "content", "created_at").
 		WhereEq("conversation_id", string(convID)).
+		WhereIn("role", []string{string(ai.RoleUser), string(ai.RoleAssistant)}).
 		OrderBy("created_at").
 		OrderBy("id").
-		Get[ai.ConversationMessage](ctx)
+		Get[MessageItem](ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	items := make([]MessageItem, 0, len(rows))
-	for _, row := range rows {
-		items = append(items, MessageItem{
-			ID:          row.ID,
-			Role:        row.Role,
-			Content:     row.Content,
-			CreatedAt:   row.CreatedAt,
-			ToolCalls:   decodeActivitySlice(row.ToolCalls),
-			ToolResults: decodeActivitySlice(row.ToolResults),
-		})
-	}
-	return items, nil
-}
-
-func decodeActivitySlice(raw *string) []map[string]any {
-	if raw == nil || strings.TrimSpace(*raw) == "" {
-		return []map[string]any{}
-	}
-
-	var decoded []map[string]any
-	if err := json.Unmarshal([]byte(*raw), &decoded); err != nil || decoded == nil {
-		return []map[string]any{}
-	}
-	return decoded
+	// The SDK persists a separate assistant step for each tool call, including steps without text.
+	return slices.DeleteFunc(rows, func(row MessageItem) bool {
+		return strings.TrimSpace(row.Content) == ""
+	}), nil
 }
 
 func loadMemberNames(ctx context.Context, familyID int64) ([]string, error) {
@@ -660,14 +639,7 @@ func loadAIQuotaStatus(ctx context.Context, family *models.Family) (QuotaStatus,
 		limit = plans.MonthlyAIRequestLimit(*ent.EffectiveSlug)
 	}
 
-	now := date.Now(ctx).UTC()
-	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC).Format("2006-01-02 15:04:05")
-	used, err := db.Table("ai_usage_events").
-		WhereEq("family_id", family.ID).
-		Where("kind", "!=", "tool").
-		WhereEq("failed", false).
-		Where("occurred_at", ">=", monthStart).
-		Count(ctx)
+	used, err := plans.MonthlyAIUsage(ctx, family.ID)
 	if err != nil {
 		return QuotaStatus{}, err
 	}
