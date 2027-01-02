@@ -2,6 +2,8 @@ package migrations_test
 
 import (
 	"fmt"
+	"maps"
+	"math"
 	"slices"
 	"testing"
 	"time"
@@ -132,6 +134,56 @@ func TestMigrationsCreateAllExpectedTables(t *testing.T) {
 			t.Errorf("duplicate migration name %q", m.Name)
 		}
 		seen[m.Name] = true
+	}
+}
+
+func TestBackfillOnlyMissingDurationBasedTranscriptionCosts(t *testing.T) {
+	i := slices.IndexFunc(migrations.All, func(m db.Migration) bool {
+		return m.Name == "2027_01_02_084206_backfill_gpt_transcribe_cost_estimates"
+	})
+	if i < 0 {
+		t.Fatal("missing transcription cost migration")
+	}
+	c := laraveltest.New(t, laravel.Options{
+		Drivers: []db.Driver{sqlite.Driver}, Migrations: migrations.All[:i],
+	}, laraveltest.Env(map[string]string{"APP_ENV": "testing", "DATABASE_URL": "sqlite::memory:"}), laraveltest.RefreshDatabase)
+	ctx := c.Context()
+	cases := []struct {
+		id     string
+		fields db.Values
+		want   any
+	}{
+		{"legacy", nil, 375_000},
+		{"whatsapp", db.Values{"channel": "whatsapp", "audio_milliseconds": 1250}, 93_750},
+		{"priced", db.Values{"estimated_nano_usd": 12}, 12},
+		{"free", db.Values{"estimated_nano_usd": 0}, 0},
+		{"failed", db.Values{"failed": true}, nil},
+		{"missing", db.Values{"audio_milliseconds": nil}, nil},
+		{"zero", db.Values{"audio_milliseconds": 0}, nil},
+		{"overflow", db.Values{"audio_milliseconds": int64(math.MaxInt64)}, nil},
+		{"other-provider", db.Values{"provider": "custom"}, nil},
+		{"other-model", db.Values{"model": "gpt-4o-transcribe"}, nil},
+		{"other-kind", db.Values{"kind": "model"}, nil},
+		{"input", db.Values{"input_tokens": 42}, nil},
+		{"output", db.Values{"output_tokens": 17}, nil},
+	}
+	for _, tc := range cases {
+		row := db.Values{
+			"id": tc.id, "occurred_at": c.Now().UTC(), "kind": "transcription",
+			"provider": "openai", "model": "gpt-transcribe", "audio_milliseconds": 5000,
+		}
+		maps.Copy(row, tc.fields)
+		if err := db.Table("ai_usage_events").Insert(ctx, row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		if err := migrations.All[i].Run(ctx); err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range cases {
+			c.AssertDatabaseHas("ai_usage_events", db.Values{"id": tc.id, "estimated_nano_usd": tc.want})
+		}
 	}
 }
 

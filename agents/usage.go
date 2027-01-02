@@ -425,6 +425,16 @@ func optionalPositiveInt64(v uint64) *int64 {
 	return &n
 }
 
+func transcriptionDurationCost(provider, model string, milliseconds int64) *int64 {
+	// OpenAI lists GPT-Transcribe at $0.0045/minute. https://developers.openai.com/api/docs/models/gpt-transcribe
+	const nanoUSDPerMS = 4_500_000 / 60_000
+	if provider != "openai" || model != "gpt-transcribe" || milliseconds <= 0 || milliseconds > math.MaxInt64/nanoUSDPerMS {
+		return nil
+	}
+	cost := milliseconds * nanoUSDPerMS
+	return &cost
+}
+
 func recordModelUsageEvent(ctx context.Context, id, kind string, failed bool, provider, modelName string, usage *ai.Usage, audioSeconds *float64, latency time.Duration, pricing *ModelsDevPricing, store *AiUsage) {
 	actor, ok := resolveUsageActor(ctx)
 	if !ok {
@@ -456,19 +466,22 @@ func recordModelUsageEvent(ctx context.Context, id, kind string, failed bool, pr
 		ms := latency.Milliseconds()
 		ev.LatencyMilliseconds = &ms
 	}
+	if audioSeconds != nil {
+		if ms := math.Round(*audioSeconds * 1000); ms > 0 && ms < math.MaxInt64 {
+			ev.AudioMilliseconds = new(int64(ms))
+		}
+	}
 	if usage != nil {
 		ev.InputTokens = int64(usage.InputTokens)
 		ev.OutputTokens = int64(usage.OutputTokens)
 		ev.CacheReadInputTokens = optionalPositiveInt64(usage.CacheReadTokens)
 		ev.CacheWriteInputTokens = optionalPositiveInt64(usage.CacheWriteTokens)
 		ev.ReasoningTokens = optionalPositiveInt64(usage.ReasoningTokens)
-		if pricing != nil {
+		if kind == "transcription" && !failed && usage.TotalTokens() == 0 && ev.AudioMilliseconds != nil {
+			ev.EstimatedNanoUSD = transcriptionDurationCost(provider, modelName, *ev.AudioMilliseconds)
+		} else if pricing != nil {
 			ev.EstimatedNanoUSD = pricing.EstimateNanoUSD(ctx, provider, modelName, modelName, *usage, kind == "transcription")
 		}
-	}
-	if audioSeconds != nil {
-		ms := int64(math.Round(*audioSeconds * 1000))
-		ev.AudioMilliseconds = &ms
 	}
 
 	if err := store.Record(ctx, ev); err != nil {
