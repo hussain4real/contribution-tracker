@@ -10,6 +10,7 @@ type AiUsageEvent struct {
 	model.Model
 
 	ID                    string    `json:"id" db:"id"`
+	VoiceNoteID           *string   `json:"-" db:"voice_note_id"`
 	UserID                *int64    `json:"user_id" db:"user_id"`
 	FamilyID              *int64    `json:"family_id" db:"family_id"`
 	OccurredAt            time.Time `json:"occurred_at" db:"occurred_at"`

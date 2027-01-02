@@ -10,6 +10,7 @@ import (
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
+	"go.laravel.com/pagination"
 	"go.laravel.com/web"
 
 	"app/agents"
@@ -58,6 +59,7 @@ type AiUsageEventItem struct {
 }
 
 type AiUsageQuery struct {
+	View       string `json:"view"`
 	Days       string `json:"days"`
 	Since      string `json:"since"`
 	Group      string `json:"group"`
@@ -107,6 +109,7 @@ func (q AiUsageQuery) filters(now time.Time) AiUsageFilters {
 	f := AiUsageFilters{
 		Group: cmp.Or(group, "channel"), GroupPage: min(10000, max(1, page)), Days: days,
 		UsageFilters: agents.UsageFilters{
+			View:     cmp.Or(usageChoice(q.View, "voice"), "calls"),
 			FamilyID: familyID, UserID: userID,
 			Person: strings.TrimSpace(q.Person), FamilyName: strings.TrimSpace(q.FamilyName),
 			Channel:  usageChoice(q.Channel, "whatsapp", "app", "unknown"),
@@ -117,6 +120,9 @@ func (q AiUsageQuery) filters(now time.Time) AiUsageFilters {
 			MinTokens: tokenLimit(q.MinTokens), MaxTokens: tokenLimit(q.MaxTokens),
 			Sort: cmp.Or(usageChoice(q.Sort, "tokens", "cost", "latency", "oldest"), "newest"),
 		},
+	}
+	if f.View == "voice" {
+		f.Channel = "whatsapp"
 	}
 	end := now.UTC()
 	if until, err := time.Parse(time.DateOnly, strings.TrimSpace(q.Until)); err == nil {
@@ -140,8 +146,12 @@ func AiUsage(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	options := make(map[string][]string)
+	optionCalls := db.Table("ai_usage_events")
+	if f.View == "voice" {
+		optionCalls = optionCalls.WhereEq("channel", "whatsapp").WhereNotNull("voice_note_id")
+	}
 	for _, column := range []string{"model", "provider", "tool"} {
-		values, err := db.Table("ai_usage_events").WhereNotNull(column).Where(column, "!=", "").
+		values, err := optionCalls.WhereNotNull(column).Where(column, "!=", "").
 			Distinct().OrderBy(column).Pluck[string](r, column)
 		if err != nil {
 			return web.Fail(err)
@@ -149,13 +159,19 @@ func AiUsage(r *web.Request) *web.Response {
 		options[column] = values
 	}
 
-	eventsQ := f.Query().
-		LeftJoin("users", "users.id", "=", "ai_usage_events.user_id").
-		LeftJoin("families", "families.id", "=", "ai_usage_events.family_id").
-		SelectRaw(`ai_usage_events.id, occurred_at, ai_usage_events.channel, kind, failed, provider, model, tool,
-			input_tokens, output_tokens, cache_read_input_tokens, cache_write_input_tokens, reasoning_tokens,
-			audio_milliseconds, latency_milliseconds, estimated_nano_usd, ai_usage_events.user_id, users.name AS user_name,
-			ai_usage_events.family_id, families.name AS family_name`)
+	props := inertia.Props{
+		"group": f.Group, "filters": f, "options": options, "report": report,
+		"totals": AiUsageTotals{UsageStats: report.Summary, EstimatedUSD: formatCostNanoUSD(report.Summary.EstimatedNanoUSD)},
+	}
+	if f.View == "voice" {
+		notes, err := voiceNoteUsage(r, f)
+		if err != nil {
+			return web.Fail(err)
+		}
+		props["voiceNotes"] = notes
+		return inertia.Render("Platform/AiUsage", props)
+	}
+	eventsQ := usageEvents(f.Query())
 	switch f.Sort {
 	case "tokens":
 		eventsQ = eventsQ.OrderByRaw("(input_tokens + output_tokens) DESC")
@@ -174,15 +190,66 @@ func AiUsage(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	events := eventsPage.WithQueryString().Map(func(row AiUsageEventRow) AiUsageEventItem {
-		// PostgreSQL pads shorter identifiers in the fixed-width CHAR(64) column.
-		row.ID = strings.TrimRight(row.ID, " ")
-		return AiUsageEventItem{AiUsageEventRow: row, EstimatedUSD: formatCostNanoUSD(row.EstimatedNanoUSD)}
-	})
-	return inertia.Render("Platform/AiUsage", inertia.Props{
-		"group": f.Group, "filters": f, "options": options, "report": report, "events": events,
-		"totals": AiUsageTotals{UsageStats: report.Summary, EstimatedUSD: formatCostNanoUSD(report.Summary.EstimatedNanoUSD)},
-	})
+	props["events"] = eventsPage.WithQueryString().Map(usageEventItem)
+	return inertia.Render("Platform/AiUsage", props)
+}
+
+func usageEvents(q *db.Query) *db.Query {
+	return q.LeftJoin("users", "users.id", "=", "ai_usage_events.user_id").
+		LeftJoin("families", "families.id", "=", "ai_usage_events.family_id").
+		SelectRaw(`ai_usage_events.id, occurred_at, ai_usage_events.channel, kind, failed, provider, model, tool,
+			input_tokens, output_tokens, cache_read_input_tokens, cache_write_input_tokens, reasoning_tokens,
+			audio_milliseconds, latency_milliseconds, estimated_nano_usd, ai_usage_events.user_id, users.name AS user_name,
+			ai_usage_events.family_id, families.name AS family_name`)
+}
+
+func usageEventItem(row AiUsageEventRow) AiUsageEventItem {
+	// PostgreSQL pads shorter identifiers in the fixed-width CHAR(64) column.
+	row.ID = strings.TrimRight(row.ID, " ")
+	return AiUsageEventItem{AiUsageEventRow: row, EstimatedUSD: formatCostNanoUSD(row.EstimatedNanoUSD)}
+}
+
+type voiceNoteItem struct {
+	AiUsageTotals
+	Steps []AiUsageEventItem `json:"steps"`
+}
+
+func voiceNoteUsage(r *web.Request, f AiUsageFilters) (*pagination.Paginator[voiceNoteItem], error) {
+	type note struct {
+		agents.UsageStats
+		ID string `db:"voice_note_id"`
+	}
+	page, err := f.VoiceNotes().Paginate[note](r, r.Page(agents.UsagePageSize))
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(page.Items()))
+	for _, n := range page.Items() {
+		ids = append(ids, n.ID)
+	}
+	type step struct {
+		AiUsageEventRow
+		NoteID string `db:"voice_note_id"`
+	}
+	steps := make(map[string][]AiUsageEventItem, len(ids))
+	if len(ids) > 0 {
+		q := db.Table("ai_usage_events").WhereEq("ai_usage_events.channel", "whatsapp").WhereIn("voice_note_id", ids)
+		rows, err := usageEvents(q).Select("voice_note_id").OrderBy("occurred_at").
+			OrderByRaw("CASE kind WHEN 'transcription' THEN 0 WHEN 'speech' THEN 2 ELSE 1 END").
+			OrderBy("ai_usage_events.id").Get[step](r)
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			steps[row.NoteID] = append(steps[row.NoteID], usageEventItem(row.AiUsageEventRow))
+		}
+	}
+	return page.WithQueryString().Map(func(n note) voiceNoteItem {
+		return voiceNoteItem{
+			AiUsageTotals: AiUsageTotals{UsageStats: n.UsageStats, EstimatedUSD: formatCostNanoUSD(n.EstimatedNanoUSD)},
+			Steps:         steps[n.ID],
+		}
+	}), nil
 }
 
 func parseAiUsageDays(raw string) int {

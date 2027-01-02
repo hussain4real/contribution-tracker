@@ -3,6 +3,7 @@ import {
     Activity,
     ArrowUpRight,
     AudioLines,
+    ChevronDown,
     ChevronLeft,
     ChevronRight,
     CircleAlert,
@@ -60,6 +61,7 @@ const ordering = {
 };
 type Group = keyof typeof groups;
 type Filter = {
+    view: 'calls' | 'voice';
     days: number;
     since: string;
     until: string;
@@ -118,13 +120,16 @@ type UsageEvent = Usage & {
     latency_milliseconds: number | null;
     estimated_usd: string;
 };
-interface Props {
+interface SharedProps {
     filters: Filter;
     report: { groups: UsageGroup[]; hasMore: boolean; family: string | null; user: string | null };
     totals: Stats & { estimated_usd: string };
     options: Record<'model' | 'provider' | 'tool', string[]>;
-    events: Paginated<UsageEvent>;
 }
+type VoiceNote = SharedProps['totals'] & { steps: UsageEvent[] };
+type Calls = { events: Paginated<UsageEvent>; voiceNotes?: never };
+type Notes = { voiceNotes: Paginated<VoiceNote>; events?: never };
+type Props = SharedProps & (Calls | Notes);
 const numbers = new Intl.NumberFormat('en-US');
 const number = (value: number) => numbers.format(value);
 function count(n: number, singular: string, plural = singular + 's') {
@@ -158,6 +163,33 @@ function href(filters: Filter, changes: Partial<Filter> & { page?: number }) {
     return routes.withQuery(routes.platform.aiUsage(), { ...filters, group_page: 1, ...changes });
 }
 
+function UsageViews({ filters: f }: Pick<Props, 'filters'>) {
+    return (
+        <nav aria-label="AI usage views" className="flex gap-4 border-b border-border sm:gap-6">
+            {(['calls', 'voice'] as const).map((view) => (
+                <Link
+                    key={view}
+                    href={href(f, { view, channel: view === f.view ? f.channel : '' })}
+                    aria-current={f.view === view ? 'page' : undefined}
+                    className={cn(
+                        'flex items-center gap-2 border-b-2 pb-3 text-sm font-semibold',
+                        f.view === view
+                            ? 'border-primary text-primary'
+                            : 'border-transparent text-muted-foreground hover:text-foreground',
+                    )}
+                >
+                    {view === 'voice' ? (
+                        <AudioLines aria-hidden="true" className="size-4" />
+                    ) : (
+                        <Activity aria-hidden="true" className="size-4" />
+                    )}
+                    {view === 'voice' ? 'WhatsApp voice notes' : 'All calls'}
+                </Link>
+            ))}
+        </nav>
+    );
+}
+
 function Field({ label, children }: { label: string; children: ReactNode }) {
     return (
         <label className="grid min-w-0 gap-1.5 text-sm font-medium">
@@ -181,7 +213,7 @@ function UsageFilters({ filters: f, report, options }: Pick<Props, 'filters' | '
     const [error, setError] = useState('');
     const [submitting, setSubmitting] = useState(false);
     const chips: [keyof Filter, string][] = [];
-    if (f.channel) chips.push(['channel', channels[f.channel]]);
+    if (f.channel && f.view !== 'voice') chips.push(['channel', channels[f.channel]]);
     if (f.model) chips.push(['model', f.model]);
     if (f.provider) chips.push(['provider', f.provider]);
     if (f.kind) chips.push(['kind', operations[f.kind]]);
@@ -218,6 +250,7 @@ function UsageFilters({ filters: f, report, options }: Pick<Props, 'filters' | '
         setSubmitting(true);
         const url = routes.withQuery(routes.platform.aiUsage(), {
             ...query,
+            view: f.view,
             sort: f.sort,
             group: f.group,
             family_id: f.family_id,
@@ -244,6 +277,12 @@ function UsageFilters({ filters: f, report, options }: Pick<Props, 'filters' | '
         );
     }
 
+    const familyField = (
+        <Field label="Family">
+            <Input type="search" name="family_name" defaultValue={f.family_name} placeholder="Search by family" />
+        </Field>
+    );
+
     return (
         <Card className="@container p-4 sm:p-5">
             <form onSubmit={apply} className="space-y-4" aria-label="Filter AI usage">
@@ -259,12 +298,16 @@ function UsageFilters({ filters: f, report, options }: Pick<Props, 'filters' | '
                             <option value="custom">Custom dates</option>
                         </Select>
                     </Field>
-                    <Field label="Channel">
-                        <Select name="channel" defaultValue={f.channel}>
-                            <option value="">All channels</option>
-                            <Choices values={channels} />
-                        </Select>
-                    </Field>
+                    {f.view === 'voice' ? (
+                        familyField
+                    ) : (
+                        <Field label="Channel">
+                            <Select name="channel" defaultValue={f.channel}>
+                                <option value="">All channels</option>
+                                <Choices values={channels} />
+                            </Select>
+                        </Field>
+                    )}
                     {select('model', 'Model')}
                     <Field label="Person">
                         <Input type="search" name="person" defaultValue={f.person} placeholder="Search by name" />
@@ -282,14 +325,7 @@ function UsageFilters({ filters: f, report, options }: Pick<Props, 'filters' | '
                 )}
                 <div id="usage-extra" hidden={!expanded}>
                     <div className="grid gap-3 @sm:grid-cols-2 @4xl:grid-cols-4">
-                        <Field label="Family">
-                            <Input
-                                type="search"
-                                name="family_name"
-                                defaultValue={f.family_name}
-                                placeholder="Search by family"
-                            />
-                        </Field>
+                        {f.view !== 'voice' && familyField}
                         <Field label="Operation">
                             <Select name="kind" defaultValue={f.kind}>
                                 <option value="">All operations</option>
@@ -352,7 +388,7 @@ function UsageFilters({ filters: f, report, options }: Pick<Props, 'filters' | '
                     </Button>
                     <div className="flex items-center gap-4">
                         <Link
-                            href={routes.platform.aiUsage()}
+                            href={routes.withQuery(routes.platform.aiUsage(), { view: f.view })}
                             preserveScroll
                             className="text-sm font-medium text-muted-foreground hover:text-foreground"
                         >
@@ -384,15 +420,19 @@ function UsageFilters({ filters: f, report, options }: Pick<Props, 'filters' | '
     );
 }
 
-function Totals({ totals: t }: Pick<Props, 'totals'>) {
+function Totals({ totals: t, noteCount }: Pick<Props, 'totals'> & { noteCount?: number }) {
     return (
         <section aria-label="Usage totals" className="space-y-3">
             <div className="grid grid-cols-2 gap-3 [overflow-wrap:anywhere] xl:grid-cols-4 [&>div]:justify-start max-sm:[&>div]:p-3 max-sm:[&_.text-2xl]:text-lg max-sm:[&_[aria-hidden=true]]:hidden">
                 <StatCard
-                    label="Total calls"
-                    value={number(t.requests)}
-                    icon={<Activity className="size-4" />}
-                    description={`${count(t.tool_calls, 'tool call')} · ${duration(t.avg_latency_ms)} average`}
+                    label={noteCount === undefined ? 'Total calls' : 'Voice notes'}
+                    value={number(noteCount ?? t.requests)}
+                    icon={noteCount === undefined ? <Activity className="size-4" /> : <AudioLines className="size-4" />}
+                    description={
+                        noteCount === undefined
+                            ? `${count(t.tool_calls, 'tool call')} · ${duration(t.avg_latency_ms)} average`
+                            : count(t.requests, 'call')
+                    }
                 />
                 <StatCard
                     label="Tokens"
@@ -401,7 +441,7 @@ function Totals({ totals: t }: Pick<Props, 'totals'>) {
                     description={`${number(t.input_tokens)} in · ${number(t.output_tokens)} out`}
                 />
                 <StatCard
-                    label="Estimated cost"
+                    label={t.unpriced_calls && t.estimated_nano_usd !== null ? 'Partial estimate' : 'Estimated cost'}
                     value={t.estimated_usd}
                     icon={<Coins className="size-4" />}
                     className="[overflow-wrap:anywhere]"
@@ -466,27 +506,29 @@ function groupLabel(key: Group, label: string) {
     return label;
 }
 
-function Breakdown({ filters: f, report, totals, events }: Omit<Props, 'options'>) {
+function UsageSort({ filters: f }: Pick<Props, 'filters'>) {
+    return (
+        <Select
+            className="h-9! w-auto! max-w-full"
+            aria-label={f.view === 'voice' ? 'Sort voice notes' : 'Sort calls and breakdown'}
+            value={f.sort}
+            onChange={(e) =>
+                router.get(href(f, { sort: e.target.value as Filter['sort'] }), {}, { preserveScroll: true })
+            }
+        >
+            <Choices values={f.view === 'voice' ? { ...ordering, latency: 'Highest average latency' } : ordering} />
+        </Select>
+    );
+}
+
+function Breakdown({ filters: f, report, totals, events }: Omit<SharedProps, 'options'> & Calls) {
     const group = f.group;
     return (
         <Card className="min-w-0">
             <CardHeader className="gap-4 pb-4 sm:pb-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <CardTitle as="h2">Usage breakdown</CardTitle>
-                    <Select
-                        className="h-9! w-auto! max-w-full"
-                        aria-label="Sort calls and breakdown"
-                        value={f.sort}
-                        onChange={(e) =>
-                            router.get(
-                                href(f, { sort: e.target.value as Filter['sort'] }),
-                                {},
-                                { preserveScroll: true },
-                            )
-                        }
-                    >
-                        <Choices values={ordering} />
-                    </Select>
+                    <UsageSort filters={f} />
                 </div>
                 <nav aria-label="Group usage by" className="hidden flex-wrap items-center gap-1 md:flex">
                     {Object.entries(groups).map(([key, label]) => (
@@ -661,15 +703,16 @@ function Breakdown({ filters: f, report, totals, events }: Omit<Props, 'options'
     );
 }
 
-function TokenDetails({ event: e }: { event: UsageEvent }) {
+function TokenDetails({ event: e, showUnit = false }: { event: UsageEvent; showUnit?: boolean }) {
     if (e.kind === 'tool' || e.kind === 'speech') return <>—</>;
+    const total = e.input_tokens + e.output_tokens;
     return (
         <details className="text-sm">
             <summary
                 className="cursor-pointer font-medium hover:text-primary"
-                aria-label={`${number(e.input_tokens + e.output_tokens)} tokens, show breakdown`}
+                aria-label={`${count(total, 'token')}, show breakdown`}
             >
-                {number(e.input_tokens + e.output_tokens)}
+                {showUnit ? count(total, 'token') : number(total)}
             </summary>
             <dl className="mt-2 space-y-1 text-xs">
                 {Object.entries({
@@ -689,7 +732,126 @@ function TokenDetails({ event: e }: { event: UsageEvent }) {
     );
 }
 
-function ActivityLog({ events, filters: f }: Pick<Props, 'events' | 'filters'>) {
+function VoiceStep({ event: e }: { event: UsageEvent }) {
+    return (
+        <li className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 py-3 text-sm @xl:grid-cols-[1fr_1.4fr_1fr_7rem]">
+            <div className="flex flex-wrap items-center gap-1.5 font-medium">
+                {e.kind === 'model' ? 'AI response' : operations[e.kind]}
+                {e.failed && <Badge variant="destructive">Failed</Badge>}
+            </div>
+            <div className="row-start-2 text-xs text-muted-foreground [overflow-wrap:anywhere] @xl:row-start-auto">
+                <span className="block text-sm text-foreground">{e.tool || e.model || '—'}</span>
+                {[e.provider, duration(e.latency_milliseconds)].filter(Boolean).join(' · ')}
+            </div>
+            <div className="row-start-2 text-right text-xs text-muted-foreground @xl:row-start-auto @xl:text-left">
+                {e.kind === 'model' || e.input_tokens + e.output_tokens > 0 ? (
+                    <TokenDetails event={e} showUnit />
+                ) : e.kind === 'transcription' && e.audio_milliseconds ? (
+                    duration(e.audio_milliseconds)
+                ) : null}
+            </div>
+            <div className="col-start-2 row-start-1 text-right font-medium @xl:col-start-auto @xl:row-start-auto">
+                {e.estimated_nano_usd === null && e.kind !== 'tool' ? 'Unpriced' : e.estimated_usd}
+            </div>
+        </li>
+    );
+}
+
+function VoiceNotes({ voiceNotes: notes, filters }: Notes & Pick<Props, 'filters'>) {
+    return (
+        <Card className="@container min-w-0">
+            <CardHeader>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <CardTitle as="h2">Cost per voice note</CardTitle>
+                    <UsageSort filters={filters} />
+                </div>
+                <CardDescription>
+                    Expand a note for the cost of each step. If a call matches your filters, the total includes the
+                    whole note. Times are in UTC.
+                </CardDescription>
+            </CardHeader>
+            {notes.data.map((note, index) => {
+                const first = note.steps?.[0];
+                if (!first) return null;
+                const label =
+                    note.estimated_nano_usd === null
+                        ? 'No estimate'
+                        : note.unpriced_calls
+                          ? 'Partial estimate'
+                          : 'Estimated total';
+                return (
+                    <details
+                        key={first.id}
+                        open={index === 0}
+                        className="group/note border-t border-border tabular-nums"
+                    >
+                        <summary className="flex cursor-pointer list-none items-center gap-3 p-4 hover:bg-muted/50 focus-visible:outline-primary @xl:px-6 [&::-webkit-details-marker]:hidden">
+                            <span className="grid min-w-0 flex-1 gap-1 text-sm @2xl:grid-cols-2 @2xl:items-center">
+                                <span className="grid gap-0.5 [overflow-wrap:anywhere]">
+                                    <strong className="font-semibold">{first.user_name || 'Deleted user'}</strong>
+                                    <span className="text-xs text-muted-foreground">
+                                        {first.family_name || 'No family'}
+                                    </span>
+                                </span>
+                                <span className="grid gap-1 text-xs text-muted-foreground">
+                                    <time dateTime={first.occurred_at}>{utc.format(new Date(first.occurred_at))}</time>
+                                    <span>
+                                        {note.audio_milliseconds ? duration(note.audio_milliseconds) + ' · ' : ''}
+                                        {count(note.total_tokens, 'token')} · {count(note.requests, 'call')}
+                                    </span>
+                                    {note.failed_calls > 0 && (
+                                        <span className="text-destructive">
+                                            {count(note.failed_calls, 'failed call')}
+                                        </span>
+                                    )}
+                                </span>
+                            </span>
+                            <span className="grid gap-0.5 text-right">
+                                <span
+                                    className={cn(
+                                        'text-xs text-muted-foreground',
+                                        note.unpriced_calls > 0 && 'font-semibold',
+                                    )}
+                                >
+                                    {label}
+                                </span>
+                                <strong className="text-base font-semibold">{note.estimated_usd}</strong>
+                            </span>
+                            <ChevronDown
+                                aria-hidden="true"
+                                className="size-4 shrink-0 text-muted-foreground group-open/note:rotate-180"
+                            />
+                        </summary>
+                        <div className="mx-4 mb-4 rounded-md bg-muted/40 px-3 @xl:mx-6 @xl:px-4">
+                            <ol className="divide-y divide-border" aria-label="Recorded calls">
+                                {note.steps.map((step) => (
+                                    <VoiceStep key={step.id} event={step} />
+                                ))}
+                            </ol>
+                            {!note.speech_replies && (
+                                <p className="border-t border-border py-3 text-xs text-muted-foreground">
+                                    No spoken reply recorded.
+                                </p>
+                            )}
+                        </div>
+                    </details>
+                );
+            })}
+            {!notes.data.length && (
+                <p role="status" className="border-t border-border p-6 text-sm text-muted-foreground">
+                    No linked WhatsApp voice notes match these filters. Older calls without a link are in All calls.
+                </p>
+            )}
+            {notes.last_page > 1 && (
+                <div className="border-t border-border px-4 pb-4">
+                    <Pagination paginated={notes} />
+                </div>
+            )}
+        </Card>
+    );
+}
+
+function ActivityLog({ events, filters: f }: Calls & Pick<Props, 'filters'>) {
     return (
         <Card className="min-w-0">
             <CardHeader>
@@ -814,7 +976,7 @@ function ActivityLog({ events, filters: f }: Pick<Props, 'events' | 'filters'>) 
     );
 }
 
-export default function AiUsage({ filters, report, totals, events, options }: Props) {
+export default function AiUsage({ filters, report, totals, events, voiceNotes, options }: Props) {
     return (
         <PlatformLayout title="AI Usage">
             <PageHeader
@@ -822,10 +984,17 @@ export default function AiUsage({ filters, report, totals, events, options }: Pr
                 description="See who uses the assistant, where requests come from and what they cost."
             />
             <div className="grid min-w-0 grid-cols-1 gap-5">
+                <UsageViews filters={filters} />
                 <UsageFilters key={JSON.stringify(filters)} filters={filters} report={report} options={options} />
-                <Totals totals={totals} />
-                <Breakdown filters={filters} report={report} totals={totals} events={events} />
-                <ActivityLog filters={filters} events={events} />
+                <Totals totals={totals} noteCount={voiceNotes?.total} />
+                {voiceNotes ? (
+                    <VoiceNotes filters={filters} voiceNotes={voiceNotes} />
+                ) : (
+                    <>
+                        <Breakdown filters={filters} report={report} totals={totals} events={events} />
+                        <ActivityLog filters={filters} events={events} />
+                    </>
+                )}
             </div>
         </PlatformLayout>
     );
