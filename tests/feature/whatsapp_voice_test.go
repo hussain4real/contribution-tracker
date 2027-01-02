@@ -196,7 +196,10 @@ func TestWhatsAppVoicePrivateTranscriptionAndDeduplication(t *testing.T) {
 	})
 	f.ai.AssertPromptedCount(1)
 	for _, kind := range []string{"model", "transcription"} {
-		f.client.AssertDatabaseHas("ai_usage_events", db.Values{"family_id": f.family.ID, "user_id": f.user.ID, "kind": kind, "channel": "whatsapp"})
+		f.client.AssertDatabaseHas("ai_usage_events", db.Values{
+			"family_id": f.family.ID, "user_id": f.user.ID, "kind": kind, "channel": "whatsapp",
+			"voice_note_id": agents.WhatsAppSpeechEventID(msg["id"].(string)),
+		})
 	}
 	f.assertPrivateVoice(t)
 }
@@ -331,6 +334,11 @@ func TestWhatsAppVoiceSpeaksChatAfterPrivateTextOnce(t *testing.T) {
 	transcripts.AssertGeneratedTimes(1)
 	f.ai.AssertPromptedCount(1)
 	f.client.AssertDatabaseCount("ai_usage_events", 3)
+	for _, kind := range []string{"transcription", "model", "speech"} {
+		f.client.AssertDatabaseHas("ai_usage_events", db.Values{
+			"kind": kind, "voice_note_id": agents.WhatsAppSpeechEventID(msg["id"].(string)),
+		})
+	}
 	f.client.AssertDatabaseHas("ai_usage_events", db.Values{
 		"family_id": f.family.ID, "user_id": f.user.ID, "channel": "whatsapp", "kind": "speech",
 		"provider": "local", "model": "synthetic-voice", "estimated_nano_usd": 0, "failed": false,
@@ -343,13 +351,20 @@ func TestWhatsAppVoiceSpeaksChatAfterPrivateTextOnce(t *testing.T) {
 	// A typed follow-up can refer to the topic without getting a voice reply.
 	f.ai.Respond(aitest.Structured(chat))
 	requireWhatsAppText(t, f.send(t, "Can you rephrase that?"), reply)
+	f.client.AssertDatabaseHas("ai_usage_events", db.Values{"kind": "model", "channel": "whatsapp", "voice_note_id": nil})
 	f.ai.AssertPrompted(func(r aitest.RecordedRequest) bool {
 		return r.LastUserText() == "Can you rephrase that?" && strings.Contains(r.Request.Instructions, "Previous conversation topic: family_meeting")
 	})
 	f.spoken(t, false)
 	transcripts.Respond("How should we start the meeting?")
 	f.ai.Respond(aitest.Structured(chat))
-	requireWhatsAppText(t, f.incoming(t, waPhone, "456", f.note()), reply)
+	next := f.note()
+	requireWhatsAppText(t, f.incoming(t, waPhone, "456", next), reply)
+	for _, kind := range []string{"transcription", "model"} {
+		f.client.AssertDatabaseHas("ai_usage_events", db.Values{
+			"kind": kind, "voice_note_id": agents.WhatsAppSpeechEventID(next["id"].(string)),
+		})
+	}
 	f.api.AssertSentCount(10)
 	f.assertPrivateVoice(t)
 }
@@ -662,6 +677,11 @@ func TestWhatsAppVoiceFailureIsPrivateAndRecoverable(t *testing.T) {
 		msg := f.note()
 		got := f.incoming(t, waPhone, "456", msg)
 		assertSkip(msg, input.reason)
+		if input.reason == "transcription_failed" {
+			f.client.AssertDatabaseHas("ai_usage_events", db.Values{
+				"kind": "transcription", "failed": true, "voice_note_id": agents.WhatsAppSpeechEventID(msg["id"].(string)),
+			})
+		}
 		requireWhatsAppText(t, got, input.expected)
 		if strings.Contains(got, "123456") || strings.Contains(got, "secret error") {
 			t.Fatal("sensitive voice content echoed")
@@ -707,6 +727,12 @@ func TestWhatsAppVoiceRetryKeepsOnlyEncryptedIntent(t *testing.T) {
 	transcripts.AssertGeneratedTimes(1)
 	f.ai.AssertPromptedCount(1)
 	f.api.AssertSentCount(5)
+	c.AssertDatabaseCount("ai_usage_events", 2)
+	for _, kind := range []string{"transcription", "model"} {
+		c.AssertDatabaseHas("ai_usage_events", db.Values{
+			"kind": kind, "voice_note_id": agents.WhatsAppSpeechEventID(msg["id"].(string)),
+		})
+	}
 	assertSkip(msg, "renderer_unavailable")
 	f.assertPrivateVoice(t)
 }

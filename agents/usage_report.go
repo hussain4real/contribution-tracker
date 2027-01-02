@@ -10,6 +10,7 @@ import (
 
 type UsageFilters struct {
 	Since, Until time.Time `json:"-"`
+	View         string    `json:"view"`
 	FamilyID     *int64    `json:"family_id"`
 	UserID       *int64    `json:"user_id"`
 	Person       string    `json:"person"`
@@ -29,7 +30,7 @@ type UsageFilters struct {
 // Query applies the same scope to the totals, breakdowns and individual calls.
 func (f UsageFilters) Query() *db.Query {
 	q := db.Table(aiUsageEventsTable).WhereGe("occurred_at", f.Since.UTC()).
-		WhereEqIf(f.Channel != "", "ai_usage_events.channel", f.Channel).
+		WhereEqIf(f.View != "voice" && f.Channel != "", "ai_usage_events.channel", f.Channel).
 		WhereEqIf(f.Kind != "", "kind", f.Kind).
 		WhereEqIf(f.Model != "", "model", f.Model).
 		WhereEqIf(f.Provider != "", "provider", f.Provider).
@@ -61,6 +62,11 @@ func (f UsageFilters) Query() *db.Query {
 		q = q.WhereNotNull("estimated_nano_usd")
 	case "unpriced":
 		q = q.Where("kind", "!=", "tool").WhereNull("estimated_nano_usd")
+	}
+	if f.View == "voice" {
+		// A single matching call selects the entire note, even across a date boundary.
+		matches := q.WhereEq("ai_usage_events.channel", "whatsapp").WhereNotNull("voice_note_id").Select("voice_note_id")
+		return db.Table(aiUsageEventsTable).WhereEq("ai_usage_events.channel", "whatsapp").WhereIn("voice_note_id", matches)
 	}
 	return q
 }
@@ -135,6 +141,14 @@ func (u *AiUsage) Report(ctx context.Context, f UsageFilters, group string, page
 	if err != nil {
 		return nil, err
 	}
+	report := &UsageReport{
+		Summary: summary, Groups: []UsageGroup{},
+		Family: lookupOwnerName(ctx, "families", f.FamilyID),
+		User:   lookupOwnerName(ctx, "users", f.UserID),
+	}
+	if f.View == "voice" {
+		return report, nil
+	}
 	q := f.Query().SelectRaw(usageTotalsSQL)
 	fallback := "Unknown"
 	switch group {
@@ -162,19 +176,7 @@ func (u *AiUsage) Report(ctx context.Context, f UsageFilters, group string, page
 		return nil, fmt.Errorf("unsupported usage report group %q", group)
 	}
 
-	switch f.Sort {
-	case "newest":
-		q = q.OrderByRaw("MAX(occurred_at) DESC")
-	case "oldest":
-		q = q.OrderByRaw("MIN(occurred_at) ASC")
-	case "tokens":
-		q = q.OrderByDesc("total_tokens")
-	case "cost":
-		q = q.OrderByRaw("SUM(estimated_nano_usd) IS NULL").OrderByDesc("estimated_nano_usd")
-	case "latency":
-		q = q.OrderByRaw("AVG(latency_milliseconds) IS NULL").OrderByDesc("avg_latency_ms")
-	}
-	q = q.OrderByDesc("requests").OrderBy("label")
+	q = f.orderGroups(q).OrderByDesc("requests").OrderBy("label")
 	if group == "family" || group == "user" {
 		q = q.OrderBy("owner_id")
 	} else if group == "model" {
@@ -185,11 +187,7 @@ func (u *AiUsage) Report(ctx context.Context, f UsageFilters, group string, page
 	if err != nil {
 		return nil, err
 	}
-	report := &UsageReport{
-		Summary: summary, Groups: make([]UsageGroup, 0, len(rows)), HasMore: len(rows) > UsagePageSize,
-		Family: lookupOwnerName(ctx, "families", f.FamilyID),
-		User:   lookupOwnerName(ctx, "users", f.UserID),
-	}
+	report.HasMore = len(rows) > UsagePageSize
 	for _, row := range rows[:min(UsagePageSize, len(rows))] {
 		label := fallback
 		if row.Label != nil && *row.Label != "" {
@@ -200,6 +198,33 @@ func (u *AiUsage) Report(ctx context.Context, f UsageFilters, group string, page
 		})
 	}
 	return report, nil
+}
+
+// VoiceNotes groups before pagination so a note's calls cannot straddle pages.
+func (f UsageFilters) VoiceNotes() *db.Query {
+	f.View = "voice"
+	q := f.Query().Select("voice_note_id").SelectRaw(usageTotalsSQL).GroupBy("voice_note_id")
+	if f.Sort == "newest" {
+		// Sort by the displayed start time, even when two notes finish out of order.
+		return q.OrderByRaw("MIN(occurred_at) DESC").OrderBy("voice_note_id")
+	}
+	return f.orderGroups(q).OrderBy("voice_note_id")
+}
+
+func (f UsageFilters) orderGroups(q *db.Query) *db.Query {
+	switch f.Sort {
+	case "newest":
+		return q.OrderByRaw("MAX(occurred_at) DESC")
+	case "oldest":
+		return q.OrderByRaw("MIN(occurred_at) ASC")
+	case "tokens":
+		return q.OrderByDesc("total_tokens")
+	case "cost":
+		return q.OrderByRaw("SUM(estimated_nano_usd) IS NULL").OrderByDesc("estimated_nano_usd")
+	case "latency":
+		return q.OrderByRaw("AVG(latency_milliseconds) IS NULL").OrderByDesc("avg_latency_ms")
+	}
+	return q
 }
 
 func lookupOwnerName(ctx context.Context, table string, id *int64) *string {

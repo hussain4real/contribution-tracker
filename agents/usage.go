@@ -35,6 +35,15 @@ const (
 var datedModelSuffixPattern = regexp.MustCompile(`-\d{4}-\d{2}-\d{2}$`)
 
 type usageActorKey struct{}
+type voiceNoteKey struct{}
+
+// WithWhatsAppVoiceNote reuses the opaque speech event key even when the reply is text only.
+func WithWhatsAppVoiceNote(ctx context.Context, messageID string) context.Context {
+	if messageID == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, voiceNoteKey{}, WhatsAppSpeechEventID(messageID))
+}
 
 type usageActor struct {
 	Channel  string
@@ -379,12 +388,16 @@ func (u *AiUsage) Record(ctx context.Context, event models.AiUsageEvent) error {
 	if event.Channel == "" {
 		event.Channel = "unknown"
 	}
+	if key, ok := ctx.Value(voiceNoteKey{}).(string); ok && event.Channel == "whatsapp" {
+		event.VoiceNoteID = &key
+	}
 	if event.OccurredAt.IsZero() {
 		event.OccurredAt = date.Now(ctx).UTC()
 	}
 
 	_, err := db.Table(aiUsageEventsTable).InsertOrIgnore(ctx, db.Values{
 		"id":                       event.ID,
+		"voice_note_id":            event.VoiceNoteID,
 		"user_id":                  event.UserID,
 		"family_id":                event.FamilyID,
 		"occurred_at":              event.OccurredAt,

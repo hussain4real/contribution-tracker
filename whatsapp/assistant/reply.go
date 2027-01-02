@@ -55,6 +55,9 @@ func (p pendingReply) save(ctx context.Context, messageID string) error {
 }
 
 func deliver(ctx context.Context, message whatsapp.Inbound) error {
+	if message.Type == "audio" {
+		ctx = agents.WithWhatsAppVoiceNote(ctx, message.ID)
+	}
 	var spoken *spokenReply
 	acquired, err := cache.Lock("wa-assistant-reply:"+message.ID, 90*time.Second).Run(ctx, func(ctx context.Context) error {
 		row, err := model.Query[models.WhatsAppMessage]().WhereEq("wa_message_id", message.ID).
