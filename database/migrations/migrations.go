@@ -88,4 +88,5 @@ var All = []db.Migration{
 	{Name: "2026_12_30_061600_create_family_trial_welcomes_table", Run: createFamilyTrialWelcomesTable},
 	{Name: "2026_12_30_201743_add_delivery_status_to_family_invitations_table", Run: addDeliveryStatusToFamilyInvitationsTable},
 	{Name: "2027_01_01_093052_add_channel_to_ai_usage_events_table", Run: addChannelToAiUsageEventsTable},
+	{Name: "2027_01_02_084206_backfill_gpt_transcribe_cost_estimates", Run: backfillGptTranscribeCostEstimates},
 }
