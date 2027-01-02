@@ -189,3 +189,108 @@ func TestAiUsageSortsZeroBeforeMissingCostAndLatency(t *testing.T) {
 		})
 	}
 }
+
+func TestAiUsageGroupsWholeWhatsAppVoiceNotes(t *testing.T) {
+	c := newPlatformClient(t)
+	admin := seedUser(t, c, "Admin", "admin@example.test", enums.RoleAdmin, true)
+	user := seedUser(t, c, "Jamie", "jamie@example.test", enums.RoleMember, false)
+	family := seedFamily(t, c, "Example Family", "example", &user, nil)
+	const base = "/platform/ai-usage?view=voice&since=2027-01-02&until=2027-01-02"
+	c.NewBrowser().ActingAs(&user).Get(base).AssertForbidden()
+
+	// Concurrent notes by the same person. The first starts just before midnight.
+	start := time.Date(2027, 1, 1, 23, 59, 59, 0, time.UTC)
+	for _, row := range []struct {
+		id, note, channel, kind, model string
+		second, tokens                 int
+		cost                           *int64
+		failed                         bool
+	}{
+		{"a1", "a", "whatsapp", "transcription", "gpt-transcribe", 0, 0, new(int64(450_000)), false},
+		{"b1", "b", "whatsapp", "transcription", "gpt-transcribe", 1, 0, new(int64(375_000)), false},
+		{"b2", "b", "whatsapp", "model", "other", 2, 3000, nil, true},
+		{"a2", "a", "whatsapp", "model", "astra", 2, 2318, new(int64(19_792_000)), false},
+		{"a3", "a", "whatsapp", "speech", "local-voice", 3, 0, new(int64(0)), false},
+		{"c1", "c", "whatsapp", "transcription", "gpt-transcribe", 4, 0, nil, true},
+		{"typed", "", "whatsapp", "model", "text-only", 2, 60, new(int64(1200)), false},
+		{"legacy", "", "whatsapp", "transcription", "gpt-transcribe", 1, 0, new(int64(3000)), false},
+		{"app", "", "app", "transcription", "gpt-transcribe", 1, 0, new(int64(3000)), false},
+	} {
+		event := db.Values{
+			"id": row.id, "channel": row.channel, "user_id": user.ID, "family_id": family.ID,
+			"occurred_at": start.Add(time.Duration(row.second) * time.Second), "kind": row.kind, "model": row.model,
+			"input_tokens": row.tokens, "estimated_nano_usd": row.cost, "failed": row.failed,
+		}
+		if row.note != "" {
+			event["voice_note_id"] = agents.WhatsAppSpeechEventID(row.note)
+		}
+		if err := db.Table("ai_usage_events").Insert(c.Context(), event); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	browser := c.NewBrowser().ActingAs(&admin)
+	browser.Get(base).AssertOK().AssertInertiaMatches(func(p *webtest.JSON) {
+		p.Count("options.model", 4).Equals("voiceNotes.data.0.steps.0.id", "c1").
+			Equals("voiceNotes.data.1.steps.0.id", "b1").Equals("voiceNotes.data.2.steps.0.id", "a1").Etc()
+	})
+	browser.Get(base + "&sort=cost").AssertOK().AssertInertiaMatches(func(p *webtest.JSON) {
+		p.Equals("filters.channel", "whatsapp").Equals("filters.view", "voice").
+			Equals("totals.requests", 6).Equals("totals.estimated_usd", "$0.020617").Equals("totals.unpriced_calls", 2).
+			Equals("voiceNotes.total", 3).Equals("voiceNotes.data.0.estimated_usd", "$0.020242").
+			Equals("voiceNotes.data.0.total_tokens", 2318).Equals("voiceNotes.data.0.unpriced_calls", 0).
+			Count("voiceNotes.data.0.steps", 3).Equals("voiceNotes.data.0.steps.0.id", "a1").
+			Equals("voiceNotes.data.0.steps.0.estimated_usd", "$0.000450").
+			Equals("voiceNotes.data.0.steps.1.user_name", user.Name).Equals("voiceNotes.data.0.steps.1.family_name", family.Name).
+			Equals("voiceNotes.data.0.steps.1.estimated_usd", "$0.019792").Equals("voiceNotes.data.0.steps.2.estimated_usd", "$0.00").
+			Equals("voiceNotes.data.1.estimated_usd", "$0.000375").Equals("voiceNotes.data.1.unpriced_calls", 1).
+			Equals("voiceNotes.data.1.failed_calls", 1).Equals("voiceNotes.data.1.speech_replies", 0).
+			Equals("voiceNotes.data.2.estimated_usd", "—").Equals("voiceNotes.data.2.unpriced_calls", 1).
+			Missing("voiceNotes.data.0.steps.0.voice_note_id").Missing("voiceNotes.data.0.steps.0.transcript").
+			Missing("voiceNotes.data.0.steps.0.wa_message_id").Missing("events").Etc()
+	})
+	browser.Get(base + "&model=astra&kind=model&person=jam&family_name=example").AssertOK().AssertInertiaMatches(func(p *webtest.JSON) {
+		p.Equals("voiceNotes.total", 1).Equals("totals.requests", 3).Equals("totals.estimated_usd", "$0.020242").
+			Count("voiceNotes.data.0.steps", 3).Etc()
+	})
+	browser.Get(base + "&status=failed&pricing=unpriced&sort=tokens").AssertOK().AssertInertiaMatches(func(p *webtest.JSON) {
+		p.Equals("voiceNotes.total", 2).Equals("totals.requests", 3).Equals("voiceNotes.data.0.total_tokens", 3000).
+			Equals("voiceNotes.data.0.steps.0.id", "b1").Etc()
+	})
+	browser.Get(base + "&person=no-match").AssertOK().AssertInertiaMatches(func(p *webtest.JSON) {
+		p.Equals("voiceNotes.total", 0).Count("voiceNotes.data", 0).Equals("totals.requests", 0).Etc()
+	})
+	browser.Get("/platform/ai-usage?since=2027-01-01&until=2027-01-02").AssertOK().AssertInertiaMatches(func(p *webtest.JSON) {
+		p.Equals("events.total", 9).Equals("totals.requests", 9).Missing("voiceNotes").Etc()
+	})
+}
+
+func TestAiUsagePaginatesWholeVoiceNotesWithMultipleModelCalls(t *testing.T) {
+	c := newPlatformClient(t)
+	admin := seedUser(t, c, "Admin", "admin@example.test", enums.RoleAdmin, true)
+	now := c.Now().UTC()
+	for i := 0; i <= agents.UsagePageSize; i++ {
+		for j, kind := range []string{"transcription", "model", "tool", "model"} {
+			row := db.Values{"id": fmt.Sprintf("call-%d-%d", i, j), "user_id": admin.ID, "occurred_at": now,
+				"voice_note_id": fmt.Sprintf("note-%03d", i), "channel": "whatsapp", "kind": kind}
+			if kind != "tool" {
+				row["estimated_nano_usd"] = 1000
+			}
+			if err := db.Table("ai_usage_events").Insert(c.Context(), row); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	browser := c.NewBrowser().ActingAs(&admin)
+	const base = "/platform/ai-usage?view=voice&kind=tool"
+	browser.Get(base).AssertOK().AssertInertiaMatches(func(p *webtest.JSON) {
+		p.Equals("voiceNotes.total", agents.UsagePageSize+1).Equals("voiceNotes.last_page", 2).
+			Count("voiceNotes.data", agents.UsagePageSize).Count("voiceNotes.data.0.steps", 4).
+			Equals("voiceNotes.data.0.steps.0.id", "call-0-0").Equals("voiceNotes.data.0.estimated_usd", "$0.000003").
+			Equals("voiceNotes.data.0.unpriced_calls", 0).Etc()
+	})
+	browser.Get(base + "&page=2").AssertOK().AssertInertiaMatches(func(p *webtest.JSON) {
+		p.Count("voiceNotes.data", 1).Count("voiceNotes.data.0.steps", 4).
+			Equals("voiceNotes.data.0.steps.0.id", fmt.Sprintf("call-%d-0", agents.UsagePageSize)).Etc()
+	})
+}
