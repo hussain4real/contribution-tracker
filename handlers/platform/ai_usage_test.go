@@ -6,12 +6,54 @@ import (
 	"testing"
 	"time"
 
+	"go.laravel.com/ai"
 	"go.laravel.com/db"
 	"go.laravel.com/webtest"
 
 	"app/agents"
 	"app/enums"
+	"app/models"
 )
+
+func TestAiUsagePricesWhatsAppTranscriptionByAudioDuration(t *testing.T) {
+	c := newPlatformClient(t)
+	admin := seedUser(t, c, "Admin", "admin@example.test", enums.RoleAdmin, true)
+	family := seedFamily(t, c, "Sample Family", "sample", &admin, nil)
+	ctx := agents.WithWhatsAppUsage(c.Context(), &agents.WhatsAppMember{
+		FamilyMembership: &models.FamilyMembership{UserID: admin.ID, FamilyID: family.ID},
+	})
+	for _, tc := range []struct {
+		provider, model string
+		seconds         *float64
+	}{
+		{"openai", "gpt-transcribe", new(5.0)},
+		{"openai", "gpt-transcribe", new(1.2404)},
+		{"openai", "gpt-transcribe", new(0.0)},
+		{"openai", "gpt-transcribe", nil},
+		{"openai", "gpt-4o-transcribe", new(5.0)},
+		{"custom", "gpt-transcribe", new(5.0)},
+	} {
+		if err := agents.RecordTranscriptionUsage(ctx, ai.TranscriptionGenerated{
+			Provider: tc.provider, Model: tc.model, Duration: 800 * time.Millisecond,
+			Usage: ai.TranscriptionUsage{AudioSeconds: tc.seconds},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	browser := c.NewBrowser().ActingAs(&admin)
+	base := "/platform/ai-usage?channel=whatsapp&kind=transcription&group=model&sort=cost"
+	browser.Get(base + "&pricing=priced").AssertOK().AssertInertiaMatches(func(p *webtest.JSON) {
+		p.Equals("totals.requests", 2).Equals("totals.total_tokens", 0).
+			Equals("totals.audio_milliseconds", 6240).Equals("totals.unpriced_calls", 0).
+			Equals("totals.estimated_usd", "$0.000468").Equals("report.groups.0.stats.estimated_nano_usd", 468_000).
+			Equals("events.total", 2).Equals("events.data.0.audio_milliseconds", 5000).
+			Equals("events.data.0.estimated_usd", "$0.000375").Equals("events.data.1.estimated_usd", "$0.000093").Etc()
+	})
+	browser.Get(base + "&pricing=unpriced").AssertOK().AssertInertiaMatches(func(p *webtest.JSON) {
+		p.Equals("totals.unpriced_calls", 4).Equals("events.total", 4).Equals("events.data.0.estimated_usd", "—").Etc()
+	})
+}
 
 func TestAiUsageFiltersApplyToEverySection(t *testing.T) {
 	c := newPlatformClient(t)
